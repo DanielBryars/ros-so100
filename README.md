@@ -66,4 +66,4 @@ ros2 launch so100_telemetry dual_arm.launch.py use_rviz:=true     # everything o
 
 Topics: `/leader/joint_states`, `/follower/joint_states` (30 Hz, radians), TF frames prefixed
 `leader/` and `follower/` under `world`. A machine running only RViz needs this workspace
-built too, for the meshes in `so101_description`.
+built too, for the meshes in `so100_description`.

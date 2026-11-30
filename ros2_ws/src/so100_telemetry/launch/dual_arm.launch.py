@@ -33,8 +33,8 @@ FOLLOWER_PORT = '/dev/serial/by-id/usb-1a86_USB_Single_Serial_5B3E089561-if00'
 
 
 def generate_launch_description():
-    desc_share = get_package_share_directory('so101_description')
-    urdf_path = os.path.join(desc_share, 'urdf', 'so101_new_calib.urdf')
+    desc_share = get_package_share_directory('so100_description')
+    urdf_path = os.path.join(desc_share, 'urdf', 'so100.urdf')
     rviz_config = os.path.join(desc_share, 'rviz', 'dual_arm.rviz')
     config_dir = os.path.join(get_package_share_directory('so100_telemetry'), 'config')
     with open(urdf_path, 'r') as f:

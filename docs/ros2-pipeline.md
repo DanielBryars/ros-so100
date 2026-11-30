@@ -172,6 +172,11 @@ artefacts in training. A USB Ethernet adapter would make raw transport possible 
   to 0.1 mm, only the printed parts looked different. Silhouette overlap on the registration
   views went from 0.58 to 0.61 (chamfer 1.06 to 0.91 px). The description package and URDF keep
   their so101 names for now.
+  *Later the same day:* the description package is `so100_description`, the URDF `so100.urdf`
+  (robot name `so100`, jaw link `moving_jaw_link`), the SO-101 meshes are gone, and the scene's
+  overhead camera has the measured pose and fovy 42.55°. The factory RealSense colour intrinsics
+  were confirmed with a tape measure (board at 738 mm measured vs 741 mm from PnP); the ChArUco
+  calibrations were wrong and the RealSense *depth* reads 4 % short (see the jig README).
 - The overhead camera is the Nuroum V11. It is not in its final position yet, so overhead
   extrinsics wait; its crop/scale mode at 640x480 still decides K.
 

@@ -2,7 +2,7 @@
 """Re-zero an arm's calibration from the servo counts read in the v3 zero jig.
 
 The jig (so100-calibration-jigs/README.md, "Jig v3") holds the arm at the model's zero pose:
-every joint of so101_new_calib.urdf at 0 rad, gripper excepted. The driver maps counts to
+every joint of so100.urdf at 0 rad, gripper excepted. The driver maps counts to
 radians linearly over [range_min, range_max] -> [lower, upper], so the count read in the jig
 has to land on 0 rad: this shifts range_min and range_max of each joint by the same amount.
 The slope (counts per radian) and the gripper are left alone.
@@ -24,7 +24,7 @@ import xml.etree.ElementTree as ET
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CONFIG = os.path.join(REPO, 'ros2_ws', 'src', 'so100_telemetry', 'config')
-URDF = os.path.join(REPO, 'ros2_ws', 'src', 'so101_description', 'urdf', 'so101_new_calib.urdf')
+URDF = os.path.join(REPO, 'ros2_ws', 'src', 'so100_description', 'urdf', 'so100.urdf')
 JOINTS = ['shoulder_pan', 'shoulder_lift', 'elbow_flex', 'wrist_flex', 'wrist_roll', 'gripper']
 ZEROED = JOINTS[:5]          # the jig does not constrain the gripper
 TURN = 4096

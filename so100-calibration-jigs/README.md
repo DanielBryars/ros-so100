@@ -63,7 +63,7 @@ arms use the same cradle.
 
 ## Model conventions (SO-101 model, currently used by the pipeline)
 
-Files: `ros2_ws/src/so101_description/urdf/so101_new_calib.urdf`,
+Files: `ros2_ws/src/so100_description/urdf/so100.urdf` (until 30 Nov 2026 `so101_description/urdf/so101_new_calib.urdf`),
 `scenes/so100_with_wrist_cam.xml` (named `so101_with_wrist_cam.xml` until 30 Nov 2026, when its meshes became the SO-100 ones; the chain was always the SO-100's).
 
 Base frame: x forward (away from the base, along the arm at pan 0), y left, z up. The origin
@@ -255,6 +255,18 @@ to reproduce "SO-101 zero" would not.
    `scenes/so100_with_wrist_cam.xml`) and the URDF; nothing about the jig, the calibrations or the
    extrinsics changes. The 8 mm tip-above-table at contact is therefore compliance under load and
    the 3 mm touch-detection lag, not geometry.
+
+   Intrinsics, settled 30 Nov 2026: the RealSense factory colour K (fx 616.3, fy 616.3, cx 329.0,
+   cy 240.2 at 640 × 480, no distortion) is right. Daniel measured 738 mm from the board's surface
+   to the camera glass; PnP of the board with the factory K says 741 mm (the optical centre sits a
+   few mm behind the glass). The two ChArUco calibrations of 18 Nov (fx 626 and 636) said 755 and
+   769 mm and are wrong: 50 views with the board tilted over 20° in only five, so the focal length
+   was loose, and the same views fit nearly as well with the factory K fixed (0.28 vs 0.20 px). The
+   board is 28.56 mm per square (171.4 × 257.0 mm over 6 × 9, 2 mm thick on card). **The RealSense
+   depth stream reads 4 % short**: a plane fit to the table (186 k points, 2.4 mm RMS) put it at
+   709 mm where the tape says about 740. Do not use the depth as a metric check until its
+   calibration is looked at (on-chip self-calibration, or the depth-units setting). The scene's
+   overhead camera now carries the measured pose and fovy 42.55°.
 
 ## Answers found 22 November 2026
 

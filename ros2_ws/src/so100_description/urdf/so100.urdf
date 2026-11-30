@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Generated using onshape-to-robot; visual and collision meshes swapped to the SO-100 parts
-     (meshes/so100, from Phospho's phosphobot / MuJoCo Menagerie trs_so_arm100) on 30 Nov 2026.
+     (meshes/, from Phospho's phosphobot / MuJoCo Menagerie trs_so_arm100) on 30 Nov 2026.
      Links, joints, zero pose and limits unchanged: the chain is the SO-100's. -->
 <!-- Onshape https://cad.onshape.com/documents/7715cc284bb430fe6dab4ffd/w/4fd0791b683777b02f8d975a/e/826c553ede3b7592eb9ca800 -->
-<robot name="so101_new_calib">
+<robot name="so100">
   <!-- Materials -->
   <material name="3d_printed">
     <color rgba="0.45 0.80 0.20 1.0" />
@@ -21,20 +21,20 @@
     <visual>
       <origin xyz="-0.00646683 -5.40145e-05 -0.00241212" rpy="0 0 1.5708" />
       <geometry>
-        <mesh filename="package://so101_description/meshes/so100/Base.stl" />
+        <mesh filename="package://so100_description/meshes/Base.stl" />
       </geometry>
       <material name="3d_printed" />
     </visual>
     <collision>
       <origin xyz="-0.00646683 -5.40145e-05 -0.00241212" rpy="0 0 1.5708" />
       <geometry>
-        <mesh filename="package://so101_description/meshes/so100/Base.stl" />
+        <mesh filename="package://so100_description/meshes/Base.stl" />
       </geometry>
     </collision>
     <visual>
       <origin xyz="-0.00646683 -5.40145e-05 -0.00241212" rpy="0 0 1.5708" />
       <geometry>
-        <mesh filename="package://so101_description/meshes/so100/Base_Motor.stl" />
+        <mesh filename="package://so100_description/meshes/Base_Motor.stl" />
       </geometry>
       <material name="sts3215" />
     </visual>
@@ -49,20 +49,20 @@
     <visual>
       <origin xyz="0.000102133 -5.40056e-05 0.0483121" rpy="-1.57079 -1.168e-09 1.57107" />
       <geometry>
-        <mesh filename="package://so101_description/meshes/so100/Rotation_Pitch.stl" />
+        <mesh filename="package://so100_description/meshes/Rotation_Pitch.stl" />
       </geometry>
       <material name="3d_printed" />
     </visual>
     <collision>
       <origin xyz="0.000102133 -5.40056e-05 0.0483121" rpy="-1.57079 -1.168e-09 1.57107" />
       <geometry>
-        <mesh filename="package://so101_description/meshes/so100/Rotation_Pitch.stl" />
+        <mesh filename="package://so100_description/meshes/Rotation_Pitch.stl" />
       </geometry>
     </collision>
     <visual>
       <origin xyz="0.000102133 -5.40056e-05 0.0483121" rpy="-1.57079 -1.168e-09 1.57107" />
       <geometry>
-        <mesh filename="package://so101_description/meshes/so100/Rotation_Pitch_Motor.stl" />
+        <mesh filename="package://so100_description/meshes/Rotation_Pitch_Motor.stl" />
       </geometry>
       <material name="sts3215" />
     </visual>
@@ -77,20 +77,20 @@
     <visual>
       <origin xyz="1.22467e-05 -9.91008e-05 0.0182154" rpy="3.14071 -1.57052 -1.57079" />
       <geometry>
-        <mesh filename="package://so101_description/meshes/so100/Upper_Arm.stl" />
+        <mesh filename="package://so100_description/meshes/Upper_Arm.stl" />
       </geometry>
       <material name="3d_printed" />
     </visual>
     <collision>
       <origin xyz="1.22467e-05 -9.91008e-05 0.0182154" rpy="3.14071 -1.57052 -1.57079" />
       <geometry>
-        <mesh filename="package://so101_description/meshes/so100/Upper_Arm.stl" />
+        <mesh filename="package://so100_description/meshes/Upper_Arm.stl" />
       </geometry>
     </collision>
     <visual>
       <origin xyz="1.22467e-05 -9.91008e-05 0.0182154" rpy="3.14071 -1.57052 -1.57079" />
       <geometry>
-        <mesh filename="package://so101_description/meshes/so100/Upper_Arm_Motor.stl" />
+        <mesh filename="package://so100_description/meshes/Upper_Arm_Motor.stl" />
       </geometry>
       <material name="sts3215" />
     </visual>
@@ -105,20 +105,20 @@
     <visual>
       <origin xyz="-7.11681e-07 1.21801e-05 0.0182077" rpy="-3.14151 -1.57052 -3.14159" />
       <geometry>
-        <mesh filename="package://so101_description/meshes/so100/Lower_Arm.stl" />
+        <mesh filename="package://so100_description/meshes/Lower_Arm.stl" />
       </geometry>
       <material name="3d_printed" />
     </visual>
     <collision>
       <origin xyz="-7.11681e-07 1.21801e-05 0.0182077" rpy="-3.14151 -1.57052 -3.14159" />
       <geometry>
-        <mesh filename="package://so101_description/meshes/so100/Lower_Arm.stl" />
+        <mesh filename="package://so100_description/meshes/Lower_Arm.stl" />
       </geometry>
     </collision>
     <visual>
       <origin xyz="-7.11681e-07 1.21801e-05 0.0182077" rpy="-3.14151 -1.57052 -3.14159" />
       <geometry>
-        <mesh filename="package://so101_description/meshes/so100/Lower_Arm_Motor.stl" />
+        <mesh filename="package://so100_description/meshes/Lower_Arm_Motor.stl" />
       </geometry>
       <material name="sts3215" />
     </visual>
@@ -133,20 +133,20 @@
     <visual>
       <origin xyz="5.28122e-08 -1.17756e-06 0.0181706" rpy="1.57079 -1.57052 -1.57079" />
       <geometry>
-        <mesh filename="package://so101_description/meshes/so100/Wrist_Pitch_Roll.stl" />
+        <mesh filename="package://so100_description/meshes/Wrist_Pitch_Roll.stl" />
       </geometry>
       <material name="3d_printed" />
     </visual>
     <collision>
       <origin xyz="5.28122e-08 -1.17756e-06 0.0181706" rpy="1.57079 -1.57052 -1.57079" />
       <geometry>
-        <mesh filename="package://so101_description/meshes/so100/Wrist_Pitch_Roll.stl" />
+        <mesh filename="package://so100_description/meshes/Wrist_Pitch_Roll.stl" />
       </geometry>
     </collision>
     <visual>
       <origin xyz="5.28122e-08 -1.17756e-06 0.0181706" rpy="1.57079 -1.57052 -1.57079" />
       <geometry>
-        <mesh filename="package://so101_description/meshes/so100/Wrist_Pitch_Roll_Motor.stl" />
+        <mesh filename="package://so100_description/meshes/Wrist_Pitch_Roll_Motor.stl" />
       </geometry>
       <material name="sts3215" />
     </visual>
@@ -161,20 +161,20 @@
     <visual>
       <origin xyz="4.07008e-08 5.40056e-05 0.000998825" rpy="1.57107 1.55596e-06 -3.14159" />
       <geometry>
-        <mesh filename="package://so101_description/meshes/so100/Fixed_Jaw.stl" />
+        <mesh filename="package://so100_description/meshes/Fixed_Jaw.stl" />
       </geometry>
       <material name="3d_printed" />
     </visual>
     <collision>
       <origin xyz="4.07008e-08 5.40056e-05 0.000998825" rpy="1.57107 1.55596e-06 -3.14159" />
       <geometry>
-        <mesh filename="package://so101_description/meshes/so100/Fixed_Jaw.stl" />
+        <mesh filename="package://so100_description/meshes/Fixed_Jaw.stl" />
       </geometry>
     </collision>
     <visual>
       <origin xyz="4.07008e-08 5.40056e-05 0.000998825" rpy="1.57107 1.55596e-06 -3.14159" />
       <geometry>
-        <mesh filename="package://so101_description/meshes/so100/Fixed_Jaw_Motor.stl" />
+        <mesh filename="package://so100_description/meshes/Fixed_Jaw_Motor.stl" />
       </geometry>
       <material name="sts3215" />
     </visual>
@@ -194,8 +194,8 @@
     <child link="gripper_frame_link" />
     <axis xyz="0 0 0" />
   </joint>
-  <!-- Link moving_jaw_so101_v1 -->
-  <link name="moving_jaw_so101_v1_link">
+  <!-- Link moving_jaw -->
+  <link name="moving_jaw_link">
     <inertial>
       <origin xyz="-0.00157495 -0.0300244 0.0192755" rpy="0 0 0" />
       <mass value="0.012" />
@@ -204,22 +204,22 @@
     <visual>
       <origin xyz="7.8666e-08 -1.14293e-06 0.0187527" rpy="-0.000267953 -1.58827e-09 -5.84289e-06" />
       <geometry>
-        <mesh filename="package://so101_description/meshes/so100/Moving_Jaw.stl" />
+        <mesh filename="package://so100_description/meshes/Moving_Jaw.stl" />
       </geometry>
       <material name="3d_printed" />
     </visual>
     <collision>
       <origin xyz="7.8666e-08 -1.14293e-06 0.0187527" rpy="-0.000267953 -1.58827e-09 -5.84289e-06" />
       <geometry>
-        <mesh filename="package://so101_description/meshes/so100/Moving_Jaw.stl" />
+        <mesh filename="package://so100_description/meshes/Moving_Jaw.stl" />
       </geometry>
     </collision>
   </link>
-  <!-- Joint from gripper to moving_jaw_so101_v1 -->
+  <!-- Joint from gripper to moving_jaw -->
   <joint name="gripper" type="revolute">
     <origin xyz="0.0202 0.0188 -0.0234" rpy="1.5708 -5.24284e-08 -1.41553e-15" />
     <parent link="gripper_link" />
-    <child link="moving_jaw_so101_v1_link" />
+    <child link="moving_jaw_link" />
     <axis xyz="0 0 1" />
     <limit effort="10" velocity="10" lower="-0.174533" upper="1.74533" />
   </joint>

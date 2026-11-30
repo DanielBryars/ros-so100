@@ -10,7 +10,7 @@ binding), using the session handling proven in xr_render_linux.py:
   * xr.sync_actions raising SessionNotFocused is not an error
 
 Self-contained in this repo: the scene XML is in scenes/, its meshes are the ones in
-ros2_ws/src/so101_description/meshes, and the joint limits are below. lerobot-thesis is not
+ros2_ws/src/so100_description/meshes, and the joint limits are below. lerobot-thesis is not
 needed at run time.
 
 On this desktop the monitor is on the iGPU, so run with

@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Teleoperate the SO101 MuJoCo sim from a physical arm, in VR or on screen (with physics).
+"""Teleoperate the SO-100 MuJoCo sim from a physical arm, in VR or on screen (with physics).
 
 Linux/WiVRn port of lerobot-thesis/scripts/recording/teleop_sim_vr.py. The arm's joint
 angles become position-actuator targets and the sim is stepped in real time, paced by the

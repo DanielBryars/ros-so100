@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.5)
-project(so101_description)
+project(so100_description)
 
 find_package(ament_cmake REQUIRED)
 

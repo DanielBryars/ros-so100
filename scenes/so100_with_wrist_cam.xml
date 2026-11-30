@@ -3,7 +3,7 @@
 SO-100 arm with wrist camera (Daniel's Phospho starter-pack arms).
 
 Kinematic chain, joint names, zero pose and limits are those of TheRobotStudio's
-so101_new_calib model (the chain is the SO-100's to 0.1 mm; the zero pose is the one the
+so101_new_calib model (now ros2_ws/src/so100_description/urdf/so100.urdf) (the chain is the SO-100's to 0.1 mm; the zero pose is the one the
 printed jig in so100-calibration-jigs/ holds: upper arm vertical, forearm horizontal, gripper
 forward, moving jaw on top). The meshes are the SO-100 parts from Phospho's phosphobot repo
 (MuJoCo Menagerie trs_so_arm100), placed in these body frames by
@@ -11,7 +11,7 @@ tools/calibration (fit on 30 Nov 2026, see so100-calibration-jigs/README.md). Re
 so101_with_wrist_cam.xml on 30 Nov 2026.
 -->
 <mujoco model="so100_with_wrist_cam">
-  <compiler angle="radian" meshdir="../ros2_ws/src/so101_description/meshes/so100" autolimits="true"/>
+  <compiler angle="radian" meshdir="../ros2_ws/src/so100_description/meshes" autolimits="true"/>
 
   <!-- Global simulation options for reliable collision -->
   <option timestep="0.002" impratio="1" gravity="0 0 -9.81" cone="elliptic" noslip_iterations="10"/>
@@ -65,7 +65,7 @@ so101_with_wrist_cam.xml on 30 Nov 2026.
     <material name="groundplane" texture="groundplane" texuniform="true" texrepeat="5 5" reflectance="0.2" />
     <material name="duplo_white" rgba="0.95 0.95 0.95 1" />
 
-    <!-- SO-100 meshes (ros2_ws/src/so101_description/meshes/so100, see SOURCE.md there) -->
+    <!-- SO-100 meshes (ros2_ws/src/so100_description/meshes, see SOURCE.md there) -->
     <mesh name="Base" file="Base.stl"/>
     <mesh name="Base_Motor" file="Base_Motor.stl"/>
     <mesh name="Rotation_Pitch" file="Rotation_Pitch.stl"/>
@@ -96,8 +96,12 @@ so101_with_wrist_cam.xml on 30 Nov 2026.
     <light pos="0 0 3.5" dir="0 0 -1" directional="true" />
     <geom name="floor" size="0 0 0.05" pos="0 0 0" type="plane" material="groundplane" contype="1" conaffinity="3"/>
 
-    <!-- Overhead camera (Nuroum V11: 90° diagonal FOV -> ~52° vertical for 16:9) -->
-    <camera name="overhead_cam" pos="0.3 -0.09 0.6" axisangle="0 0 1 -1.5708" fovy="52"/>
+    <!-- Overhead camera: Intel RealSense D435 colour stream at 640x480. Pose measured on 30 Nov 2026
+         (tools/calibration/register_overhead.py, silhouettes + board, cross-checked by jaw-tip touches;
+         ros2_ws/src/so100_telemetry/config/overhead_cam_extrinsics.yaml): 0.742 m above the base frame,
+         optical axis 9.3 deg from vertical leaning back towards the base. fovy from the factory intrinsics
+         (fy 616.3 px over 480 rows = 42.55 deg), verified with a tape measure on 30 Nov 2026. -->
+    <camera name="overhead_cam" pos="0.28603 -0.02679 0.74159" quat="0.691886 0.056404 0.058257 0.717439" fovy="42.55"/>
     <!-- Isometric camera (~38 deg elevation, angled view) for the camera-view ablation.
          Sees workspace layout + depth (unlike the flat top-down overhead). -->
     <camera name="iso_cam" pos="0.52 -0.42 0.42" xyaxes="0.8000 0.6000 0.0000 -0.3690 0.4920 0.7885" fovy="52"/>
@@ -241,7 +245,7 @@ so101_with_wrist_cam.xml on 30 Nov 2026.
                   </body>
                 </body>
 
-                <body name="moving_jaw_so101_v1" pos="0.0202 0.0188 -0.0234" quat="0.707107 0.707107 -1.85362e-08 1.85362e-08">
+                <body name="moving_jaw" pos="0.0202 0.0188 -0.0234" quat="0.707107 0.707107 -1.85362e-08 1.85362e-08">
                   <joint axis="0 0 1" name="gripper" type="hinge" range="-0.17453297762778586 1.7453291995659765" class="sts3215"/>
                   <inertial pos="-0.00157495 -0.0300244 0.0192755" mass="0.012" fullinertia="6.61427e-06 1.89032e-06 5.28738e-06 -3.19807e-07 -5.90717e-09 -1.09945e-07"/>
                   <geom type="mesh" class="visual" mesh="Moving_Jaw" material="so100_printed" pos="7.8666e-08 -1.14293e-06 0.0187527" quat="1 -0.000133977 -4.02729e-10 -2.92145e-06"/>
