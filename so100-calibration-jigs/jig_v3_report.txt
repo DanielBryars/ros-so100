@@ -1,0 +1,164 @@
+handedness note: wrist-roll servo centre x in the SO-100 CAD = -12.70 (CAD +X = left); in the SO-101 URDF it is at +12.5 (left). OPPOSITE side -> the jig is kept symmetric in X (post/pad/slot centred) so this cannot matter.
+pose: {'shoulder_rot_deg': 100.49, 'shoulder_body_correction_deg': 13.97, 'elbow_rot_deg': -91.422, 'elbow_body_correction_deg': -2.204, 'wrist_rot_deg': -76.843, 'roll_rot_deg': 90.0, 'jaw_above_roll_axis_mm': 18.58, 'elbow_minus_shoulder_dz_dy': (28.00411984282421, 112.5728873744861), 'wrist_minus_elbow_dz_dy': (134.9045142093347, 5.192701218383604), 'upper_arm_axis_lean_deg': 13.97, 'forearm_axis_elev_deg': 2.204, 'upper_arm_front_normal': (-0.0, 7.133182933216629e-15, 1.0), 'link_matrices': {'base': [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0], 'shoulder': [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0], 'upper_arm': [1.0, 0.0, 0.0, 0.0, 0.0, -0.18206916251686905, -0.9832857265619215, 215.19928841290107, 0.0, 0.9832857265619215, -0.18206916251686905, -27.410158942089986, 0.0, 0.0, 0.0, 1.0], 'forearm': [1.0, 0.0, 0.0, 0.0, 0.0, 0.987501556425989, -0.15760925117596863, 100.80539724802746, 0.0, 0.15760925117596863, 0.987501556425989, 123.42923706608039, 0.0, 0.0, 0.0, 1.0], 'wrist': [1.0, 0.0, 0.0, 0.0, 0.0, 0.37824523007841876, 0.9257054315077364, 93.56522924638645, 0.0, -0.9257054315077364, 0.37824523007841876, 344.86027126533656, 0.0, 0.0, 0.0, 1.0], 'gripper': [-2.220446049250313e-16, -0.37824523007841887, -0.9257054315077367, 142.91445786396878, 1.0000000000000002, -8.398731267754006e-17, -2.0554789681609097e-16, 236.87968711035518, 0.0, -0.9257054315077364, 0.37824523007841876, 344.86027126533656, 0.0, 0.0, 0.0, 1.0], 'jaw': [-2.220446049250313e-16, -0.37824523007841887, -0.9257054315077367, 142.91445786396878, 1.0000000000000002, -8.398731267754006e-17, -2.0554789681609097e-16, 236.87968711035518, 0.0, -0.9257054315077364, 0.37824523007841876, 344.86027126533656, 0.0, 0.0, 0.0, 1.0]}}
+posed axes (y,z): shoulder (119.00,75.80) elbow (231.57,103.80) wrist (236.77,238.71); roll axis x=-0.20 y=236.68 dir=(+0.000,+0.000,+1.000)
+ref upper arm front      area= 22.9cm2 n=(-0.0000,+0.0000,+1.0000) c=(  -1.31, 169.68,  87.80) x[-30.2,29.8] y[119.0,213.7] z[87.8,87.8]
+ref forearm underside    area= 26.7cm2 n=(-0.0000,-1.0000,+0.0000) c=(  -6.23, 219.57, 171.80) x[-30.2,19.8] y[219.6,219.6] z[103.8,219.5]
+ref gripper flank(down)  area=  7.3cm2 n=(+0.0001,-1.0000,-0.0000) c=(  -0.10, 201.48, 325.90) x[-13.2,12.9] y[201.5,201.5] z[307.8,343.9]
+ref flank untilted       area=  7.3cm2 n=(+0.0001,-1.0000,-0.0000) c=(  -0.10, 201.48, 325.90) x[-13.2,12.9] y[201.5,201.5] z[307.8,343.9]
+ref side +X untilted     area=  5.0cm2 n=(+1.0000,+0.0001,-0.0015) c=(  23.83, 233.19, 317.29) x[23.8,23.8] y[220.2,252.7] z[307.8,328.1]
+ref side -X untilted     area=  3.7cm2 n=(-1.0000,-0.0001,+0.0015) c=( -24.17, 231.66, 316.00) x[-24.2,-24.2] y[220.2,252.7] z[307.8,328.2]
+ref side +X              area=  5.0cm2 n=(+1.0000,+0.0001,-0.0015) c=(  23.83, 233.19, 317.29) x[23.8,23.8] y[220.2,252.7] z[307.8,328.1]
+ref side -X              area=  3.7cm2 n=(-1.0000,-0.0001,+0.0015) c=( -24.17, 231.66, 316.00) x[-24.2,-24.2] y[220.2,252.7] z[307.8,328.2]
+-- probe upper arm front face (x across, y up): rows = Y from 209 (top) down to 121, cols = X from -28 to 28, step 4.0
+    209.0 ..##.......##..
+    205.0 ..##.......##..
+    201.0 ..##.......##..
+    197.0 ..###.....###..
+    193.0 ..###.....###..
+    189.0 ..###########..
+    185.0 ..###########..
+    181.0 ..###########..
+    177.0 .#############.
+    173.0 .#####...#####.
+    169.0 .####.....####.
+    165.0 .###.......###.
+    161.0 ####.......##..
+    157.0 ####.........#.
+    153.0 ###..........#.
+    149.0 ###..........##
+    145.0 ##...........##
+    141.0 ##...........##
+    137.0 ##...........##
+    133.0 ##...........##
+    129.0 ##...........##
+    125.0 ##...........##
+    121.0 ##...........##
+-- probe forearm underside (x across, z along): rows = Z from 217 (top) down to 105, cols = X from -29 to 19, step 2.0
+    216.8 ......##################.
+    214.8 ......###.###.###.###.##.
+    212.8 ......##..##..##..###.##.
+    210.8 ......##################.
+    208.8 ......##################.
+    206.8 ......##################.
+    204.8 ......###.###.###.###.##.
+    202.8 ......##..##..##..###.##.
+    200.8 ......##################.
+    198.8 ......##################.
+    196.8 ......###............###.
+    194.8 ......###............###.
+    192.8 .....####............###.
+    190.8 .....####............###.
+    188.8 ....#####............####
+    186.8 ....#####............####
+    184.8 ....#####............####
+    182.8 ....#####............####
+    180.8 ...######............####
+    178.8 ...#######..........#####
+    176.8 ...########........######
+    174.8 ...###########..#########
+    172.8 ...######################
+    170.8 ..#######################
+    168.8 ..#######################
+    166.8 ..#######################
+    164.8 ..#######################
+    162.8 .########################
+    160.8 .########################
+    158.8 .########################
+    156.8 .###########......#######
+    154.8 ##########..........#####
+    152.8 ##########..........#####
+    150.8 #########............####
+    148.8 #########............####
+    146.8 ########..............###
+    144.8 ########..............###
+    142.8 #######................##
+    140.8 #######................##
+    138.8 ######..................#
+    136.8 ######..................#
+    134.8 #####....................
+    132.8 #####....................
+    130.8 #####....................
+    128.8 ####.....................
+    126.8 ####.....................
+    124.8 ####.....................
+    122.8 ####.....................
+    120.8 ####.....................
+    118.8 ####.....................
+    116.8 ####.....................
+    114.8 ####.....................
+    112.8 ####.....................
+    110.8 ####.....................
+    108.8 ####.....................
+    106.8 ####.....................
+    104.8 ####.....................
+-- probe gripper flank underside (x across, z along): rows = Z from 343 (top) down to 309, cols = X from -12 to 12, step 2.0
+    342.8 ..#########..
+    340.8 .###########.
+    338.8 .#####.#####.
+    336.8 #############
+    334.8 #############
+    332.8 ############.
+    330.8 #############
+    328.8 ####.....####
+    326.8 ###.......###
+    324.8 ###.......###
+    322.8 ###.......###
+    320.8 ###.......###
+    318.8 ###......####
+    316.8 ####....#####
+    314.8 #############
+    312.8 #############
+    310.8 #############
+    308.8 #############
+base plate outline at y=8: x +-55.46, z [-16.00,71.00]
+rear in two: bracket foot x +-30 z[110.5,140.5] y[6.0,12.0]; pins dia 6.0 h 5.0 at (+20, z 104.5), (-20, z 104.5), (+20, z 133.0), (-20, z 133.0)
+fork arms x +-[55.71,63.71] z[-15.70,71.25] h=14.0; ears to x +-83.7, ear pins at (+-73.7, z -5.7); floor x +-63.7 from z=71.25
+shoulder pad: upper arm front face at z=87.80; pad face at z=87.85, x[-22.0,22.0], y[185.0..205.0] (gusset reaches the face from y=177.7); wall z[98.5,110.5] to y=205.0
+bar: x +-83.7, z[-21.05,-16.05], h=12, cable arch 26x8 at x +-13; tabs over the ears with 6.3 holes
+post z[159.0,173.0] x[-34.4,16.0] top y=219.52; pad z[311.8,339.9] top on flank plane (roll tilt +0.00 deg) y~201.43; tower z[299.8,337.9] top y=193.43; slot x[-24.37,24.03] (width 48.40) z[310.8,325.1] top y=244.8; front floor to z=350.9
+front in four: pins dia 6.0 / holes dia 6.3; post pins x -26.4,8.0 z 166.0 h 2.6; tower pins x 21.8,-22.2 z 317.93 h 5.0; split y=130.0, split pins x 19.8,-20.2 h 6.0
+rear_base piece: volume 87.7 cm3, bbox x[-83.7,83.7] y[0.0,14.0] z[-15.7,180.0]
+rear_bracket piece: volume 170.0 cm3, bbox x[-30.0,30.0] y[1.0,205.0] z[87.8,140.5]
+bar piece: volume 11.3 cm3, bbox x[-83.7,83.7] y[0.0,12.0] z[-21.1,4.9]
+front_base piece: volume 75.3 cm3, bbox x[-34.4,34.0] y[0.0,6.0] z[150.0,350.9]
+front_post piece: volume 103.5 cm3, bbox x[-34.4,16.0] y[3.4,219.5] z[159.0,173.0]
+front_tower_lower piece: volume 267.7 cm3, bbox x[-34.4,34.0] y[1.0,136.0] z[299.8,339.9]
+front_tower_upper piece: volume 159.3 cm3, bbox x[-34.4,34.0] y[130.0,244.8] z[299.8,339.9]
+== contact / clearance checks (min distance, mm) ==
+   rear.arms      Base_08q001                        0.25  CONTACT
+   rear.floor     Base_08q001                        0.25  CONTACT
+   rear.bracket   SO_ARM100_08k_116_Square           0.05  CONTACT
+   rear.bracket   SO_ARM100_08k_Asym_Mirror_Clip     2.50  
+   bar            Base_08q001                        0.05  CONTACT
+   front.post     SO_ARM100_08k_Mirror               0.05  CONTACT
+   front.walls    Moving_Jaw_08d                     2.10  
+   front.walls    Wrist_Roll_08c                     0.19  CONTACT
+   front.pad      Wrist_Roll_08c                     0.05  CONTACT
+piece overlaps (mm3, should be none): none
+== rear joint ==
+   bracket pin x  20.00 z 104.50: solid above the pin (r5, 3 deep) 100%; hole through the floor: True
+   bracket pin x -20.00 z 104.50: solid above the pin (r5, 3 deep) 100%; hole through the floor: True
+   bracket pin x  20.00 z 133.00: solid above the pin (r5, 3 deep) 100%; hole through the floor: True
+   bracket pin x -20.00 z 133.00: solid above the pin (r5, 3 deep) 100%; hole through the floor: True
+   bracket pad face z 87.85 (upper arm front 87.80 + GAP_V)
+== front joints ==
+   PostPinA  x -26.40 z 166.00: solid above the pin (r5, 3 deep) 100%; hole through the base: True; pin tip to rear tongue 0.40
+   PostPinB  x   8.00 z 166.00: solid above the pin (r5, 3 deep) 100%; hole through the base: True; pin tip to rear tongue 0.40
+   TowerPinR x  21.80 z 317.93: solid above the pin (r5, 3 deep) 100%; hole through the base: True; pin tip to rear tongue 134.93
+   TowerPinL x -22.20 z 317.93: solid above the pin (r5, 3 deep) 100%; hole through the base: True; pin tip to rear tongue 134.93
+   split pin x  19.80 z 317.93: solid below the split around it 100%; hole in the upper part: True
+   split pin x -20.20 z 317.93: solid below the split around it 100%; hole in the upper part: True
+   post top y 219.519 (POST_TOP 219.519); upper tower top y 244.78; flank pad plane y 201.43 (flank 201.480 - GAP_V)
+== reference levers (angle error per mm of reference error) ==
+   shoulder: pad centre 76 mm above the axis -> 0.75 deg/mm
+   elbow:    post centre 62 mm from the axis  -> 0.92 deg/mm
+   wrist:    pad centre 87 mm from the axis   -> 0.66 deg/mm (gripper flat on pad)
+   pan:      slot 273 mm from the pan axis -> 0.21 deg/mm; fork arms 87 mm long with 0.25 per side -> up to 0.33 deg yaw slop
+print STL rear_base: 167 x 196 x 14 mm (bed 250x210x220); facets 2112 solid True nonmanifold False selfint False vol 88 cm3
+print STL rear_bracket: 204 x 53 x 60 mm (bed 250x210x220); facets 1044 solid True nonmanifold False selfint False vol 170 cm3
+print STL bar: 167 x 26 x 12 mm (bed 250x210x220); facets 572 solid True nonmanifold False selfint False vol 11 cm3
+print STL front_base: 68 x 201 x 6 mm (bed 250x210x220); facets 1556 solid True nonmanifold False selfint False vol 75 cm3
+print STL front_post: 216 x 50 x 14 mm (bed 250x210x220); facets 528 solid True nonmanifold False selfint False vol 103 cm3
+print STL front_tower_lower: 135 x 40 x 68 mm (bed 250x210x220); facets 1096 solid True nonmanifold False selfint False vol 268 cm3
+print STL front_tower_upper: 115 x 40 x 68 mm (bed 250x210x220); facets 620 solid True nonmanifold False selfint False vol 159 cm3
+exported
