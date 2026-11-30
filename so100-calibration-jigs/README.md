@@ -267,6 +267,14 @@ to reproduce "SO-101 zero" would not.
    709 mm where the tape says about 740. Do not use the depth as a metric check until its
    calibration is looked at (on-chip self-calibration, or the depth-units setting). The scene's
    overhead camera now carries the measured pose and fovy 42.55°.
+   Lens distortion, settled the same evening: a third hand-held ChArUco run (43 views, 20 tilted,
+   RMS 0.20 px) again gave fx about 2.5 % above the factory value (632) with an unstable k3, but a
+   model-free check settles it: the board's rows and columns of corners deviate only 0.1 to 0.2 px
+   from straight lines at every image radius out to 340 px, in this run and the 18 Nov one. There
+   is no measurable distortion, the factory zero-distortion model stands, and the hand-held runs'
+   focal lengths are the usual scale ambiguity of near-planar views at one working distance, which
+   the tape measure resolves in the factory's favour. Views kept in
+   `~/claude-scratch/overhead_cam_charuco3_views.npz` on the desktop; scratch `straightness.py`.
 
    Gripper jaw, 30 Nov 2026: the jig leaves it free, so it is set from the closed position. In
    the model the finger pads touch at the joint's lower limit, −0.1745 rad (checked with

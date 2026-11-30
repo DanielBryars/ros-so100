@@ -177,6 +177,10 @@ artefacts in training. A USB Ethernet adapter would make raw transport possible 
   overhead camera has the measured pose and fovy 42.55°. The factory RealSense colour intrinsics
   were confirmed with a tape measure (board at 738 mm measured vs 741 mm from PnP); the ChArUco
   calibrations were wrong and the RealSense *depth* reads 4 % short (see the jig README).
+  *Evening:* wrist camera pose hand-eye calibrated into the scene (`wrist_cam_mount`), gripper
+  ranges set from the closed jaws, overhead lens distortion shown to be below 0.3 px everywhere
+  (factory zero-distortion model kept). The hardware model is now complete for sim-to-real work;
+  what remains is the pipeline and training.
 - The overhead camera is the Nuroum V11. It is not in its final position yet, so overhead
   extrinsics wait; its crop/scale mode at 640x480 still decides K.
 
