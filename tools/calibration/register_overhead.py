@@ -48,7 +48,7 @@ import numpy as np
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CONFIG = os.path.join(REPO, 'ros2_ws', 'src', 'so100_telemetry', 'config')
-SCENE = os.path.join(REPO, 'scenes', 'so101_with_wrist_cam.xml')
+SCENE = os.path.join(REPO, 'scenes', 'so100_with_wrist_cam.xml')
 JOINTS = ['shoulder_pan', 'shoulder_lift', 'elbow_flex', 'wrist_flex', 'wrist_roll', 'gripper']
 CV_TO_MJ = np.diag([1.0, -1.0, -1.0])   # OpenCV camera axes (z forward, y down) -> MuJoCo's
 

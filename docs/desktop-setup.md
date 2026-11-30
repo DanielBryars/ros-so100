@@ -58,7 +58,7 @@ What is in it and why:
   Its runtime deps were installed by hand with the same version ranges minus Torch.
 - **mujoco 3.17.0.** The thesis used 3.4.0, which has no Python 3.14 wheel (first 3.x with
   one is 3.8.0; 4.0 is a major bump). Scenes load unchanged; EGL headless rendering of
-  `scenes/so101_with_wrist_cam.xml` works (`MUJOCO_GL=egl`, both cameras, ~25 ms).
+  `scenes/so100_with_wrist_cam.xml` works (`MUJOCO_GL=egl`, both cameras, ~25 ms).
 - **pyopenxr 1.1, glfw, PyOpenGL** for the VR teleop port.
 - Robot plugins, editable, `--no-deps`: `~/git/lerobot-scratch/lerobot_robot_sts3250`
   (`@ 02eb78a`) and `~/git/lerobot-thesis/src/lerobot_robot_sim`.
@@ -171,7 +171,7 @@ Differences from the Windows originals:
   idles while the headset is asleep or the Meta menu is open.
 - Paced by the headset (90 Hz) with real-time physics, instead of a 30 fps sleep with 10
   substeps per frame (which ran the sim at 0.6x real time).
-- Arm joints are addressed by name. In `so101_with_wrist_cam.xml` they are `qpos[7:13]`;
+- Arm joints are addressed by name. In `so100_with_wrist_cam.xml` they are `qpos[7:13]`;
   `qpos[0:7]` is the Duplo block's free joint, which the old viewer's `--teleop` wrote to.
 - The arm is read in a background thread in both scripts; thumbstick speeds are per second.
 - The scene recentres itself on the first tracked frame. Keyboard controls are on the

@@ -157,6 +157,21 @@ artefacts in training. A USB Ethernet adapter would make raw transport possible 
   (`dual_arm.launch.py`) and look right, so `leader_so100.json` / `follower_so100.json` are
   kept as they are. The ~10 degree gripper-zero difference between real and sim is still to
   be handled in the follower driver.
+  *Update 24 Nov 2026:* both arms were re-zeroed in the printed v3 jig (wrist camera bracket
+  off; `so100-calibration-jigs/README.md`, "Current calibration"): wrist flex was 5.5° (leader)
+  and 7.2° (follower) out, the lift, elbow and roll 2 to 4°. `tools/calibration/jig_zero.py`
+  does the re-zero; the driver now unwraps counts across the encoder seam in case a shifted
+  range crosses it. *30 Nov 2026:* overhead camera to base redone on the new zeros, automated
+  (silhouettes and twelve jaw-tip touches agree within 16 mm / 0.2°): camera at
+  (0.287, −0.024, 0.742) m, 9.3° off vertical, in `config/overhead_cam_extrinsics.yaml`. The
+  scene's overhead camera pose and fovy (52°, RealSense is 42.6°) are still the old guesses.
+  *Also 30 Nov 2026:* the sim scene is now `scenes/so100_with_wrist_cam.xml` (renamed from
+  `so101_with_wrist_cam.xml`) and the URDF's meshes are the SO-100 parts (Phospho / MuJoCo
+  Menagerie `trs_so_arm100`, in `so101_description/meshes/so100`). The kinematic chain, joint
+  names, zero pose and limits are unchanged: the so101_new_calib chain was already the SO-100's
+  to 0.1 mm, only the printed parts looked different. Silhouette overlap on the registration
+  views went from 0.58 to 0.61 (chamfer 1.06 to 0.91 px). The description package and URDF keep
+  their so101 names for now.
 - The overhead camera is the Nuroum V11. It is not in its final position yet, so overhead
   extrinsics wait; its crop/scale mode at 640x480 still decides K.
 

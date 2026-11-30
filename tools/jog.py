@@ -32,7 +32,7 @@ from std_msgs.msg import Int32MultiArray
 from std_srvs.srv import SetBool
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCENE = os.path.join(REPO, 'scenes', 'so101_with_wrist_cam.xml')
+SCENE = os.path.join(REPO, 'scenes', 'so100_with_wrist_cam.xml')
 NAMES = ['shoulder_pan', 'shoulder_lift', 'elbow_flex', 'wrist_flex', 'wrist_roll', 'gripper']
 ARMS = ['follower', 'leader']
 STEPS_DEG = [0.5, 1.0, 2.0, 5.0, 10.0]

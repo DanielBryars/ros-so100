@@ -33,15 +33,15 @@ from OpenGL import GL
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCENES_DIR = REPO_ROOT / "scenes"
-DEFAULT_SCENE = "so101_with_wrist_cam.xml"
+DEFAULT_SCENE = "so100_with_wrist_cam.xml"
 DEFAULT_PORT = "COM8" if sys.platform == "win32" else "/dev/ttyACM0"
 
 
 # Joint order and sim joint limits in radians (copied from lerobot-thesis utils/constants.py;
-# they match the actuator ctrlrange values in scenes/so101_with_wrist_cam.xml).
+# they match the actuator ctrlrange values in scenes/so100_with_wrist_cam.xml).
 MOTOR_NAMES = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper"]
-SIM_ACTION_LOW = np.array([-1.91986, -1.74533, -1.69, -1.65806, -2.74385, -0.17453])
-SIM_ACTION_HIGH = np.array([1.91986, 1.74533, 1.69, 1.65806, 2.84121, 1.74533])
+SIM_ACTION_LOW = np.array([-1.91986, -1.74533, -1.69, -1.65806, -2.79253, -0.17453])
+SIM_ACTION_HIGH = np.array([1.91986, 1.74533, 1.69, 1.65806, 2.79253, 1.74533])
 GRIPPER_IDX = 5
 
 

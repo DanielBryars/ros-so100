@@ -43,6 +43,7 @@ ADDR_GOAL_POSITION = 42
 ADDR_TORQUE_LIMIT = 48
 ADDR_PRESENT_POSITION = 56
 COUNTS_PER_RAD = 4096.0 / (2.0 * math.pi)
+TURN = 4096                   # the encoder is 12-bit and wraps at the 0/4095 seam
 
 
 def sign_magnitude(value, sign_bit):
@@ -152,7 +153,22 @@ class JointStatePublisher(Node):
 
     def to_counts(self, i, rad):
         c_min, c_max, lower, upper = self.mapping[i]
-        return int(round(c_min + (rad - lower) / (upper - lower) * (c_max - c_min)))
+        return int(round(c_min + (rad - lower) / (upper - lower) * (c_max - c_min))) % TURN
+
+    def to_radians(self, i, counts):
+        """Calibrated counts -> rad, unwrapped across the encoder seam.
+
+        A re-zeroed range may straddle 0/4095 (none does as of 24 Nov 2026). The count is taken relative to range_min
+        modulo one turn, and the gap the joint cannot reach is split in half: a count a little
+        below range_min reads as a small negative angle, not as a full turn.
+        """
+        c_min, c_max, lower, upper = self.mapping[i]
+        span = c_max - c_min
+        rel = (counts - c_min) % TURN
+        if rel > span + (TURN - span) / 2.0:
+            rel -= TURN
+        # Deliberately not clamped: an out-of-limit angle is a calibration clue.
+        return lower + rel / span * (upper - lower)
 
     def clamp(self, i, rad):
         _, _, lower, upper = self.mapping[i]
@@ -265,9 +281,7 @@ class JointStatePublisher(Node):
             counts = data[0] | (data[1] << 8)
             raw.append(counts)
             if self.mapping is not None:
-                c_min, c_max, lower, upper = self.mapping[i]
-                # Deliberately not clamped: an out-of-limit angle is a calibration clue.
-                positions.append(lower + (counts - c_min) / (c_max - c_min) * (upper - lower))
+                positions.append(self.to_radians(i, counts))
             else:
                 positions.append(counts_to_radians(counts))
             velocities.append(sign_magnitude(data[2] | (data[3] << 8), 15) / COUNTS_PER_RAD)
