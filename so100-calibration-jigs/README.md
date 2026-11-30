@@ -268,6 +268,17 @@ to reproduce "SO-101 zero" would not.
    calibration is looked at (on-chip self-calibration, or the depth-units setting). The scene's
    overhead camera now carries the measured pose and fovy 42.55°.
 
+   Wrist camera (follower), 30 Nov 2026: hand-eye calibration from eleven wrist-camera views of the
+   board at different arm poses (automated; scratch `autowrist.py` + `wrist_handeye.py`, OpenCV
+   calibrateHandEye/PARK with the calibrated `config/wrist_cam.yaml`, fx 337.5, fy 336.1, cx 340.4,
+   cy 236.4, k1 0.071, k2 −0.103). Camera in the gripper frame: (0.8, −46.1, −65.2) mm; 4.4 px mean
+   reprojection with one fixed board pose; the hand-placed scene camera had been 12.5 mm and 3.5°
+   away. Written into the scene as body `wrist_cam_mount` with fovy 71.06°. The same data gives an
+   FK-anchored estimate of the overhead camera, (0.271, −0.026, 0.747) m with the axis 7.5° off
+   vertical, 16 mm and 2.9° from the installed silhouette-and-board solution; the board-plane tilt
+   from 40 corners is the more trustworthy of the two, so the installed file stands and these
+   numbers are its honest uncertainty.
+
 ## Answers found 22 November 2026
 
 - **Wrist camera and mount (follower).** The arms are Phospho starter-pack SO-100s. Phospho's

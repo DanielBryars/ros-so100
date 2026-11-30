@@ -206,43 +206,21 @@ so101_with_wrist_cam.xml on 30 Nov 2026.
                   priority="1"
                   group="0"/>
 
-                <!--
-                ================= WRIST CAMERA =================
-                Edit pos and quat to adjust camera position/orientation.
-                Use adjust_wrist_camera.py to find the right values interactively.
-                Camera looks along its -Z axis by default.
-                -->
-                
-                <!-- 1) Anchor -->
-                <body name="cam_anchor"
-                      pos="0 0 -0.045"
-                      quat="1 0 0 0">
-
-                  <!-- 2) Left/right correction (your Z 180° flip) -->
-                  <body name="cam_yawfix"
-                        axisangle="0 0 1 3.14159265">
-
-                    <!-- 3) Physical camera offset -->
-                    <body name="cam_slide"
-                          pos="0.000 0.039 -0.01">
-
-                      <!-- 4) Pitch down to see the jaws -->
-                      <body name="cam_pitch"
-                            axisangle="1 0 0 -0.7">
-
-                        <camera name="wrist_cam"
-                                pos="0 0 0"
-                                fovy="71"/>
-
-                        <!-- Visual representation of camera (camera looks along -Z) -->
-                        <geom name="cam_body" type="box" size="0.008 0.012 0.006" pos="0 0 0.008"
-                              rgba="0.2 0.2 0.2 1" contype="0" conaffinity="0"/>
-                        <geom name="cam_lens" type="cylinder" size="0.005 0.004" pos="0 0 0"
-                              rgba="0.1 0.1 0.3 1" contype="0" conaffinity="0"/>
-
-                      </body>
-                    </body>
-                  </body>
+                <!-- WRIST CAMERA (Sonix UVC module in the Phospho bracket on top of the gripper body).
+                     Pose in the gripper frame from a hand-eye calibration on 30 Nov 2026: eleven views of the
+                     ChArUco board from the wrist camera with the arm's forward kinematics (scratch
+                     wrist_handeye.py, OpenCV calibrateHandEye/PARK, 4.4 px mean reprojection with one fixed
+                     board). fovy from the calibrated intrinsics config/wrist_cam.yaml (fy 336.1 px over 480
+                     rows). The real principal point is 20 px right of centre and the lens has mild barrel
+                     distortion (k1 0.071, k2 -0.103), neither of which a MuJoCo fovy camera models.
+                     MuJoCo cameras look along their -z with +y up. -->
+                <body name="wrist_cam_mount" pos="0.00076 -0.04613 -0.06520" quat="0.024974 -0.009647 -0.357106 0.933680">
+                  <camera name="wrist_cam" pos="0 0 0" fovy="71.06"/>
+                  <!-- Visual stand-in for the camera module (looks along -z) -->
+                  <geom name="cam_body" type="box" size="0.008 0.012 0.006" pos="0 0 0.008"
+                        rgba="0.2 0.2 0.2 1" contype="0" conaffinity="0"/>
+                  <geom name="cam_lens" type="cylinder" size="0.005 0.004" pos="0 0 0"
+                        rgba="0.1 0.1 0.3 1" contype="0" conaffinity="0"/>
                 </body>
 
                 <body name="moving_jaw" pos="0.0202 0.0188 -0.0234" quat="0.707107 0.707107 -1.85362e-08 1.85362e-08">
