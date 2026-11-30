@@ -151,7 +151,7 @@ gave the jig pose.
 | elbow_flex | 2209 / 2208 | 2246.5 | −38 | −3.3 | 1107–3310 |
 | wrist_flex | 2697 / 2699 | 2635.5 | +62 | +5.5 | 1617–3778 |
 | wrist_roll | 2032 / 2038 | 2077.5 | −42 | −3.7 | 215–3856 |
-| gripper | 2050 (jaws closed) | | unchanged | −9.8 | 2048–3299 |
+| gripper | 2050 (jaws closed) | | +2 (30 Nov) | −9.8 | 2050–3301 |
 
 So the sweep calibration was good to a degree on the pan, a few degrees elsewhere, and 5.5° out
 on the wrist flex, the direction the touch-test fit predicted. The roll was the right way up.
@@ -174,7 +174,7 @@ uncertainty from the jig (the leader repeated within 6 counts on everything).
 | elbow_flex | 2081 / 2068 / 2066 / 2061 | 2109.5 | −48 | −4.2 | 960–3163 |
 | wrist_flex | 1990 / 1999 / 2003 / 2008 | 1926.5 | +82 | +7.2 | 928–3089 |
 | wrist_roll | 2065 / 2063 / 2066 / 2065 | 2104.5 | −40 | −3.5 | 244–3885 |
-| gripper | 2085 (jaws closed) | | unchanged | −7.5 | 2057–3308 |
+| gripper | 2085 (jaws closed) | | +28 (30 Nov) | −7.5 | 2085–3336 |
 
 Both arms' sweep calibrations had the same pattern of error (lift about +2°, elbow −3 to −4°,
 wrist flex +5 to +7°, roll −3.5°), which is what one expects from the same sweep procedure on
@@ -267,6 +267,13 @@ to reproduce "SO-101 zero" would not.
    709 mm where the tape says about 740. Do not use the depth as a metric check until its
    calibration is looked at (on-chip self-calibration, or the depth-units setting). The scene's
    overhead camera now carries the measured pose and fovy 42.55°.
+
+   Gripper jaw, 30 Nov 2026: the jig leaves it free, so it is set from the closed position. In
+   the model the finger pads touch at the joint's lower limit, −0.1745 rad (checked with
+   mj_geomDistance between `fixed_pad` and `moving_pad`; the pad gap is 93.8 mm at the 1.745 rad
+   upper limit). The jaws rest closed at count 2085 (follower) and 2050 (leader), so each
+   gripper range was shifted to start there: follower 2085–3336, leader 2050–3301. The servo
+   drives the jaw 1:1, so the span (1251 counts = 110°) is the sweep's and stays.
 
    Wrist camera (follower), 30 Nov 2026: hand-eye calibration from eleven wrist-camera views of the
    board at different arm poses (automated; scratch `autowrist.py` + `wrist_handeye.py`, OpenCV

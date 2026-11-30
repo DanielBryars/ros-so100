@@ -38,7 +38,7 @@
         "id": 6,
         "drive_mode": 0,
         "homing_offset": 0,
-        "range_min": 2057,
-        "range_max": 3308
+        "range_min": 2085,
+        "range_max": 3336
     }
 }
