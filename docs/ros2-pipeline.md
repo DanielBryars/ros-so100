@@ -70,6 +70,12 @@ not: step physics, render VR eyes, and every third frame render the two policy c
 cameras into the desktop, so images never cross the network. If the arm has to stay on the
 laptop, see "Laptop split" below. The topic contract is the same either way.
 
+*1 Dec 2026:* the recorder node exists (`so100_lerobot`, see [recording.md](recording.md)):
+LeRobot v3 straight from the topics, same node for sim and real, with `so100_lerobot.units` as
+the one radians-to-normalised function. Smoke-tested against both backends and the thesis
+trainer. The real backend records raw camera images (the overhead has no measurable distortion;
+the wrist camera's mild distortion is not yet rectified, contrary to decision 3).
+
 ## Topic contract
 
 | Topic | Type | Rate | Publisher (sim / real) | Notes |

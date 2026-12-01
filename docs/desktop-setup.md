@@ -197,3 +197,14 @@ Gotchas:
 ## Scratch
 
 `~/claude-scratch/` holds setup logs (`setup_venv*.log`) and test renders.
+
+## Venv changes on 1 Dec 2026 (for the recorder and trainer on Python 3.14)
+
+- `dill` 0.4.0 → 0.4.1 and `datasets` 4.1.1 → 4.8.5: the `datasets` 4.1 pickler broke on
+  Python 3.14 (`Pickler._batch_setitems() takes 2 positional arguments but 3 were given`) when
+  creating a LeRobot dataset. `datasets` 5.x would also work but drags `huggingface-hub` to 2.x,
+  which `transformers` 4.57 refuses; `huggingface-hub` is therefore held at 0.36.2. pip reports
+  lerobot 0.4.3's pins as unsatisfied (torch, torchvision, torchcodec were already newer than its
+  pins); everything used here imports and runs.
+- lerobot's `save_episode(parallel_encoding=True)` forks a `ProcessPoolExecutor`, which deadlocks
+  inside an rclpy process: the recorder passes `parallel_encoding=False`.

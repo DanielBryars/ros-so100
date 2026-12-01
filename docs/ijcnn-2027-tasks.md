@@ -40,12 +40,14 @@ the common sim/real contract so camera geometry is identical in both.
 ## Phase 1 — Infrastructure (weeks 1–2)
 
 - [ ] RoboStack spike on Windows: `rclpy` + MuJoCo + pyopenxr + CUDA Torch in one env.
-- [ ] Calibrate both real webcams (ChArUco board in `tools/calibration/`)
-      → `CameraInfo` yaml per camera.
+- [x] Calibrate both real webcams (ChArUco board in `tools/calibration/`)
+      → `CameraInfo` yaml per camera. *Wrist: ChArUco 18 Nov. Overhead: factory RealSense K,
+      confirmed by tape measure and a straight-line test on 30 Nov (no distortion).*
 - [ ] Laptop nodes: camera publishers (`v4l2_camera`/`usb_cam`) with `camera_info`,
       `image_proc` rectification, follower command subscriber (joint targets → servos).
       Joint-state publisher already exists (`so100_telemetry`).
-- [ ] Measure real overhead extrinsics vs robot base (board + FK) → scene XML camera pose.
+- [x] Measure real overhead extrinsics vs robot base (board + FK) → scene XML camera pose.
+      *30 Nov: silhouettes + board + touches agree; scene updated. Wrist camera hand-eye too.*
 - [ ] Build MuJoCo cameras from rectified K (`resolution`, `focalpixel`, `principalpixel`)
       so sim and real images share geometry.
 - [ ] One policy node that subscribes to the contract and doesn't know sim from real.
@@ -54,6 +56,7 @@ the common sim/real contract so camera geometry is identical in both.
 
 - [ ] Sim backend node: MuJoCo publishes the same topics; VR teleop commands via ROS2.
 - [ ] Record single-block continuous-position demos via ROS2 → LeRobot v3 dataset.
+      *Recorder built and smoke-tested 1 Dec ([recording.md](recording.md)); episodes to record.*
 - [ ] Domain randomisation pass (textures, lighting) in MuJoCo; decide wrist-only vs both.
 - [ ] Train vanilla ACT. Eval in sim through the policy node.
 - [ ] **Deploy on real arm. Go/no-go.** Log success rate + failure modes.
