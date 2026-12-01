@@ -68,3 +68,6 @@ MUJOCO_LOG.TXT
 # FreeCAD autosave backups
 *.FCBak
 *.FCStd1
+
+# Training runs (tools/training/train_act.py)
+outputs/

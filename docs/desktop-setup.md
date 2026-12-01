@@ -60,9 +60,11 @@ What is in it and why:
   one is 3.8.0; 4.0 is a major bump). Scenes load unchanged; EGL headless rendering of
   `scenes/so100_with_wrist_cam.xml` works (`MUJOCO_GL=egl`, both cameras, ~25 ms).
 - **pyopenxr 1.1, glfw, PyOpenGL** for the VR teleop port.
-- Robot plugins, editable, `--no-deps`: `~/git/lerobot-scratch/lerobot_robot_sts3250`
-  (`@ 02eb78a`) and `~/git/lerobot-thesis/src/lerobot_robot_sim`.
-- `lerobot-thesis` is cloned at `~/git/lerobot-thesis` with the SO-ARM100 mesh submodule.
+- Robot plugin, editable, `--no-deps`: `~/git/lerobot-scratch/lerobot_robot_sts3250`
+  (`@ 02eb78a`). The thesis `lerobot_robot_sim` plugin was also installed this way until
+  1 Dec 2026, when it was uninstalled: nothing in the ROS pipeline uses it.
+- `lerobot-thesis` is cloned at `~/git/lerobot-thesis` with the SO-ARM100 mesh submodule, for
+  reference only; nothing here imports or runs it (training is `tools/training/train_act.py`).
 
 Not installed: jax/flax/openpi (pi0 experiments only), pywin32.
 

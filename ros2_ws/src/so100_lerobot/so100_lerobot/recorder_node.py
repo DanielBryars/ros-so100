@@ -265,8 +265,8 @@ class Recorder(Node):
         self.dataset.stop_image_writer()      # its threads are not daemons: without this the process never exits
         self.dataset.finalize()
         root = self.dataset.root
-        msg = ('finished: %d episodes in %s\n  train:  cd ~/git/lerobot-thesis && ~/venvs/so100/bin/python '
-               'scripts/training/train_act.py %s --no_wandb' % (self.saved, root, self.repo_id))
+        msg = ('finished: %d episodes in %s\n  train:  cd ~/git/ros-so100 && ~/venvs/so100/bin/python '
+               'tools/training/train_act.py %s' % (self.saved, root, self.repo_id))
         return True, msg
 
     def _report(self, ok, msg):

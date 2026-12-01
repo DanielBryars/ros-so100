@@ -88,17 +88,32 @@ they can be mixed with recordings made here.
 ## Training (desktop, `~/venvs/so100`)
 
 ```bash
-cd ~/git/lerobot-thesis
-~/venvs/so100/bin/python scripts/training/train_act.py danbhf/so100_pickplace_v1 --no_wandb --steps 50000
+cd ~/git/ros-so100
+~/venvs/so100/bin/python tools/training/train_act.py danbhf/so100_pickplace_v1 --steps 50000
 ```
 
-Smoke-tested on 1 Dec 2026 with a two-episode static recording: dataset loads, 30 training
-steps run on the GPU, checkpoint and `training_metadata.json` written. The sim backend was
-recorded the same way (two episodes). Note that the thesis repo still carries its own copy of
-the old `so101_with_wrist_cam.xml` scene and the old wrist-roll limits: its trainer writes that
-scene name and those camera poses into `training_metadata.json`, and its sim evaluation would
-use them. Pointing the thesis repo at this repo's scene and units is the next piece of work. The venv needed two
-changes for Python 3.14 that evening: `dill` 0.4.1 and `datasets` 4.8.5 (the `datasets` 4.1
+`tools/training/train_act.py` is this repo's own vanilla ACT trainer: plain lerobot
+(`LeRobotDataset` → `ACTPolicy`, lerobot's mean/std processors doing the normalisation from the
+dataset statistics), with the thesis baseline's hyperparameters (AdamW 1e-5, weight decay 1e-4,
+cosine schedule, grad clip 10, chunk 100, batch 8) so runs are comparable to the IJCNN vanilla
+numbers. Output goes to `outputs/train/<dataset>_<timestamp>/` (git-ignored): `checkpoint_<step>/`
+every `--save_freq` steps and `final/`, each loadable with `ACTPolicy.from_pretrained` and carrying
+the saved processors, `training_state.pt` and a `training_metadata.json` that records the dataset,
+cameras, units (radians), the scene and URDF paths, this repo's commit and the command line.
+`--cameras overhead_cam` trains on a subset; `--resume <output dir>` continues a run.
+
+The thesis repo (`lerobot-thesis`) is no longer needed for anything here: its trainer, scene
+copy and `lerobot_robot_sim` plugin stayed behind, and the vACT+ variants will be ported into
+this trainer when the vanilla baseline is working. Smoke-tested 1 Dec 2026: 30 steps on the
+two-episode sim recording, resume to 40, checkpoint reloads and predicts.
+
+Reloading: `tools/training/check_checkpoint.py <checkpoint>` prints recorded state, recorded
+action and predicted action in radians for a few dataset frames. It loads through
+`tools/training/act_io.py`, which the policy node will share: lerobot's own
+`ACTPolicy.from_pretrained(path)` fails on Python 3.14 (its draccus config parser builds an
+argparse parser that 3.14 rejects, "str | None is not callable", with draccus 0.10.0 and 0.11.6
+alike), so `act_io` decodes `config.json` directly and passes the config in. The venv needed two
+other changes for Python 3.14: `dill` 0.4.1 and `datasets` 4.8.5 (the `datasets` 4.1
 pickler broke on 3.14; the 5.x line pulls in a `huggingface-hub` that `transformers` rejects).
 
 ## Services
