@@ -66,8 +66,8 @@ Same recorder, topics `/joint_states`, `/joint_command`, `/overhead_cam/image_re
 
 | Key | Content |
 |---|---|
-| `observation.state` (6) | follower joint positions, thesis normalised units (`so100_lerobot/units.py`: joints −100..100, gripper 0..100, from the model's joint limits) |
-| `action` (6) | the commanded target, i.e. the leader's pose in teleop, same units |
+| `observation.state` (6) | follower joint positions in radians, the model's joint convention (zero = the jig pose), order `so100_lerobot/units.py: JOINTS` |
+| `action` (6) | the commanded target, i.e. the leader's pose in teleop, radians |
 | `observation.images.overhead_cam`, `.wrist_cam` | 640×480 rgb, encoded to video by lerobot |
 | `task` | the string given on the command line |
 | `meta/episode_scenes.json` | per-episode `{x, y, z}` of `/target_point` if a target node was publishing (0-indexed); absent otherwise |
@@ -78,11 +78,12 @@ than 200 ms and the frame is dropped and counted. Measured on 1 Dec 2026: joint 
 30 Hz with a rare 0.3 s gap, the two USB cameras at about 26.5 Hz with 1 % of gaps over 100 ms,
 so expect a few percent late frames and almost no drops.
 
-Units caveat: the thesis repo's own `lerobot_robot_sim` constants still carry the upstream
-wrist-roll limits (−2.74385..2.84121); ours are ±2.79253 after the roll-offset fix of 23 Nov
-2026. Same span, so the normalised value differs by a constant 1.7 units on that joint only;
-datasets recorded here should be trained and deployed through `so100_lerobot.units`, not the
-thesis constants.
+Units: radians, unchanged from the topics (decided 1 Dec 2026). ACT normalises state and action
+from the dataset's own mean and standard deviation, so scaling to the thesis's −100..100 range
+first bought nothing and tied the data to one set of joint limits. Datasets produced by the thesis
+repo's `lerobot_robot_sim` are in that normalised convention and need converting
+(`so100_lerobot.units.normalized_to_radians`, with the thesis's own wrist-roll limits) before
+they can be mixed with recordings made here.
 
 ## Training (desktop, `~/venvs/so100`)
 

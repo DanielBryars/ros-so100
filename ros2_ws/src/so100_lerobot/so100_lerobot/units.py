@@ -1,18 +1,18 @@
-"""The one place where radians on the wire become the thesis's normalised units, and back.
+"""Joint order, dataset feature names and the legacy thesis unit conversion.
 
-Topics carry calibrated radians in the model's joint convention (scenes/so100_with_wrist_cam.xml,
-ros2_ws/src/so100_description/urdf/so100.urdf, zero = the printed jig's pose). LeRobot datasets
-and the ACT policy use the thesis convention instead: each arm joint mapped linearly from its
-limits onto -100..100 and the gripper onto 0..100. Both the recorder and the policy node go
-through these two functions, so a dataset recorded from the sim and one recorded from the real
-arm mean the same thing.
+Topics, datasets and the policy node all use calibrated radians in the model's joint convention
+(scenes/so100_with_wrist_cam.xml, ros2_ws/src/so100_description/urdf/so100.urdf, zero = the
+printed jig's pose). Decided 1 Dec 2026: the recorder stores radians unchanged. ACT normalises
+observation.state and action from the dataset statistics (mean/std) itself, so pre-scaling to
+the thesis's -100..100 range changed nothing the network saw and only tied the data to one set
+of joint limits.
 
-The limits are the model's joint ranges (the scene's actuator ctrlrange and the URDF limits are
-the same numbers; tools/vr/vr_common.py carries the same SIM_ACTION_LOW/HIGH). They differ from
-the thesis repo's lerobot_robot_sim constants only in wrist_roll, which there is still the
-upstream -2.74385..2.84121: that model rolled the gripper 2.79 deg at zero (a calibration
-artefact removed here on 23 Nov 2026) and the limits moved with it. Same span, so the same
-normalised value is 1.7 units apart between the two conventions on that joint only.
+The two conversion functions below remain for datasets produced by the thesis repo's
+lerobot_robot_sim, which stores each arm joint mapped linearly from its limits onto -100..100 and
+the gripper onto 0..100. LOW/HIGH are the model's joint ranges (scene ctrlrange, URDF limits,
+tools/vr/vr_common.py SIM_ACTION_LOW/HIGH); the thesis constants differ only in wrist_roll
+(there -2.74385..2.84121, a calibration artefact removed here on 23 Nov 2026), so converting a
+thesis sim dataset exactly needs the thesis's own limits on that joint, not these.
 """
 import numpy as np
 

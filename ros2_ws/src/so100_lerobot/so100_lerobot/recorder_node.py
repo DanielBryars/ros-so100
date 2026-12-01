@@ -3,8 +3,9 @@
 
 It does not know whether MuJoCo or the real arm is behind the topics. At `fps` it takes the
 latest sample of each input (counting frames where one is older than `late_after`, dropping the
-frame if one is older than `max_age`), converts radians to the thesis's normalised units (so100_lerobot.units) and hands the
-frame to lerobot's LeRobotDataset. One keypress or service call starts an episode, another
+frame if one is older than `max_age`) and hands the frame to lerobot's LeRobotDataset. Joint
+state and action are stored as the radians carried on the topics (the model's joint convention):
+ACT normalises from the dataset statistics itself, so no unit conversion happens here. One keypress or service call starts an episode, another
 saves or discards it, and `finish` closes the dataset so it can be loaded and trained on.
 
     # real arm (dual_arm.launch.py drive:=true and cameras.launch.py running, teleop_real.launch.py relaying)
@@ -42,7 +43,7 @@ from rclpy.qos import QoSDurabilityPolicy, QoSProfile, QoSReliabilityPolicy, qos
 from sensor_msgs.msg import Image, JointState
 from std_srvs.srv import Trigger
 
-from so100_lerobot.units import FEATURE_NAMES, ordered_positions, radians_to_normalized
+from so100_lerobot.units import FEATURE_NAMES, ordered_positions
 
 
 class Recorder(Node):
@@ -186,8 +187,8 @@ class Recorder(Node):
         if q_state is None or q_action is None:
             self.episode_dropped += 1
             return
-        frame = {'observation.state': radians_to_normalized(q_state),
-                 'action': radians_to_normalized(q_action), 'task': self.task}
+        frame = {'observation.state': q_state.astype(np.float32),
+                 'action': q_action.astype(np.float32), 'task': self.task}
         for key in self.cameras:
             frame['observation.images.' + key] = self.to_rgb(snap[key][0])
         self.dataset.add_frame(frame)

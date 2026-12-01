@@ -15,7 +15,7 @@ the end):
 | | Thesis convention |
 |---|---|
 | Dataset | LeRobot v3, 30 fps, `observation.state` (6), `action` (6), `observation.images.wrist_cam` and `.overhead_cam` at 640x480 |
-| Units | normalised: joints −100..100, gripper 0..100, mapped linearly onto the sim joint limits |
+| Units | thesis: normalised, joints −100..100, gripper 0..100, mapped linearly onto the sim joint limits. Here: radians (decision 1, revised 1 Dec 2026) |
 | Action | absolute joint position targets (the leader arm's pose) |
 | Coord | world XY of the target block in the robot base frame (metres), normalised with fixed bounds X (0.10, 0.38), Y (−0.28, 0.27); constant per episode; injected as `observation.environment_state` from `meta/episode_scenes.json` |
 | Policy | ACT, chunk 100, executed open-loop by default; ViT resizes to 224 internally |
@@ -31,12 +31,15 @@ Three things in the old path that the new one should not inherit:
 
 ## Decisions
 
-**1. Radians on the wire, normalised units only inside the learning nodes.** Topics carry
+**1. Radians everywhere: on the wire, in the dataset, in and out of the policy.** Topics carry
 calibrated radians in the MuJoCo joint convention, with the LeRobot joint names
-(`shoulder_pan`, `shoulder_lift`, `elbow_flex`, `wrist_flex`, `wrist_roll`, `gripper`). The
-policy and recorder convert to the thesis normalised units with one shared function, so
-datasets and training code keep their format. This makes the gripper-zero mismatch
-impossible to hide: each backend has to say where its zero is in radians.
+(`shoulder_pan`, `shoulder_lift`, `elbow_flex`, `wrist_flex`, `wrist_roll`, `gripper`), and the
+recorder stores them unchanged. (Revised 1 Dec 2026: the first version converted to the thesis's
+normalised units in the recorder so the thesis trainer ran unmodified. ACT normalises from the
+dataset statistics itself, so that step changed nothing the network saw and only tied recordings
+to one set of joint limits; Daniel asked for radians.) Thesis sim datasets are converted on the
+way in, with `so100_lerobot.units`. This makes the gripper-zero mismatch impossible to hide:
+each backend has to say where its zero is in radians.
 
 **2. Real time everywhere, 30 Hz control.** The sim steps physics against the wall clock (as
 the VR port now does) and a control tick is 1/30 s in both worlds. No `use_sim_time`. Old
@@ -71,8 +74,8 @@ cameras into the desktop, so images never cross the network. If the arm has to s
 laptop, see "Laptop split" below. The topic contract is the same either way.
 
 *1 Dec 2026:* the recorder node exists (`so100_lerobot`, see [recording.md](recording.md)):
-LeRobot v3 straight from the topics, same node for sim and real, with `so100_lerobot.units` as
-the one radians-to-normalised function. Smoke-tested against both backends and the thesis
+LeRobot v3 straight from the topics, same node for sim and real, state and action stored in
+radians. Smoke-tested against both backends and the thesis
 trainer. The real backend records raw camera images (the overhead has no measurable distortion;
 the wrist camera's mild distortion is not yet rectified, contrary to decision 3).
 
@@ -122,7 +125,7 @@ transient-local so late joiners get it.
   ramps from the current pose to the training home pose first.
 - **Recorder node** (`so100_lerobot`). 30 Hz timer, takes the latest sample of each topic,
   refuses the frame (and counts it) if any input is older than 50 ms. `observation.state`
-  from `/joint_states`, `action` from `/joint_command`, both converted to normalised units.
+  from `/joint_states`, `action` from `/joint_command`, both in radians.
 - **Target node**. Shows the overhead image, publishes the clicked point; in sim can instead
   forward ground truth.
 
