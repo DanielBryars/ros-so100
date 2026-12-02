@@ -18,7 +18,7 @@ case "$BACKEND" in
   real) P=(-p image_topic:=/overhead_cam/image_raw -p state_topic:=/follower/joint_states
            -p command_topic:=/follower/joint_command -p enable_service:=/follower/enable) ;;
   sim)  P=(-p image_topic:=/overhead_cam/image_rect -p wrist_topic:=/wrist_cam/image_rect -p state_topic:=/joint_states
-           -p command_topic:=/joint_command -p enable_service:="" -p "bowl_xy:=[0.217, -0.225]" -p bowl_radius:=0.05
+           -p command_topic:=/joint_command -p "enable_service:=''" -p "bowl_xy:=[0.217, -0.225]" -p bowl_radius:=0.05
            -p bowl_drop_z:=0.10 -p sag_per_m:=0.0 -p reset_service:=/sim/reset -p truth_topic:=/sim/target_truth) ;;
   *) echo "backend must be real or sim"; exit 2 ;;
 esac
