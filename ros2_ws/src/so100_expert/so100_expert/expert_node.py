@@ -568,6 +568,12 @@ class Expert(Node):
             self.record = False
         else:
             self.enable(True)
+        if self.reset_cli is not None:      # sim: the block may still be in the container from a previous run
+            try:
+                self.call(self.reset_cli, Trigger.Request())
+                self.sleep(1.5)
+            except Failure as e:
+                self.log.warning('reset: %s' % e)
         ok = fail = 0
         for n in range(self.episodes):
             try:
