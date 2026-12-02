@@ -156,6 +156,40 @@ class Expert(Node):
         p = cpos + (z_top - cpos[2]) / d[2] * d
         return p[:2], det
 
+    def project_wrist(self, p):
+        """Pixel of base-frame point p in the wrist camera at the pose the model is currently set to."""
+        cpos = self.kin.d.cam_xpos[self.wrist_cam_id]
+        Rcv = self.kin.d.cam_xmat[self.wrist_cam_id].reshape(3, 3) @ np.diag([1.0, -1.0, -1.0])
+        c = Rcv.T @ (np.asarray(p, float) - cpos)
+        uv = self.wcam.K @ (c / c[2])
+        return uv[:2]
+
+    def look_pose(self, block_xy, z, pitch, roll, seed):
+        """Tip position at height z, same pitch and roll, that puts the block's centre near the middle
+        of the wrist image (the camera looks ahead of the jaws, so this is not directly above it)."""
+        target = np.array([self.wcam.K[0, 2], self.wcam.K[1, 2]])
+        tip = np.array(block_xy, float)
+        q = seed
+        for _ in range(5):
+            q, err = self.kin.ik([*tip, z], pitch, roll, self.open_angle, seed=q)
+            uv = self.project_wrist([*block_xy, DUPLO_HEIGHT])
+            e = uv - target
+            if np.linalg.norm(e) < 15:
+                break
+            J = np.zeros((2, 2))
+            for k in range(2):
+                t2 = tip.copy()
+                t2[k] += 0.01
+                self.kin.ik([*t2, z], pitch, roll, self.open_angle, seed=q)
+                J[:, k] = (self.project_wrist([*block_xy, DUPLO_HEIGHT]) - uv) / 0.01
+            step = np.linalg.lstsq(J, e, rcond=None)[0]
+            tip = tip - 0.8 * np.clip(step, -0.04, 0.04)
+            off = tip - block_xy
+            if np.linalg.norm(off) > 0.10:
+                tip = block_xy + off / np.linalg.norm(off) * 0.10
+        q, err = self.kin.ik([*tip, z], pitch, roll, self.open_angle, seed=q)
+        return q, err, tip
+
     def sleep(self, seconds):
         end = time.time() + seconds
         while time.time() < end:
@@ -340,8 +374,8 @@ class Expert(Node):
         speed = self.vary(self.speed, 0.1)
         if self.wcam is not None:
             # look from above with the wrist camera and shift the whole plan by what it sees
-            q_look, err = self.kin.ik([*tip_xy, self.servo_z], pitch, roll, self.open_angle, seed=q_hover)
-            if err > 0.003:
+            q_look, err, look_tip = self.look_pose(block.xy, self.servo_z, pitch, roll, q_hover)
+            if err > 0.004:
                 raise Failure('look pose unreachable (%.1f mm)' % (err * 1000))
             self.move(q_look, speed=speed)
             for attempt in range(2):
@@ -349,17 +383,20 @@ class Expert(Node):
                 if seen is None:
                     self.log.warning('wrist camera: block not found (%s); keeping the overhead estimate' % ('no blob' if det is None else 'ray not downward'))
                     break
-                delta = seen - block.xy
-                self.log.info('wrist look %d: block seen at (%.3f, %.3f), %.1f mm from the overhead estimate (%d px blob)' % (
-                    attempt, seen[0], seen[1], np.linalg.norm(delta) * 1000, det.area_px))
+                full = seen - block.xy
+                # only the component across the block's width matters for the grasp, and it is the one
+                # a partly visible block cannot bias (its two long edges are what the centroid averages)
+                delta = float(full @ along) * along
+                self.log.info('wrist look %d: block seen at (%.3f, %.3f): %.1f mm from the overhead estimate, %.1f mm across the jaws (%d px blob at %s)' % (
+                    attempt, seen[0], seen[1], np.linalg.norm(full) * 1000, float(full @ along) * 1000, det.area_px, tuple(int(v) for v in det.pixel)))
                 if np.linalg.norm(delta) > self.servo_max:
                     self.log.warning('wrist correction %.0f mm exceeds servo_max; ignoring it' % (np.linalg.norm(delta) * 1000))
                     break
                 tip_xy = tip_xy + delta
                 block.xy = block.xy + delta
-                if np.linalg.norm(delta) < 0.004:
+                if np.linalg.norm(delta) < 0.003:
                     break
-                q_look, _ = self.kin.ik([*tip_xy, self.servo_z], pitch, roll, self.open_angle, seed=q_look)
+                q_look, _, _ = self.look_pose(block.xy, self.servo_z, pitch, roll, q_look)
                 self.move(q_look, speed=speed)
             sag = max(0.0, tip_xy[0] - self.sag_from_x) * self.sag_per_m
             grasp_z = self.grasp_tip_z + sag
@@ -370,14 +407,19 @@ class Expert(Node):
         q, z = self.descend(tip_xy, hover_z, grasp_z, pitch, roll, self.open_angle)
         q = self.set_gripper(q, GRIPPER_CLOSED, 0.8)
         grip = float(self.q[5])
+        if self.save_images:
+            cv2.imwrite(os.path.join(self.save_images, 'ep%03d_grasp_wrist.png' % n), self.fresh_wrist_image())
         if not (self.closed_on_air < grip < self.grip_max):
             self.set_gripper(q, self.open_angle, 0.4)
             self.move(q_hover, speed=speed)
             raise Failure('grasp %s (gripper %.3f rad)' % ('closed on air' if grip <= self.closed_on_air else 'closed on more than the block', grip))
         self.log.info('grasped: gripper %.3f rad at tip z %.3f' % (grip, z))
-        q_lift = q.copy()
         q_lift, _ = self.kin.ik([*tip_xy, hover_z + 0.03], pitch, roll, GRIPPER_CLOSED, seed=q)
         self.move(q_lift, speed=speed, floor=-0.01)
+        self.log.info('after lift: gripper %.3f rad' % float(self.q[5]))
+        if self.save_images:
+            cv2.imwrite(os.path.join(self.save_images, 'ep%03d_lift_wrist.png' % n), self.fresh_wrist_image())
+            cv2.imwrite(os.path.join(self.save_images, 'ep%03d_lift_overhead.png' % n), self.fresh_image())
         q_carry = q_drop.copy()
         q_carry[5] = GRIPPER_CLOSED
         self.move(q_carry, speed=speed)
