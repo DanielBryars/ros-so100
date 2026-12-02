@@ -581,10 +581,13 @@ class Expert(Node):
         self.move(q_carry, speed=self.carry_speed)
         self.sleep(self.vary(0.2, 0.15))
         self.log.info('releasing%s' % self.truth_note())
-        self.set_gripper(q_carry, self.open_angle, 0.6)
+        self.set_gripper(q_carry, self.open_angle, until_still=True)
         self.sleep(0.3)
+        self.log.info('released: gripper %.3f rad%s' % (float(self.q[5]), self.truth_note()))
+        self.show(self.dbg_wrist, self.fresh_wrist_image(), 'ep%03d_release_wrist' % n)
         self.move(self.home, speed=speed)
         self.sleep(0.3)
+        self.log.info('home: gripper %.3f rad%s' % (float(self.q[5]), self.truth_note()))
 
         # verify: the block is gone from where it was, and the bowl got brighter by about a block's
         # worth of pixels (inside the blue bowl the white block takes a blue cast, so no colour test)
