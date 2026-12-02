@@ -32,7 +32,7 @@ from sensor_msgs.msg import Image, JointState
 from std_srvs.srv import SetBool, Trigger
 
 from so100_expert.kinematics import (JOINTS, JAW_TIP, GRIPPER_CLOSED, Kinematics, interpolate)
-from so100_expert.perception import Camera, Perception, WristCamera, DUPLO_WIDTH, DUPLO_HEIGHT
+from so100_expert.perception import (Camera, Perception, WristCamera, DUPLO_LENGTH, DUPLO_WIDTH, DUPLO_HEIGHT, DUPLO_STUD)
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
 
@@ -185,7 +185,7 @@ class Expert(Node):
                 raise Failure('no image on ' + self.wrist_topic)
         return self.wrist_image[0].copy()
 
-    def wrist_look(self, expect_xy, tag=''):
+    def wrist_look(self, expect_xy, yaw, tag=''):
         """Where the wrist camera says the block is, in the model's base frame at the arm's measured
         pose. Model errors cancel in the difference with the overhead estimate, because the planned
         tip position comes from the same model at the same pose. Looks for the white blob nearest
@@ -215,7 +215,53 @@ class Expert(Node):
         if det.area_px < 0.4 * expect_px:
             self.log.warning('wrist blob %d px is too small for a block at %.0f mm (expect about %d px); ignoring it' % (det.area_px, depth * 1000, expect_px))
             return None, det, False
-        return p[:2], det, not touches
+        # The camera looks down at about 45 deg, so the blob is the top face plus a side face and its
+        # centroid is not the top-face centre. Instead of back-projecting the centroid, find the block
+        # position whose predicted silhouette centroid matches the measured one (two Newton steps).
+        measured = np.array(det.pixel)
+        est = np.array(expect_xy, float)
+        for _ in range(3):
+            c0 = self.predict_centroid(est, yaw)
+            if c0 is None:
+                return p[:2], det, not touches
+            J = np.zeros((2, 2))
+            for k in range(2):
+                e2 = est.copy()
+                e2[k] += 0.01
+                c2 = self.predict_centroid(e2, yaw)
+                if c2 is None:
+                    return p[:2], det, not touches
+                J[:, k] = (c2 - c0) / 0.01
+            step = np.linalg.lstsq(J, measured - c0, rcond=None)[0]
+            est = est + np.clip(step, -0.03, 0.03)
+            if np.linalg.norm(step) < 0.0005:
+                break
+        return est, det, not touches
+
+    def predict_centroid(self, block_xy, yaw):
+        """Pixel centroid of the block's projected silhouette (box body plus studs, no occlusion) in
+        the wrist camera at the pose the model is currently set to. None if behind the camera."""
+        c, s = math.cos(yaw), math.sin(yaw)
+        pts = []
+        for dx in (-DUPLO_LENGTH / 2, DUPLO_LENGTH / 2):
+            for dy in (-DUPLO_WIDTH / 2, DUPLO_WIDTH / 2):
+                for dz in (0.0, DUPLO_HEIGHT):
+                    pts.append([block_xy[0] + c * dx - s * dy, block_xy[1] + s * dx + c * dy, dz])
+        for dx in (-0.024, -0.008, 0.008, 0.024):            # stud tops, 9.6 mm wide, 4.5 mm tall
+            for dy in (-0.008, 0.008):
+                for ex, ey in ((-0.0048, 0), (0.0048, 0), (0, -0.0048), (0, 0.0048)):
+                    pts.append([block_xy[0] + c * (dx + ex) - s * (dy + ey), block_xy[1] + s * (dx + ex) + c * (dy + ey), DUPLO_HEIGHT + DUPLO_STUD])
+        cpos = self.kin.d.cam_xpos[self.wrist_cam_id]
+        Rcv = self.kin.d.cam_xmat[self.wrist_cam_id].reshape(3, 3) @ np.diag([1.0, -1.0, -1.0])
+        cam = (np.asarray(pts) - cpos) @ Rcv
+        if np.any(cam[:, 2] <= 0.01):
+            return None
+        uv = (cam[:, :2] / cam[:, 2:3]) * [self.wcam.K[0, 0], self.wcam.K[1, 1]] + [self.wcam.K[0, 2], self.wcam.K[1, 2]]
+        hull = cv2.convexHull(uv.astype(np.float32))
+        m = cv2.moments(hull)
+        if m['m00'] < 1e-6:
+            return None
+        return np.array([m['m10'] / m['m00'], m['m01'] / m['m00']])
 
     def truth_note(self):
         """' | true block at (x, y, z)' from the sim's truth topic, or '' when there is none."""
@@ -473,7 +519,7 @@ class Expert(Node):
                 raise Failure('look pose: ' + why)
             self.move(q_look, speed=speed)
             for attempt in range(2):
-                seen, det, whole = self.wrist_look(block.xy, 'ep%03d_look%d' % (n, attempt))
+                seen, det, whole = self.wrist_look(block.xy, block.yaw, 'ep%03d_look%d' % (n, attempt))
                 if seen is None:
                     self.log.warning('wrist camera: block not found (%s); keeping the overhead estimate' % ('no blob near the expected pixel' if det is None else 'ray not downward'))
                     break
