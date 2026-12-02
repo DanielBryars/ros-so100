@@ -81,6 +81,7 @@ class Expert(Node):
         self.floor = p('floor', 0.015).value
         self.bowl_xy = p('bowl_xy', [0.0, 0.0]).value       # non-zero: use instead of detecting the bowl
         self.bowl_drop_z = p('bowl_drop_z', 0.14).value
+        self.carry_z = p('carry_z', 0.15).value             # fixed jaw tip height for the lift and the carry
         self.bowl_pitch_deg = p('bowl_pitch_deg', 30.0).value
         self.bowl_radius = p('bowl_radius', 0.10).value
         self.episodes = p('episodes', 1).value
@@ -215,6 +216,16 @@ class Expert(Node):
             self.log.warning('wrist blob %d px is too small for a block at %.0f mm (expect about %d px); ignoring it' % (det.area_px, depth * 1000, expect_px))
             return None, det, False
         return p[:2], det, not touches
+
+    def truth_note(self):
+        """' | true block at (x, y, z)' from the sim's truth topic, or '' when there is none."""
+        if not self.truth_topic:
+            return ''
+        rclpy.spin_once(self, timeout_sec=0.05)
+        if self.truth is None:
+            return ' | no truth yet'
+        pt = self.truth[0].point
+        return ' | true block at (%.3f, %.3f, %.3f)' % (pt.x, pt.y, pt.z)
 
     def project_wrist(self, p):
         """Pixel of base-frame point p in the wrist camera at the pose the model is currently set to."""
@@ -496,16 +507,23 @@ class Expert(Node):
             self.set_gripper(q, self.open_angle, 0.4)
             self.move(q_hover, speed=speed)
             raise Failure('grasp %s (gripper %.3f rad)' % ('closed on air' if grip <= self.closed_on_air else 'closed on more than the block', grip))
-        self.log.info('grasped: gripper %.3f rad at tip z %.3f' % (grip, z))
-        q_lift, _ = self.kin.ik([*tip_xy, hover_z + 0.03], pitch, roll, GRIPPER_CLOSED, seed=q)
+        self.log.info('grasped: gripper %.3f rad at tip z %.3f%s' % (grip, z, self.truth_note()))
+        q_lift, _ = self.kin.ik([*tip_xy, self.carry_z], pitch, roll, GRIPPER_CLOSED, seed=q)
         self.move(q_lift, speed=speed, floor=-0.01)
-        self.log.info('after lift: gripper %.3f rad' % float(self.q[5]))
+        self.log.info('after lift: gripper %.3f rad%s' % (float(self.q[5]), self.truth_note()))
         self.show(self.dbg_wrist, self.fresh_wrist_image(), 'ep%03d_lift_wrist' % n)
         self.show(self.dbg_overhead, self.fresh_image(), 'ep%03d_lift_overhead' % n)
+        # carry at height, then come down over the bowl
+        q_above, err = self.kin.ik([bowl.xy[0], bowl.xy[1], max(self.carry_z, self.bowl_drop_z)], self.bowl_pitch_deg, 0.0, GRIPPER_CLOSED, seed=q_drop)
+        if err > 0.01:
+            raise Failure('carry pose unreachable (%.1f mm)' % (err * 1000))
+        self.move(q_above, speed=speed)
+        self.log.info('over the bowl: gripper %.3f rad%s' % (float(self.q[5]), self.truth_note()))
         q_carry = q_drop.copy()
         q_carry[5] = GRIPPER_CLOSED
         self.move(q_carry, speed=speed)
         self.sleep(self.vary(0.2, 0.15))
+        self.log.info('releasing%s' % self.truth_note())
         self.set_gripper(q_carry, self.open_angle, 0.6)
         self.sleep(0.3)
         self.move(self.home, speed=speed)
