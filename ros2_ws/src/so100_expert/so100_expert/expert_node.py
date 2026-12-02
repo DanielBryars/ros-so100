@@ -507,10 +507,12 @@ class Expert(Node):
             self.set_gripper(q, self.open_angle, 0.4)
             self.move(q_hover, speed=speed)
             raise Failure('grasp %s (gripper %.3f rad)' % ('closed on air' if grip <= self.closed_on_air else 'closed on more than the block', grip))
-        self.log.info('grasped: gripper %.3f rad at tip z %.3f%s' % (grip, z, self.truth_note()))
+        self.log.info('grasped: gripper %.3f rad at tip z %.3f, block estimate (%.3f, %.3f)%s' % (grip, z, block.xy[0], block.xy[1], self.truth_note()))
         q_lift, _ = self.kin.ik([*tip_xy, self.carry_z], pitch, roll, GRIPPER_CLOSED, seed=q)
         self.move(q_lift, speed=speed, floor=-0.01)
         self.log.info('after lift: gripper %.3f rad%s' % (float(self.q[5]), self.truth_note()))
+        if float(self.q[5]) <= self.closed_on_air:
+            raise Failure('block lost during the lift')
         self.show(self.dbg_wrist, self.fresh_wrist_image(), 'ep%03d_lift_wrist' % n)
         self.show(self.dbg_overhead, self.fresh_image(), 'ep%03d_lift_overhead' % n)
         # carry at height, then come down over the bowl
