@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+"""Scripted pick-and-place expert: sees the Duplo with the overhead camera, picks it up and drops
+it in the bowl, and (optionally) drives the recorder so every success becomes a dataset episode.
+
+    tools/expert.sh real                       # one episode, no recording
+    tools/expert.sh real --episodes 20 --record  # with the recorder running (tools/record.sh real ...)
+    tools/expert.sh sim --record
+
+It speaks the same topic contract as the recorder and the policy node, so it drives the real
+follower or the MuJoCo backend alike. Every joint-space move is checked in the model first
+(nothing below the floor, no self-collision); the descent onto the block stops early if the arm
+reports it has touched something; a grasp that closed on air is reported as a failure; the
+overhead image after the drop decides success. The block's base-frame position is published on
+/target_point before each episode, which is the coordinate vACT+ conditions on.
+
+Between episodes it waits for a block to appear on the table outside the bowl, so a person can
+just keep putting it back.
+"""
+import math
+import os
+import random
+import sys
+import time
+
+import cv2
+import numpy as np
+import rclpy
+from geometry_msgs.msg import PointStamped
+from rclpy.node import Node
+from rclpy.qos import QoSProfile, DurabilityPolicy, qos_profile_sensor_data
+from sensor_msgs.msg import Image, JointState
+from std_srvs.srv import SetBool, Trigger
+
+from so100_expert.kinematics import (JOINTS, JAW_TIP, GRIPPER_CLOSED, Kinematics, interpolate)
+from so100_expert.perception import Camera, Perception, DUPLO_WIDTH, DUPLO_HEIGHT
+
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
+
+
+class Failure(Exception):
+    pass
+
+
+class Expert(Node):
+    def __init__(self):
+        super().__init__('expert')
+        p = self.declare_parameter
+        try:
+            from ament_index_python.packages import get_package_share_directory
+            default_ext = os.path.join(get_package_share_directory('so100_telemetry'), 'config', 'overhead_cam_extrinsics.yaml')
+        except Exception:
+            default_ext = ''
+        self.scene = p('scene', os.path.join(REPO_ROOT, 'scenes', 'so100_with_wrist_cam.xml')).value
+        self.extrinsics = p('extrinsics', default_ext).value
+        self.camera_info = p('camera_info', '').value
+        self.image_topic = p('image_topic', '/overhead_cam/image_raw').value
+        self.state_topic = p('state_topic', '/follower/joint_states').value
+        self.command_topic = p('command_topic', '/follower/joint_command').value
+        self.enable_service = p('enable_service', '/follower/enable').value
+        self.target_topic = p('target_topic', '/target_point').value
+        self.rate = p('rate', 30.0).value
+        self.home = np.array(p('home', [0.0, -0.3, 0.3, 0.0, 0.0, 0.5]).value, float)
+        self.speed = p('speed', 0.4).value                  # rad/s for joint-space moves (driver caps at its max_velocity)
+        self.hover_z = p('hover_z', 0.08).value             # fixed jaw tip height above the block before descending
+        self.grasp_tip_z = p('grasp_tip_z', 0.004).value    # fixed jaw tip height at the grasp (actual, before sag)
+        self.sag_per_m = p('sag_per_m', 0.10).value         # model-vs-real droop per metre of reach beyond sag_from_x
+        self.sag_from_x = p('sag_from_x', 0.19).value
+        self.pitch_deg = p('pitch_deg', 10.0).value
+        self.open_angle = p('open_angle', 0.7).value
+        self.grasp_margin = p('grasp_margin', 0.003).value  # extra gap between fixed jaw and block face
+        self.closed_on_air = p('closed_on_air', 0.03).value # gripper angle below which nothing was grasped
+        self.contact_guard = p('contact_guard', 0.006).value
+        self.descent_step = p('descent_step', 0.003).value
+        self.floor = p('floor', 0.015).value
+        self.bowl_xy = p('bowl_xy', [0.0, 0.0]).value       # non-zero: use instead of detecting the bowl
+        self.bowl_drop_z = p('bowl_drop_z', 0.14).value
+        self.bowl_pitch_deg = p('bowl_pitch_deg', 30.0).value
+        self.bowl_radius = p('bowl_radius', 0.10).value
+        self.episodes = p('episodes', 1).value
+        self.record = p('record', False).value
+        self.variation = p('variation', 0.0).value          # 0..1 scales the random variation of each episode
+        self.save_images = p('save_images', '').value       # directory for annotated detection images
+        self.seed = p('seed', 0).value
+        self.dry_run = p('dry_run', False).value            # detect and plan, print, move nothing
+
+        self.kin = Kinematics(self.scene)
+        self.per = Perception(Camera(self.extrinsics, self.camera_info or None))
+        self.rng = random.Random(self.seed or None)
+        self.q = None
+        self.effort = None
+        self.image = None
+        self.create_subscription(JointState, self.state_topic, self._on_state, 1)
+        self.create_subscription(Image, self.image_topic, self._on_image, qos_profile_sensor_data)
+        self.cmd_pub = self.create_publisher(JointState, self.command_topic, 1)
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.target_pub = self.create_publisher(PointStamped, self.target_topic, latched)
+        self.enable_cli = self.create_client(SetBool, self.enable_service) if self.enable_service else None
+        self.rec = {n: self.create_client(Trigger, '/recorder/' + n) for n in ('start', 'save', 'discard')}
+        self.log = self.get_logger()
+
+    # ---- I/O ----------------------------------------------------------------------------------
+    def _on_state(self, m):
+        d = dict(zip(m.name, m.position))
+        if all(n in d and math.isfinite(d[n]) for n in JOINTS):
+            self.q = np.array([d[n] for n in JOINTS])
+            self.effort = np.array(m.effort) if len(m.effort) == len(m.name) else None
+
+    def _on_image(self, m):
+        a = np.frombuffer(bytes(m.data), np.uint8).reshape(m.height, -1)[:, :m.width * 3].reshape(m.height, m.width, 3)
+        self.image = (a if m.encoding == 'bgr8' else cv2.cvtColor(a, cv2.COLOR_RGB2BGR), time.time())
+
+    def sleep(self, seconds):
+        end = time.time() + seconds
+        while time.time() < end:
+            rclpy.spin_once(self, timeout_sec=min(0.01, max(0.0, end - time.time())))
+
+    def fresh_image(self, timeout=3.0):
+        t = time.time()
+        while self.image is None or self.image[1] < t + 0.1:
+            rclpy.spin_once(self, timeout_sec=0.05)
+            if time.time() - t > timeout:
+                raise Failure('no image on ' + self.image_topic)
+        return self.image[0].copy()
+
+    def send(self, q):
+        m = JointState()
+        m.header.stamp = self.get_clock().now().to_msg()
+        m.name = list(JOINTS)
+        m.position = [float(v) for v in q]
+        self.cmd_pub.publish(m)
+
+    def call(self, client, request, timeout=10.0):
+        if not client.wait_for_service(timeout_sec=2.0):
+            raise Failure('service %s not available' % client.srv_name)
+        fut = client.call_async(request)
+        rclpy.spin_until_future_complete(self, fut, timeout_sec=timeout)
+        if fut.result() is None:
+            raise Failure('service %s timed out' % client.srv_name)
+        return fut.result()
+
+    def recorder(self, name):
+        if not self.record:
+            return
+        r = self.call(self.rec[name], Trigger.Request())
+        self.log.info('recorder %s: %s' % (name, r.message.splitlines()[0]))
+        if not r.success and name == 'start':
+            raise Failure('recorder refused to start')
+
+    # ---- motion -------------------------------------------------------------------------------
+    def move(self, target, speed=None, floor=None, settle=0.4, tol=0.03):
+        """Joint-space straight line, checked in the model before anything is sent."""
+        floor = self.floor if floor is None else floor
+        self.sleep(0.05)
+        start = self.q.copy()
+        target = np.asarray(target, float)
+        path = interpolate(start, target, (speed or self.speed) / self.rate)
+        self.kin.set(start)
+        z0 = self.kin.zmin()
+        for k, q in enumerate(path):
+            allowed = floor if z0 >= floor else min(floor, z0 + (floor - z0) * (k + 1) / len(path) - 0.004)
+            why = self.kin.check(q, allowed)
+            if why:
+                raise Failure('move refused at %d/%d: %s' % (k, len(path), why))
+        for q in path:
+            self.send(q)
+            self.sleep(1.0 / self.rate)
+        end = time.time() + 3.0
+        while time.time() < end and np.abs(self.q[:5] - target[:5]).max() > tol:
+            self.send(target)
+            self.sleep(1.0 / self.rate)
+        for _ in range(int(settle * self.rate)):
+            self.send(target)
+            self.sleep(1.0 / self.rate)
+        return float(np.abs(self.q[:5] - target[:5]).max())
+
+    def tip_z_measured(self):
+        self.kin.set(self.q)
+        return float(self.kin.point(JAW_TIP)[2])
+
+    def descend(self, xy, z_from, z_to, pitch, roll, grip):
+        """Straight down with the fixed jaw tip, re-solving IK each step; stops early on contact."""
+        q, _ = self.kin.ik([xy[0], xy[1], z_from], pitch, roll, grip)
+        lag0 = None
+        z = z_from
+        while z > z_to + 1e-6:
+            z = max(z_to, z - self.descent_step)
+            q, err = self.kin.ik([xy[0], xy[1], z], pitch, roll, grip, seed=q)
+            if err > 0.002:
+                raise Failure('unreachable at z %.3f (ik error %.1f mm)' % (z, err * 1000))
+            self.send(q)
+            self.sleep(1.0 / self.rate)
+            lag = self.tip_z_measured() - z
+            if lag0 is None or len(lag0) < 6:
+                lag0 = (lag0 or []) + [lag]
+            elif lag - float(np.median(lag0)) > self.contact_guard:
+                self.log.info('contact at tip z %.3f (model lag %.1f mm): stopping descent' % (z, (lag - np.median(lag0)) * 1000))
+                return q, z
+        for _ in range(int(0.25 * self.rate)):
+            self.send(q)
+            self.sleep(1.0 / self.rate)
+        return q, z
+
+    def set_gripper(self, q, angle, seconds=0.6):
+        q = q.copy()
+        q[5] = angle
+        for _ in range(int(seconds * self.rate)):
+            self.send(q)
+            self.sleep(1.0 / self.rate)
+        return q
+
+    def enable(self, on):
+        if self.enable_cli is None:
+            return
+        r = self.call(self.enable_cli, SetBool.Request(data=on))
+        self.log.info('enable %s: %s' % (on, r.message))
+        if not r.success:
+            raise Failure('enable failed')
+
+    # ---- episode ------------------------------------------------------------------------------
+    def vary(self, nominal, spread):
+        return nominal + self.variation * self.rng.uniform(-spread, spread)
+
+    def wait_for_scene(self):
+        """Block on the table outside the bowl, and the bowl. Polls until both are seen."""
+        last = 0
+        while rclpy.ok():
+            img = self.fresh_image()
+            bowl = self.find_bowl(img)
+            block = self.per.find_block(img, exclude_xy=bowl.xy if bowl else None, exclude_radius=self.bowl_radius + 0.03)
+            if block is not None and bowl is not None:
+                return img, block, bowl
+            if time.time() - last > 5:
+                self.log.info('waiting: block %s, bowl %s' % ('seen' if block else 'not seen', 'seen' if bowl else 'not seen'))
+                last = time.time()
+            self.sleep(0.5)
+        raise Failure('shutdown')
+
+    def find_bowl(self, img):
+        if any(self.bowl_xy):
+            from so100_expert.perception import Detection
+            return Detection(np.array(self.bowl_xy, float), 0.0, tuple(self.per.cam.project([*self.bowl_xy, 0.0])), 0, (0, 0))
+        return self.per.find_bowl(img)
+
+    def episode(self, n):
+        img, block, bowl = self.wait_for_scene()
+        if self.save_images:
+            os.makedirs(self.save_images, exist_ok=True)
+            cv2.imwrite(os.path.join(self.save_images, 'ep%03d_before.png' % n), self.per.annotate(img, block, bowl))
+        self.log.info('episode %d: block at (%.3f, %.3f) yaw %.0f deg, %d px; bowl at (%.3f, %.3f)' % (
+            n, block.xy[0], block.xy[1], math.degrees(block.yaw), block.area_px, bowl.xy[0], bowl.xy[1]))
+        msg = PointStamped()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = 'base'
+        msg.point.x, msg.point.y, msg.point.z = float(block.xy[0]), float(block.xy[1]), 0.0
+        self.target_pub.publish(msg)
+
+        # plan the grasp: jaw axis across the block's width, fixed jaw against one long face
+        pitch = self.vary(self.pitch_deg, 8.0)
+        hover_z = self.vary(self.hover_z, 0.02)
+        centre = np.array([block.xy[0], block.xy[1], DUPLO_HEIGHT / 2])
+        roll = self.kin.roll_for_heading(centre, pitch, block.yaw + math.pi / 2)
+        self.kin.ik(centre, pitch, roll, self.open_angle)
+        h = self.kin.jaw_heading()
+        along = np.array([math.cos(h), math.sin(h)])
+        tip_xy = block.xy - (DUPLO_WIDTH / 2 + self.grasp_margin) * along
+        sag = max(0.0, tip_xy[0] - self.sag_from_x) * self.sag_per_m
+        grasp_z = self.grasp_tip_z + sag
+        q_hover, err = self.kin.ik([*tip_xy, hover_z], pitch, roll, self.open_angle)
+        if err > 0.003:
+            raise Failure('hover pose unreachable (%.1f mm)' % (err * 1000))
+        q_grasp, err = self.kin.ik([*tip_xy, grasp_z], pitch, roll, self.open_angle, seed=q_hover)
+        if err > 0.003:
+            raise Failure('grasp pose unreachable (%.1f mm)' % (err * 1000))
+        why = self.kin.check(q_grasp, -0.01)
+        if why:
+            raise Failure('grasp pose: ' + why)
+        drop = np.array([bowl.xy[0], bowl.xy[1], self.bowl_drop_z])
+        q_drop, err = self.kin.ik(drop, self.bowl_pitch_deg, 0.0, self.open_angle)
+        if err > 0.006:
+            raise Failure('drop pose unreachable (%.1f mm)' % (err * 1000))
+        self.log.info('plan: roll %.2f pitch %.0f hover %.3f grasp tip z %.3f (sag %.1f mm)' % (roll, pitch, hover_z, grasp_z, sag * 1000))
+        if self.dry_run:
+            self.kin.set(q_grasp)
+            self.log.info('dry run: hover q %s, grasp q %s (model zmin %.1f mm), drop q %s' % (
+                np.round(q_hover, 2), np.round(q_grasp, 2), self.kin.zmin() * 1000, np.round(q_drop, 2)))
+            return 0.0, grasp_z
+
+        # go
+        self.move(self.home)
+        self.set_gripper(self.q, self.open_angle, 0.3)
+        self.recorder('start')
+        self.sleep(self.vary(0.3, 0.2))
+        speed = self.vary(self.speed, 0.1)
+        self.move(q_hover, speed=speed)
+        q, z = self.descend(tip_xy, hover_z, grasp_z, pitch, roll, self.open_angle)
+        q = self.set_gripper(q, GRIPPER_CLOSED, 0.8)
+        grip = float(self.q[5])
+        if grip < self.closed_on_air:
+            self.set_gripper(q, self.open_angle, 0.4)
+            self.move(q_hover, speed=speed)
+            raise Failure('grasp closed on air (gripper %.3f rad)' % grip)
+        self.log.info('grasped: gripper %.3f rad at tip z %.3f' % (grip, z))
+        q_lift = q.copy()
+        q_lift, _ = self.kin.ik([*tip_xy, hover_z + 0.03], pitch, roll, GRIPPER_CLOSED, seed=q)
+        self.move(q_lift, speed=speed, floor=-0.01)
+        q_carry = q_drop.copy()
+        q_carry[5] = GRIPPER_CLOSED
+        self.move(q_carry, speed=speed)
+        self.sleep(self.vary(0.2, 0.15))
+        self.set_gripper(q_carry, self.open_angle, 0.6)
+        self.sleep(0.3)
+        self.move(self.home, speed=speed)
+        self.sleep(0.3)
+
+        # verify
+        img = self.fresh_image()
+        still_there = self.per.find_block(img, exclude_xy=bowl.xy, exclude_radius=self.bowl_radius + 0.03)
+        moved = still_there is None or np.linalg.norm(still_there.xy - block.xy) > 0.04
+        in_bowl = self.per.block_near(img, bowl.xy, self.bowl_radius)
+        if self.save_images:
+            cv2.imwrite(os.path.join(self.save_images, 'ep%03d_after.png' % n), self.per.annotate(img, still_there, bowl))
+        if not moved:
+            raise Failure('block still where it was')
+        if not in_bowl:
+            raise Failure('block not seen in the bowl')
+        return grip, z
+
+    def run(self):
+        self.log.info('scene %s' % self.scene)
+        while self.q is None:
+            rclpy.spin_once(self, timeout_sec=0.1)
+        self.fresh_image()
+        if self.dry_run:
+            self.record = False
+        else:
+            self.enable(True)
+        ok = fail = 0
+        for n in range(self.episodes):
+            try:
+                grip, z = self.episode(n)
+                ok += 1
+                self.log.info('episode %d SUCCESS (%d/%d so far)' % (n, ok, n + 1))
+                self.recorder('save')
+            except Failure as e:
+                fail += 1
+                self.log.warning('episode %d FAILED: %s' % (n, e))
+                try:
+                    self.recorder('discard')
+                    self.move(self.home)
+                except Failure as e2:
+                    self.log.warning('recovery: %s' % e2)
+            if n + 1 < self.episodes:
+                self.sleep(1.0)
+        self.log.info('done: %d succeeded, %d failed. Follower is holding at home; park it and run '
+                      'ros2 service call %s std_srvs/srv/SetBool "{data: false}"' % (ok, fail, self.enable_service))
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = Expert()
+    try:
+        node.run()
+    except KeyboardInterrupt:
+        node.get_logger().info('interrupted; follower keeps holding')
+    finally:
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()

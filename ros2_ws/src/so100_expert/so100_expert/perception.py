@@ -1,0 +1,153 @@
+"""Overhead-camera perception for the scripted expert: where the Duplo and the bowl are.
+
+Colour thresholds on the registered overhead camera; a pixel becomes a base-frame point by
+intersecting its ray with a horizontal plane at a known height (the block's top, the table).
+Candidates are filtered in world units, so the wooden batten behind the base, the table edge
+and anything outside the reachable workspace drop out regardless of where they appear in the
+image. The real block is a white 2x4 Duplo (63.8 x 31.8 x 19.2 mm plus 4.5 mm studs); the sim's
+is the same size.
+"""
+from dataclasses import dataclass
+
+import cv2
+import numpy as np
+import yaml
+from scipy.spatial.transform import Rotation as Rot
+
+# Factory Intel RealSense D435 colour intrinsics at 640x480, confirmed by tape measure and a
+# straight-line test on 30 Nov 2026 (no measurable distortion). Overridable from a camera_info yaml.
+DEFAULT_K = np.array([[616.338, 0.0, 329.03], [0.0, 616.316, 240.18], [0.0, 0.0, 1.0]])
+
+DUPLO_LENGTH, DUPLO_WIDTH, DUPLO_HEIGHT, DUPLO_STUD = 0.0638, 0.0318, 0.0192, 0.0045
+
+
+class Camera:
+    """Pinhole camera registered to the robot base (OpenCV axes: z forward, y down)."""
+
+    def __init__(self, extrinsics_yaml, camera_info_yaml=None):
+        ext = yaml.safe_load(open(extrinsics_yaml))
+        self.t = np.array(ext['translation'], float)
+        self.R = Rot.from_quat(ext['rotation_xyzw']).as_matrix()
+        self.K = DEFAULT_K.copy()
+        if camera_info_yaml:
+            info = yaml.safe_load(open(camera_info_yaml))
+            self.K = np.array(info['camera_matrix']['data'], float).reshape(3, 3)
+
+    def pixel_to_plane(self, u, v, z):
+        d = self.R @ np.linalg.solve(self.K, [float(u), float(v), 1.0])
+        if abs(d[2]) < 1e-6:
+            return None
+        return self.t + (z - self.t[2]) / d[2] * d
+
+    def project(self, p):
+        c = self.R.T @ (np.asarray(p, float) - self.t)
+        uv = self.K @ (c / c[2])
+        return uv[:2]
+
+    def pixels_per_metre(self, z):
+        return float(self.K[0, 0] / (self.t[2] - z))
+
+
+@dataclass
+class Detection:
+    xy: np.ndarray        # base-frame x, y of the centroid (m)
+    yaw: float            # heading of the long axis (rad), only meaningful for the block
+    pixel: tuple          # centroid (u, v)
+    area_px: int
+    size_px: tuple        # minAreaRect (w, h)
+
+
+def _components(hsv, lo, hi, min_area):
+    mask = cv2.inRange(hsv, np.array(lo), np.array(hi))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    n, lab, stats, cent = cv2.connectedComponentsWithStats(mask)
+    out = []
+    for i in range(1, n):
+        if stats[i, cv2.CC_STAT_AREA] >= min_area:
+            out.append((i, lab, stats[i], cent[i]))
+    return out
+
+
+def _world_rect(cam, lab, i, cent, z):
+    ys, xs = np.where(lab == i)
+    (cx, cy), (rw, rh), ang = cv2.minAreaRect(np.stack([xs, ys], 1).astype(np.float32))
+    a = np.radians(ang if rw >= rh else ang + 90.0)
+    p0 = cam.pixel_to_plane(cx, cy, z)
+    p1 = cam.pixel_to_plane(cx + 10 * np.cos(a), cy + 10 * np.sin(a), z)
+    yaw = float(np.arctan2(p1[1] - p0[1], p1[0] - p0[0]))
+    return p0, yaw, (max(rw, rh), min(rw, rh))
+
+
+class Perception:
+    def __init__(self, cam, workspace=((0.10, 0.42), (-0.33, 0.33)),
+                 block_hsv=((0, 0, 150), (180, 60, 255)), bowl_hsv=((90, 80, 60), (130, 255, 255))):
+        self.cam = cam
+        self.workspace = workspace
+        self.block_hsv = block_hsv
+        self.bowl_hsv = bowl_hsv
+
+    def in_workspace(self, p):
+        (x0, x1), (y0, y1) = self.workspace
+        return x0 <= p[0] <= x1 and y0 <= p[1] <= y1
+
+    def find_block(self, bgr, exclude_xy=None, exclude_radius=0.0):
+        """The Duplo: a white blob of about the right size and aspect, inside the workspace, not
+        within exclude_radius of exclude_xy (used to ignore the bowl). None if not found."""
+        hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+        z = DUPLO_HEIGHT + DUPLO_STUD
+        ppm = self.cam.pixels_per_metre(z)
+        expect = DUPLO_LENGTH * DUPLO_WIDTH * ppm * ppm
+        best = None
+        for i, lab, st, c in _components(hsv, *self.block_hsv, min_area=int(0.3 * expect)):
+            p, yaw, (long, short) = _world_rect(self.cam, lab, i, c, z)
+            if p is None or not self.in_workspace(p):
+                continue
+            if exclude_xy is not None and np.linalg.norm(p[:2] - exclude_xy) < exclude_radius:
+                continue
+            area = st[cv2.CC_STAT_AREA]
+            if not (0.4 * expect <= area <= 2.0 * expect) or short <= 0 or not (1.3 <= long / short <= 3.0):
+                continue
+            score = abs(np.log(area / expect))
+            if best is None or score < best[0]:
+                best = (score, Detection(p[:2].copy(), yaw, (float(c[0]), float(c[1])), int(area), (float(long), float(short))))
+        return best[1] if best else None
+
+    def find_bowl(self, bgr):
+        """Largest blue blob inside the workspace; its centroid at table height."""
+        hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+        best = None
+        for i, lab, st, c in _components(hsv, *self.bowl_hsv, min_area=2000):
+            p = self.cam.pixel_to_plane(c[0], c[1], 0.0)
+            if p is None or not self.in_workspace(p):
+                continue
+            area = st[cv2.CC_STAT_AREA]
+            if best is None or area > best.area_px:
+                w, h = st[cv2.CC_STAT_WIDTH], st[cv2.CC_STAT_HEIGHT]
+                best = Detection(p[:2].copy(), 0.0, (float(c[0]), float(c[1])), int(area), (float(w), float(h)))
+        return best
+
+    def block_near(self, bgr, xy, radius):
+        """Is there white block-like material within radius of xy (used to confirm a drop)?"""
+        hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+        z = DUPLO_HEIGHT
+        ppm = self.cam.pixels_per_metre(z)
+        min_area = int(0.25 * DUPLO_LENGTH * DUPLO_WIDTH * ppm * ppm)
+        for i, lab, st, c in _components(hsv, *self.block_hsv, min_area=min_area):
+            p = self.cam.pixel_to_plane(c[0], c[1], z)
+            if p is not None and np.linalg.norm(p[:2] - xy) < radius:
+                return True
+        return False
+
+    def annotate(self, bgr, block=None, bowl=None):
+        out = bgr.copy()
+        if block is not None:
+            u, v = map(int, block.pixel)
+            cv2.circle(out, (u, v), 6, (0, 255, 0), 2)
+            e = self.cam.project([*(block.xy + 0.03 * np.array([np.cos(block.yaw), np.sin(block.yaw)])), DUPLO_HEIGHT])
+            cv2.line(out, (u, v), (int(e[0]), int(e[1])), (0, 255, 0), 2)
+            cv2.putText(out, 'block %.3f %.3f' % tuple(block.xy), (u + 8, v - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1)
+        if bowl is not None:
+            u, v = map(int, bowl.pixel)
+            cv2.circle(out, (u, v), 6, (255, 128, 0), 2)
+            cv2.putText(out, 'bowl %.3f %.3f' % tuple(bowl.xy), (u + 8, v - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 128, 0), 1)
+        return out
