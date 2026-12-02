@@ -48,6 +48,21 @@ class Camera:
         return float(self.K[0, 0] / (self.t[2] - z))
 
 
+class WristCamera:
+    """The follower's wrist camera: intrinsics and distortion from its calibration yaml. Its pose
+    comes from the MuJoCo model (body wrist_cam_mount, hand-eye calibrated 30 Nov 2026)."""
+
+    def __init__(self, camera_info_yaml):
+        info = yaml.safe_load(open(camera_info_yaml))
+        self.K = np.array(info['camera_matrix']['data'], float).reshape(3, 3)
+        self.D = np.array(info['distortion_coefficients']['data'], float)
+
+    def ray(self, u, v):
+        """Unit-depth direction (x, y, 1) in the camera frame (OpenCV axes) for a raw-image pixel."""
+        pt = cv2.undistortPoints(np.array([[[float(u), float(v)]]]), self.K, self.D)
+        return np.array([pt[0, 0, 0], pt[0, 0, 1], 1.0])
+
+
 @dataclass
 class Detection:
     xy: np.ndarray        # base-frame x, y of the centroid (m)
@@ -124,6 +139,19 @@ class Perception:
             if best is None or area > best.area_px:
                 w, h = st[cv2.CC_STAT_WIDTH], st[cv2.CC_STAT_HEIGHT]
                 best = Detection(p[:2].copy(), 0.0, (float(c[0]), float(c[1])), int(area), (float(w), float(h)))
+        return best
+
+    def find_block_wrist(self, bgr, min_area=1500):
+        """The Duplo in a wrist-camera image: the largest white blob. Returns a Detection with the
+        pixel centroid and size (xy is None: the caller turns the pixel into a point), or None."""
+        hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+        best = None
+        for i, lab, st, c in _components(hsv, *self.block_hsv, min_area=min_area):
+            area = int(st[cv2.CC_STAT_AREA])
+            if best is None or area > best.area_px:
+                ys, xs = np.where(lab == i)
+                (_, _), (rw, rh), _ = cv2.minAreaRect(np.stack([xs, ys], 1).astype(np.float32))
+                best = Detection(None, 0.0, (float(c[0]), float(c[1])), area, (float(max(rw, rh)), float(min(rw, rh))))
         return best
 
     def block_near(self, bgr, xy, radius):

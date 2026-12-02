@@ -32,7 +32,7 @@ from sensor_msgs.msg import Image, JointState
 from std_srvs.srv import SetBool, Trigger
 
 from so100_expert.kinematics import (JOINTS, JAW_TIP, GRIPPER_CLOSED, Kinematics, interpolate)
-from so100_expert.perception import Camera, Perception, DUPLO_WIDTH, DUPLO_HEIGHT
+from so100_expert.perception import Camera, Perception, WristCamera, DUPLO_WIDTH, DUPLO_HEIGHT
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
 
@@ -53,13 +53,20 @@ class Expert(Node):
         self.scene = p('scene', os.path.join(REPO_ROOT, 'scenes', 'so100_with_wrist_cam.xml')).value
         self.extrinsics = p('extrinsics', default_ext).value
         self.camera_info = p('camera_info', '').value
+        self.wrist_info = p('wrist_info', os.path.join(os.path.dirname(default_ext), 'wrist_cam.yaml') if default_ext else '').value
+        self.wrist_topic = p('wrist_topic', '/wrist_cam/image_raw').value
+        self.servo = p('servo', True).value                 # correct the grasp from the wrist camera before descending
+        self.servo_z = p('servo_z', 0.12).value             # fixed jaw tip height for the wrist-camera look
+        self.servo_max = p('servo_max', 0.04).value         # largest correction accepted (m)
+        self.grip_max = p('grip_max', 0.26).value           # gripper angle above which the jaws closed on more than the block
         self.image_topic = p('image_topic', '/overhead_cam/image_raw').value
         self.state_topic = p('state_topic', '/follower/joint_states').value
         self.command_topic = p('command_topic', '/follower/joint_command').value
         self.enable_service = p('enable_service', '/follower/enable').value
         self.target_topic = p('target_topic', '/target_point').value
         self.rate = p('rate', 30.0).value
-        self.home = np.array(p('home', [0.0, -0.3, 0.3, 0.0, 0.0, 0.5]).value, float)
+        # upright, gripper folded forward and looking down: tip 14 cm out and 29 cm up, clear of the workspace
+        self.home = np.array(p('home', [0.0, -1.6, 0.2, 1.25, 0.0, 0.5]).value, float)
         self.speed = p('speed', 0.4).value                  # rad/s for joint-space moves (driver caps at its max_velocity)
         self.hover_z = p('hover_z', 0.08).value             # fixed jaw tip height above the block before descending
         self.grasp_tip_z = p('grasp_tip_z', 0.004).value    # fixed jaw tip height at the grasp (actual, before sag)
@@ -86,11 +93,16 @@ class Expert(Node):
         self.kin = Kinematics(self.scene)
         self.per = Perception(Camera(self.extrinsics, self.camera_info or None))
         self.rng = random.Random(self.seed or None)
+        self.wcam = WristCamera(self.wrist_info) if (self.servo and self.wrist_info) else None
+        import mujoco
+        self.wrist_cam_id = mujoco.mj_name2id(self.kin.m, mujoco.mjtObj.mjOBJ_CAMERA, 'wrist_cam')
         self.q = None
         self.effort = None
         self.image = None
+        self.wrist_image = None
         self.create_subscription(JointState, self.state_topic, self._on_state, 1)
         self.create_subscription(Image, self.image_topic, self._on_image, qos_profile_sensor_data)
+        self.create_subscription(Image, self.wrist_topic, self._on_wrist, qos_profile_sensor_data)
         self.cmd_pub = self.create_publisher(JointState, self.command_topic, 1)
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.target_pub = self.create_publisher(PointStamped, self.target_topic, latched)
@@ -108,6 +120,41 @@ class Expert(Node):
     def _on_image(self, m):
         a = np.frombuffer(bytes(m.data), np.uint8).reshape(m.height, -1)[:, :m.width * 3].reshape(m.height, m.width, 3)
         self.image = (a if m.encoding == 'bgr8' else cv2.cvtColor(a, cv2.COLOR_RGB2BGR), time.time())
+
+    def _on_wrist(self, m):
+        a = np.frombuffer(bytes(m.data), np.uint8).reshape(m.height, -1)[:, :m.width * 3].reshape(m.height, m.width, 3)
+        self.wrist_image = (a if m.encoding == 'bgr8' else cv2.cvtColor(a, cv2.COLOR_RGB2BGR), time.time())
+
+    def fresh_wrist_image(self, timeout=3.0):
+        t = time.time()
+        while self.wrist_image is None or self.wrist_image[1] < t + 0.1:
+            rclpy.spin_once(self, timeout_sec=0.05)
+            if time.time() - t > timeout:
+                raise Failure('no image on ' + self.wrist_topic)
+        return self.wrist_image[0].copy()
+
+    def wrist_look(self, tag=''):
+        """Where the wrist camera says the block is, in the model's base frame at the arm's measured
+        pose. Model errors cancel in the difference with the overhead estimate, because the planned
+        tip position comes from the same model at the same pose. Returns (xy, Detection) or (None, None)."""
+        img = self.fresh_wrist_image()
+        det = self.per.find_block_wrist(img)
+        if self.save_images and tag:
+            out = img.copy()
+            if det is not None:
+                cv2.circle(out, tuple(int(v) for v in det.pixel), 8, (0, 255, 0), 2)
+            cv2.imwrite(os.path.join(self.save_images, tag + '.png'), out)
+        if det is None:
+            return None, None
+        self.kin.set(self.q)
+        cpos = self.kin.d.cam_xpos[self.wrist_cam_id].copy()
+        Rcv = self.kin.d.cam_xmat[self.wrist_cam_id].reshape(3, 3) @ np.diag([1.0, -1.0, -1.0])
+        d = Rcv @ self.wcam.ray(*det.pixel)
+        if d[2] > -1e-3:
+            return None, det
+        z_top = DUPLO_HEIGHT + 0.002
+        p = cpos + (z_top - cpos[2]) / d[2] * d
+        return p[:2], det
 
     def sleep(self, seconds):
         end = time.time() + seconds
@@ -291,14 +338,42 @@ class Expert(Node):
         self.recorder('start')
         self.sleep(self.vary(0.3, 0.2))
         speed = self.vary(self.speed, 0.1)
+        if self.wcam is not None:
+            # look from above with the wrist camera and shift the whole plan by what it sees
+            q_look, err = self.kin.ik([*tip_xy, self.servo_z], pitch, roll, self.open_angle, seed=q_hover)
+            if err > 0.003:
+                raise Failure('look pose unreachable (%.1f mm)' % (err * 1000))
+            self.move(q_look, speed=speed)
+            for attempt in range(2):
+                seen, det = self.wrist_look('ep%03d_look%d' % (n, attempt))
+                if seen is None:
+                    self.log.warning('wrist camera: block not found (%s); keeping the overhead estimate' % ('no blob' if det is None else 'ray not downward'))
+                    break
+                delta = seen - block.xy
+                self.log.info('wrist look %d: block seen at (%.3f, %.3f), %.1f mm from the overhead estimate (%d px blob)' % (
+                    attempt, seen[0], seen[1], np.linalg.norm(delta) * 1000, det.area_px))
+                if np.linalg.norm(delta) > self.servo_max:
+                    self.log.warning('wrist correction %.0f mm exceeds servo_max; ignoring it' % (np.linalg.norm(delta) * 1000))
+                    break
+                tip_xy = tip_xy + delta
+                block.xy = block.xy + delta
+                if np.linalg.norm(delta) < 0.004:
+                    break
+                q_look, _ = self.kin.ik([*tip_xy, self.servo_z], pitch, roll, self.open_angle, seed=q_look)
+                self.move(q_look, speed=speed)
+            sag = max(0.0, tip_xy[0] - self.sag_from_x) * self.sag_per_m
+            grasp_z = self.grasp_tip_z + sag
+            q_hover, err = self.kin.ik([*tip_xy, hover_z], pitch, roll, self.open_angle, seed=q_look)
+            if err > 0.003:
+                raise Failure('corrected hover pose unreachable (%.1f mm)' % (err * 1000))
         self.move(q_hover, speed=speed)
         q, z = self.descend(tip_xy, hover_z, grasp_z, pitch, roll, self.open_angle)
         q = self.set_gripper(q, GRIPPER_CLOSED, 0.8)
         grip = float(self.q[5])
-        if grip < self.closed_on_air:
+        if not (self.closed_on_air < grip < self.grip_max):
             self.set_gripper(q, self.open_angle, 0.4)
             self.move(q_hover, speed=speed)
-            raise Failure('grasp closed on air (gripper %.3f rad)' % grip)
+            raise Failure('grasp %s (gripper %.3f rad)' % ('closed on air' if grip <= self.closed_on_air else 'closed on more than the block', grip))
         self.log.info('grasped: gripper %.3f rad at tip z %.3f' % (grip, z))
         q_lift = q.copy()
         q_lift, _ = self.kin.ik([*tip_xy, hover_z + 0.03], pitch, roll, GRIPPER_CLOSED, seed=q)
