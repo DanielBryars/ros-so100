@@ -104,6 +104,9 @@ class Expert(Node):
         self.create_subscription(Image, self.image_topic, self._on_image, qos_profile_sensor_data)
         self.create_subscription(Image, self.wrist_topic, self._on_wrist, qos_profile_sensor_data)
         self.cmd_pub = self.create_publisher(JointState, self.command_topic, 1)
+        # what the expert sees, for RViz / rqt_image_view: /expert/overhead and /expert/wrist (bgr8)
+        self.dbg_overhead = self.create_publisher(Image, '/expert/overhead', 1)
+        self.dbg_wrist = self.create_publisher(Image, '/expert/wrist', 1)
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.target_pub = self.create_publisher(PointStamped, self.target_topic, latched)
         self.enable_cli = self.create_client(SetBool, self.enable_service) if self.enable_service else None
@@ -125,6 +128,17 @@ class Expert(Node):
         a = np.frombuffer(bytes(m.data), np.uint8).reshape(m.height, -1)[:, :m.width * 3].reshape(m.height, m.width, 3)
         self.wrist_image = (a if m.encoding == 'bgr8' else cv2.cvtColor(a, cv2.COLOR_RGB2BGR), time.time())
 
+    def show(self, pub, bgr, tag=None):
+        """Publish an annotated image, and save it when save_images is set and a tag given."""
+        m = Image()
+        m.header.stamp = self.get_clock().now().to_msg()
+        m.height, m.width, m.encoding, m.step = bgr.shape[0], bgr.shape[1], 'bgr8', bgr.shape[1] * 3
+        m.data = np.ascontiguousarray(bgr).tobytes()
+        pub.publish(m)
+        if self.save_images and tag:
+            os.makedirs(self.save_images, exist_ok=True)
+            cv2.imwrite(os.path.join(self.save_images, tag + '.png'), bgr)
+
     def fresh_wrist_image(self, timeout=3.0):
         t = time.time()
         while self.wrist_image is None or self.wrist_image[1] < t + 0.1:
@@ -143,12 +157,12 @@ class Expert(Node):
         z_top = DUPLO_HEIGHT + 0.002
         expect_uv = self.project_wrist([*expect_xy, z_top])
         det, touches = self.per.find_block_wrist(img, expect_uv)
-        if self.save_images and tag:
-            out = img.copy()
-            cv2.drawMarker(out, tuple(int(v) for v in expect_uv), (255, 128, 0), cv2.MARKER_CROSS, 20, 2)
-            if det is not None:
-                cv2.circle(out, tuple(int(v) for v in det.pixel), 8, (0, 255, 0), 2)
-            cv2.imwrite(os.path.join(self.save_images, tag + '.png'), out)
+        out = img.copy()
+        cv2.drawMarker(out, tuple(int(v) for v in expect_uv), (255, 128, 0), cv2.MARKER_CROSS, 24, 2)
+        if det is not None:
+            cv2.circle(out, tuple(int(v) for v in det.pixel), 8, (0, 255, 0), 2)
+            cv2.putText(out, '%d px' % det.area_px, (int(det.pixel[0]) + 10, int(det.pixel[1]) - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1)
+        self.show(self.dbg_wrist, out, tag)
         if det is None:
             return None, None, False
         cpos = self.kin.d.cam_xpos[self.wrist_cam_id].copy()
@@ -157,6 +171,12 @@ class Expert(Node):
         if d[2] > -1e-3:
             return None, det, False
         p = cpos + (z_top - cpos[2]) / d[2] * d
+        # a blob much smaller than a block at that distance is a bright patch, not the block
+        depth = float(np.linalg.norm(p - cpos))
+        expect_px = DUPLO_WIDTH * 2 * DUPLO_WIDTH * (self.wcam.K[0, 0] / depth) ** 2
+        if det.area_px < 0.4 * expect_px:
+            self.log.warning('wrist blob %d px is too small for a block at %.0f mm (expect about %d px); ignoring it' % (det.area_px, depth * 1000, expect_px))
+            return None, det, False
         return p[:2], det, not touches
 
     def project_wrist(self, p):
@@ -320,6 +340,7 @@ class Expert(Node):
             img = self.fresh_image()
             bowl = self.find_bowl(img)
             block = self.per.find_block(img, exclude_xy=bowl.xy if bowl else None, exclude_radius=self.bowl_radius + 0.03)
+            self.show(self.dbg_overhead, self.per.annotate(img, block, bowl))
             if block is not None and bowl is not None:
                 return img, block, bowl
             if time.time() - last > 5:
@@ -336,9 +357,7 @@ class Expert(Node):
 
     def episode(self, n):
         img, block, bowl = self.wait_for_scene()
-        if self.save_images:
-            os.makedirs(self.save_images, exist_ok=True)
-            cv2.imwrite(os.path.join(self.save_images, 'ep%03d_before.png' % n), self.per.annotate(img, block, bowl))
+        self.show(self.dbg_overhead, self.per.annotate(img, block, bowl), 'ep%03d_before' % n)
         self.log.info('episode %d: block at (%.3f, %.3f) yaw %.0f deg, %d px; bowl at (%.3f, %.3f)' % (
             n, block.xy[0], block.xy[1], math.degrees(block.yaw), block.area_px, bowl.xy[0], bowl.xy[1]))
         bright0 = self.per.bright_near(img, bowl.xy, self.bowl_radius)
@@ -427,8 +446,7 @@ class Expert(Node):
         q, z = self.descend(tip_xy, hover_z, grasp_z, pitch, roll, self.open_angle)
         q = self.set_gripper(q, GRIPPER_CLOSED, until_still=True)
         grip = float(self.q[5])
-        if self.save_images:
-            cv2.imwrite(os.path.join(self.save_images, 'ep%03d_grasp_wrist.png' % n), self.fresh_wrist_image())
+        self.show(self.dbg_wrist, self.fresh_wrist_image(), 'ep%03d_grasp_wrist' % n)
         if not (self.closed_on_air < grip < self.grip_max):
             self.set_gripper(q, self.open_angle, 0.4)
             self.move(q_hover, speed=speed)
@@ -437,9 +455,8 @@ class Expert(Node):
         q_lift, _ = self.kin.ik([*tip_xy, hover_z + 0.03], pitch, roll, GRIPPER_CLOSED, seed=q)
         self.move(q_lift, speed=speed, floor=-0.01)
         self.log.info('after lift: gripper %.3f rad' % float(self.q[5]))
-        if self.save_images:
-            cv2.imwrite(os.path.join(self.save_images, 'ep%03d_lift_wrist.png' % n), self.fresh_wrist_image())
-            cv2.imwrite(os.path.join(self.save_images, 'ep%03d_lift_overhead.png' % n), self.fresh_image())
+        self.show(self.dbg_wrist, self.fresh_wrist_image(), 'ep%03d_lift_wrist' % n)
+        self.show(self.dbg_overhead, self.fresh_image(), 'ep%03d_lift_overhead' % n)
         q_carry = q_drop.copy()
         q_carry[5] = GRIPPER_CLOSED
         self.move(q_carry, speed=speed)
@@ -457,8 +474,7 @@ class Expert(Node):
         bright1 = self.per.bright_near(img, bowl.xy, self.bowl_radius)
         ppm = self.per.cam.pixels_per_metre(0.0)
         expect = DUPLO_WIDTH * 2 * DUPLO_WIDTH * ppm * ppm
-        if self.save_images:
-            cv2.imwrite(os.path.join(self.save_images, 'ep%03d_after.png' % n), self.per.annotate(img, still_there, bowl))
+        self.show(self.dbg_overhead, self.per.annotate(img, still_there, bowl), 'ep%03d_after' % n)
         self.log.info('verify: bright pixels in the bowl %d -> %d (block is about %d)' % (bright0, bright1, expect))
         if not moved:
             raise Failure('block still where it was')

@@ -147,8 +147,22 @@ class Perception:
         Returns (Detection with pixel centroid and size, xy None; touches_border) or (None, False)."""
         hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
         h, w = bgr.shape[:2]
+        # The wrist image is dim and its exposure varies, so threshold brightness adaptively (Otsu)
+        # inside a window around the expected pixel; the table is dark, the block the brightest thing.
+        # Saturation stays bounded so the green gripper does not pass.
+        u0, v0 = int(np.clip(expect_uv[0] - max_dist_px, 0, w - 1)), int(np.clip(expect_uv[1] - max_dist_px, 0, h - 1))
+        u1, v1 = int(np.clip(expect_uv[0] + max_dist_px, 1, w)), int(np.clip(expect_uv[1] + max_dist_px, 1, h))
+        roi_v = hsv[v0:v1, u0:u1, 2]
+        thresh = max(90.0, cv2.threshold(roi_v, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[0])
+        mask = ((hsv[:, :, 2] >= thresh) & (hsv[:, :, 1] <= 110)).astype(np.uint8) * 255
+        mask[:v0, :] = 0; mask[v1:, :] = 0; mask[:, :u0] = 0; mask[:, u1:] = 0
+        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+        n, lab, stats, cent = cv2.connectedComponentsWithStats(mask)
         best = None
-        for i, lab, st, c in _components(hsv, *self.block_hsv, min_area=min_area):
+        for i in range(1, n):
+            st, c = stats[i], cent[i]
+            if st[cv2.CC_STAT_AREA] < min_area:
+                continue
             dist = float(np.hypot(c[0] - expect_uv[0], c[1] - expect_uv[1]))
             if dist > max_dist_px:
                 continue
