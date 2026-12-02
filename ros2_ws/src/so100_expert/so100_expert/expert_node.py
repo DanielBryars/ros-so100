@@ -82,6 +82,7 @@ class Expert(Node):
         self.bowl_xy = p('bowl_xy', [0.0, 0.0]).value       # non-zero: use instead of detecting the bowl
         self.bowl_drop_z = p('bowl_drop_z', 0.14).value
         self.carry_z = p('carry_z', 0.15).value             # fixed jaw tip height for the lift and the carry
+        self.carry_speed = p('carry_speed', 0.25).value     # rad/s while holding the block
         self.bowl_pitch_deg = p('bowl_pitch_deg', 30.0).value
         self.bowl_radius = p('bowl_radius', 0.10).value
         self.episodes = p('episodes', 1).value
@@ -490,7 +491,7 @@ class Expert(Node):
         if why:
             raise Failure('grasp pose: ' + why)
         drop = np.array([bowl.xy[0], bowl.xy[1], self.bowl_drop_z])
-        q_drop, err = self.kin.ik(drop, self.bowl_pitch_deg, 0.0, self.open_angle)
+        q_drop, err = self.kin.ik(drop, self.bowl_pitch_deg, roll, self.open_angle)   # keep the grasp roll: rolling a hanging block swings it
         if err > 0.006:
             raise Failure('drop pose unreachable (%.1f mm)' % (err * 1000))
         self.log.info('plan: roll %.2f pitch %.0f hover %.3f grasp tip z %.3f (sag %.1f mm)' % (roll, pitch, hover_z, grasp_z, sag * 1000))
@@ -555,21 +556,21 @@ class Expert(Node):
             raise Failure('grasp %s (gripper %.3f rad)' % ('closed on air' if grip <= self.closed_on_air else 'closed on more than the block', grip))
         self.log.info('grasped: gripper %.3f rad at tip z %.3f, block estimate (%.3f, %.3f)%s' % (grip, z, block.xy[0], block.xy[1], self.truth_note()))
         q_lift, _ = self.kin.ik([*tip_xy, self.carry_z], pitch, roll, GRIPPER_CLOSED, seed=q)
-        self.move(q_lift, speed=speed, floor=-0.01)
+        self.move(q_lift, speed=self.carry_speed, floor=-0.01)
         self.log.info('after lift: gripper %.3f rad%s' % (float(self.q[5]), self.truth_note()))
         if float(self.q[5]) <= self.closed_on_air:
             raise Failure('block lost during the lift')
         self.show(self.dbg_wrist, self.fresh_wrist_image(), 'ep%03d_lift_wrist' % n)
         self.show(self.dbg_overhead, self.fresh_image(), 'ep%03d_lift_overhead' % n)
         # carry at height, then come down over the bowl
-        q_above, err = self.kin.ik([bowl.xy[0], bowl.xy[1], max(self.carry_z, self.bowl_drop_z)], self.bowl_pitch_deg, 0.0, GRIPPER_CLOSED, seed=q_drop)
+        q_above, err = self.kin.ik([bowl.xy[0], bowl.xy[1], max(self.carry_z, self.bowl_drop_z)], self.bowl_pitch_deg, roll, GRIPPER_CLOSED, seed=q_drop)
         if err > 0.01:
             raise Failure('carry pose unreachable (%.1f mm)' % (err * 1000))
-        self.move(q_above, speed=speed)
+        self.move(q_above, speed=self.carry_speed)
         self.log.info('over the bowl: gripper %.3f rad%s' % (float(self.q[5]), self.truth_note()))
         q_carry = q_drop.copy()
         q_carry[5] = GRIPPER_CLOSED
-        self.move(q_carry, speed=speed)
+        self.move(q_carry, speed=self.carry_speed)
         self.sleep(self.vary(0.2, 0.15))
         self.log.info('releasing%s' % self.truth_note())
         self.set_gripper(q_carry, self.open_angle, 0.6)

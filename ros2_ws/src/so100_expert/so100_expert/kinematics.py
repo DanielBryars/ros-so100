@@ -140,7 +140,13 @@ class Kinematics:
 
 
 def interpolate(start, target, max_step):
-    """Joint-space straight line from start to target in steps no larger than max_step (rad)."""
+    """Joint-space straight line from start to target, eased in and out (smoothstep timing) so the
+    arm does not start or stop with a jerk; the peak step is no larger than max_step (rad)."""
     start, target = np.asarray(start, float), np.asarray(target, float)
-    n = max(1, int(np.ceil(np.abs(target - start).max() / max_step)))
-    return [start + (target - start) * (k / n) for k in range(1, n + 1)]
+    n = max(1, int(np.ceil(1.5 * np.abs(target - start).max() / max_step)))   # smoothstep peaks at 1.5x the mean rate
+    out = []
+    for k in range(1, n + 1):
+        t = k / n
+        s = t * t * (3.0 - 2.0 * t)
+        out.append(start + (target - start) * s)
+    return out
