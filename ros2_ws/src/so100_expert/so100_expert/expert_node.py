@@ -82,6 +82,7 @@ class Expert(Node):
         self.bowl_xy = p('bowl_xy', [0.0, 0.0]).value       # non-zero: use instead of detecting the bowl
         self.bowl_drop_z = p('bowl_drop_z', 0.14).value
         self.carry_z = p('carry_z', 0.15).value             # fixed jaw tip height for the lift and the carry
+        self.place_z = p('place_z', 0.0).value              # > 0: lower the block to this tip height (or until it touches) before opening, instead of dropping from bowl_drop_z
         self.carry_speed = p('carry_speed', 0.4).value      # rad/s while holding the block
         self.keep_roll = p('keep_roll', False).value        # keep the grasp roll through the carry (else roll to 0 over the bowl)
         self.bowl_pitch_deg = p('bowl_pitch_deg', 30.0).value
@@ -576,15 +577,23 @@ class Expert(Node):
             raise Failure('carry pose unreachable (%.1f mm)' % (err * 1000))
         self.move(q_above, speed=self.carry_speed, watch=bool(self.truth_topic))
         self.log.info('over the bowl: gripper %.3f rad%s' % (float(self.q[5]), self.truth_note()))
-        q_carry = q_drop.copy()
-        q_carry[5] = GRIPPER_CLOSED
-        self.move(q_carry, speed=self.carry_speed)
-        self.sleep(self.vary(0.2, 0.15))
-        self.log.info('releasing%s' % self.truth_note())
+        carry_roll = roll if self.keep_roll else 0.0
+        if self.place_z > 0:
+            # place: straight down over the bowl until the block (or the jaw) touches, then open
+            q_carry, z_rel = self.descend(bowl.xy, max(self.carry_z, self.bowl_drop_z), self.place_z, self.bowl_pitch_deg, carry_roll, GRIPPER_CLOSED)
+            self.log.info('placing at tip z %.3f%s' % (z_rel, self.truth_note()))
+        else:
+            q_carry = q_drop.copy()
+            q_carry[5] = GRIPPER_CLOSED
+            self.move(q_carry, speed=self.carry_speed)
+            self.sleep(self.vary(0.2, 0.15))
+            self.log.info('releasing%s' % self.truth_note())
         self.set_gripper(q_carry, self.open_angle, until_still=True)
         self.sleep(0.3)
         self.log.info('released: gripper %.3f rad%s' % (float(self.q[5]), self.truth_note()))
         self.show(self.dbg_wrist, self.fresh_wrist_image(), 'ep%03d_release_wrist' % n)
+        q_up, _ = self.kin.ik([bowl.xy[0], bowl.xy[1], max(self.carry_z, self.bowl_drop_z)], self.bowl_pitch_deg, carry_roll, self.open_angle, seed=q_carry)
+        self.move(q_up, speed=speed, floor=-0.01)
         self.move(self.home, speed=speed)
         self.sleep(0.3)
         self.log.info('home: gripper %.3f rad%s' % (float(self.q[5]), self.truth_note()))
