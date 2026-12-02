@@ -141,18 +141,36 @@ class Perception:
                 best = Detection(p[:2].copy(), 0.0, (float(c[0]), float(c[1])), int(area), (float(w), float(h)))
         return best
 
-    def find_block_wrist(self, bgr, min_area=1500):
-        """The Duplo in a wrist-camera image: the largest white blob. Returns a Detection with the
-        pixel centroid and size (xy is None: the caller turns the pixel into a point), or None."""
+    def find_block_wrist(self, bgr, expect_uv, max_dist_px=160, min_area=800):
+        """The Duplo in a wrist-camera image: the white blob nearest to the pixel where the model
+        expects it (not the largest: a screen or a sheet of paper at the table's edge can be bigger).
+        Returns (Detection with pixel centroid and size, xy None; touches_border) or (None, False)."""
         hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+        h, w = bgr.shape[:2]
         best = None
         for i, lab, st, c in _components(hsv, *self.block_hsv, min_area=min_area):
-            area = int(st[cv2.CC_STAT_AREA])
-            if best is None or area > best.area_px:
+            dist = float(np.hypot(c[0] - expect_uv[0], c[1] - expect_uv[1]))
+            if dist > max_dist_px:
+                continue
+            if best is None or dist < best[0]:
                 ys, xs = np.where(lab == i)
                 (_, _), (rw, rh), _ = cv2.minAreaRect(np.stack([xs, ys], 1).astype(np.float32))
-                best = Detection(None, 0.0, (float(c[0]), float(c[1])), area, (float(max(rw, rh)), float(min(rw, rh))))
-        return best
+                x0, y0, bw, bh = (int(st[k]) for k in (cv2.CC_STAT_LEFT, cv2.CC_STAT_TOP, cv2.CC_STAT_WIDTH, cv2.CC_STAT_HEIGHT))
+                touches = x0 <= 1 or y0 <= 1 or x0 + bw >= w - 1 or y0 + bh >= h - 1
+                det = Detection(None, 0.0, (float(c[0]), float(c[1])), int(st[cv2.CC_STAT_AREA]), (float(max(rw, rh)), float(min(rw, rh))))
+                best = (dist, det, touches)
+        return (best[1], best[2]) if best else (None, False)
+
+    def bright_near(self, bgr, xy, radius, z=0.0, v_min=150):
+        """Count of bright pixels inside the circle of `radius` around base-frame xy on the plane z.
+        The difference before and after a drop says whether something light landed there, whatever
+        colour cast the bowl gives it."""
+        hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+        c = self.cam.project([*xy, z])
+        r = radius * self.cam.pixels_per_metre(z)
+        mask = np.zeros(bgr.shape[:2], np.uint8)
+        cv2.circle(mask, (int(c[0]), int(c[1])), int(r), 255, -1)
+        return int(np.count_nonzero((hsv[:, :, 2] >= v_min) & (mask > 0)))
 
     def block_near(self, bgr, xy, radius):
         """Is there white block-like material within radius of xy (used to confirm a drop)?"""

@@ -133,28 +133,31 @@ class Expert(Node):
                 raise Failure('no image on ' + self.wrist_topic)
         return self.wrist_image[0].copy()
 
-    def wrist_look(self, tag=''):
+    def wrist_look(self, expect_xy, tag=''):
         """Where the wrist camera says the block is, in the model's base frame at the arm's measured
         pose. Model errors cancel in the difference with the overhead estimate, because the planned
-        tip position comes from the same model at the same pose. Returns (xy, Detection) or (None, None)."""
+        tip position comes from the same model at the same pose. Looks for the white blob nearest
+        to where the model expects the block. Returns (xy or None, Detection or None, whole: bool)."""
         img = self.fresh_wrist_image()
-        det = self.per.find_block_wrist(img)
+        self.kin.set(self.q)
+        z_top = DUPLO_HEIGHT + 0.002
+        expect_uv = self.project_wrist([*expect_xy, z_top])
+        det, touches = self.per.find_block_wrist(img, expect_uv)
         if self.save_images and tag:
             out = img.copy()
+            cv2.drawMarker(out, tuple(int(v) for v in expect_uv), (255, 128, 0), cv2.MARKER_CROSS, 20, 2)
             if det is not None:
                 cv2.circle(out, tuple(int(v) for v in det.pixel), 8, (0, 255, 0), 2)
             cv2.imwrite(os.path.join(self.save_images, tag + '.png'), out)
         if det is None:
-            return None, None
-        self.kin.set(self.q)
+            return None, None, False
         cpos = self.kin.d.cam_xpos[self.wrist_cam_id].copy()
         Rcv = self.kin.d.cam_xmat[self.wrist_cam_id].reshape(3, 3) @ np.diag([1.0, -1.0, -1.0])
         d = Rcv @ self.wcam.ray(*det.pixel)
         if d[2] > -1e-3:
-            return None, det
-        z_top = DUPLO_HEIGHT + 0.002
+            return None, det, False
         p = cpos + (z_top - cpos[2]) / d[2] * d
-        return p[:2], det
+        return p[:2], det, not touches
 
     def project_wrist(self, p):
         """Pixel of base-frame point p in the wrist camera at the pose the model is currently set to."""
@@ -281,12 +284,21 @@ class Expert(Node):
             self.sleep(1.0 / self.rate)
         return q, z
 
-    def set_gripper(self, q, angle, seconds=0.6):
+    def set_gripper(self, q, angle, seconds=0.6, until_still=False):
+        """Command the gripper to `angle` while holding the arm at q. The driver moves the jaws at
+        no more than its max_velocity (0.5 rad/s), so a full close takes about two seconds; with
+        until_still it waits until the measured angle stops changing (or 3 s)."""
         q = q.copy()
         q[5] = angle
-        for _ in range(int(seconds * self.rate)):
+        end = time.time() + (3.0 if until_still else seconds)
+        hist = []
+        while time.time() < end:
             self.send(q)
             self.sleep(1.0 / self.rate)
+            if until_still:
+                hist.append(float(self.q[5]))
+                if len(hist) > int(0.3 * self.rate) and abs(hist[-1] - hist[-int(0.3 * self.rate)]) < 0.01 and len(hist) > int(0.5 * self.rate):
+                    break
         return q
 
     def enable(self, on):
@@ -329,6 +341,7 @@ class Expert(Node):
             cv2.imwrite(os.path.join(self.save_images, 'ep%03d_before.png' % n), self.per.annotate(img, block, bowl))
         self.log.info('episode %d: block at (%.3f, %.3f) yaw %.0f deg, %d px; bowl at (%.3f, %.3f)' % (
             n, block.xy[0], block.xy[1], math.degrees(block.yaw), block.area_px, bowl.xy[0], bowl.xy[1]))
+        bright0 = self.per.bright_near(img, bowl.xy, self.bowl_radius)
         msg = PointStamped()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.header.frame_id = 'base'
@@ -385,16 +398,17 @@ class Expert(Node):
                 raise Failure('look pose: ' + why)
             self.move(q_look, speed=speed)
             for attempt in range(2):
-                seen, det = self.wrist_look('ep%03d_look%d' % (n, attempt))
+                seen, det, whole = self.wrist_look(block.xy, 'ep%03d_look%d' % (n, attempt))
                 if seen is None:
-                    self.log.warning('wrist camera: block not found (%s); keeping the overhead estimate' % ('no blob' if det is None else 'ray not downward'))
+                    self.log.warning('wrist camera: block not found (%s); keeping the overhead estimate' % ('no blob near the expected pixel' if det is None else 'ray not downward'))
                     break
                 full = seen - block.xy
-                # only the component across the block's width matters for the grasp, and it is the one
-                # a partly visible block cannot bias (its two long edges are what the centroid averages)
-                delta = float(full @ along) * along
-                self.log.info('wrist look %d: block seen at (%.3f, %.3f): %.1f mm from the overhead estimate, %.1f mm across the jaws (%d px blob at %s)' % (
-                    attempt, seen[0], seen[1], np.linalg.norm(full) * 1000, float(full @ along) * 1000, det.area_px, tuple(int(v) for v in det.pixel)))
+                # a block cut by the image border has a biased centroid along its length, but its two
+                # long edges still give the position across the jaws, which is what the grasp needs
+                delta = full if whole else float(full @ along) * along
+                self.log.info('wrist look %d: block seen at (%.3f, %.3f): %.1f mm from the overhead estimate, %.1f mm across the jaws, %s (%d px blob at %s)' % (
+                    attempt, seen[0], seen[1], np.linalg.norm(full) * 1000, float(full @ along) * 1000,
+                    'whole block in view' if whole else 'cut by the frame edge', det.area_px, tuple(int(v) for v in det.pixel)))
                 if np.linalg.norm(delta) > self.servo_max:
                     self.log.warning('wrist correction %.0f mm exceeds servo_max; ignoring it' % (np.linalg.norm(delta) * 1000))
                     break
@@ -411,7 +425,7 @@ class Expert(Node):
                 raise Failure('corrected hover pose unreachable (%.1f mm)' % (err * 1000))
         self.move(q_hover, speed=speed)
         q, z = self.descend(tip_xy, hover_z, grasp_z, pitch, roll, self.open_angle)
-        q = self.set_gripper(q, GRIPPER_CLOSED, 0.8)
+        q = self.set_gripper(q, GRIPPER_CLOSED, until_still=True)
         grip = float(self.q[5])
         if self.save_images:
             cv2.imwrite(os.path.join(self.save_images, 'ep%03d_grasp_wrist.png' % n), self.fresh_wrist_image())
@@ -435,16 +449,20 @@ class Expert(Node):
         self.move(self.home, speed=speed)
         self.sleep(0.3)
 
-        # verify
+        # verify: the block is gone from where it was, and the bowl got brighter by about a block's
+        # worth of pixels (inside the blue bowl the white block takes a blue cast, so no colour test)
         img = self.fresh_image()
         still_there = self.per.find_block(img, exclude_xy=bowl.xy, exclude_radius=self.bowl_radius + 0.03)
         moved = still_there is None or np.linalg.norm(still_there.xy - block.xy) > 0.04
-        in_bowl = self.per.block_near(img, bowl.xy, self.bowl_radius)
+        bright1 = self.per.bright_near(img, bowl.xy, self.bowl_radius)
+        ppm = self.per.cam.pixels_per_metre(0.0)
+        expect = DUPLO_WIDTH * 2 * DUPLO_WIDTH * ppm * ppm
         if self.save_images:
             cv2.imwrite(os.path.join(self.save_images, 'ep%03d_after.png' % n), self.per.annotate(img, still_there, bowl))
+        self.log.info('verify: bright pixels in the bowl %d -> %d (block is about %d)' % (bright0, bright1, expect))
         if not moved:
             raise Failure('block still where it was')
-        if not in_bowl:
+        if bright1 - bright0 < 0.3 * expect:
             raise Failure('block not seen in the bowl')
         return grip, z
 
