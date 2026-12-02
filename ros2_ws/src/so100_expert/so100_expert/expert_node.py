@@ -74,7 +74,7 @@ class Expert(Node):
         self.sag_from_x = p('sag_from_x', 0.19).value
         self.pitch_deg = p('pitch_deg', 10.0).value
         self.open_angle = p('open_angle', 0.7).value
-        self.grasp_margin = p('grasp_margin', 0.003).value  # extra gap between fixed jaw and block face
+        self.grasp_margin = p('grasp_margin', 0.008).value  # gap between the fixed jaw tip point and the block face (3 mm put the jaw on the block's edge)
         self.closed_on_air = p('closed_on_air', 0.03).value # gripper angle below which nothing was grasped
         self.contact_guard = p('contact_guard', 0.006).value
         self.descent_step = p('descent_step', 0.003).value
@@ -108,6 +108,18 @@ class Expert(Node):
         self.create_subscription(Image, self.wrist_topic, self._on_wrist, qos_profile_sensor_data)
         from sensor_msgs.msg import CameraInfo
         self.info_seen = set()
+        self.camera_model = p('camera_model', 'info').value   # 'info': from camera_info topics; 'scene': from the MuJoCo cameras (sim)
+        if self.camera_model == 'scene':
+            self.use_camera_info = False
+            for which, cam_name in (('overhead', 'overhead_cam'), ('wrist', 'wrist_cam')):
+                cid = mujoco.mj_name2id(self.kin.m, mujoco.mjtObj.mjOBJ_CAMERA, cam_name)
+                fy = 240.0 / math.tan(math.radians(float(self.kin.m.cam_fovy[cid])) / 2)
+                K = np.array([[fy, 0.0, 320.0], [0.0, fy, 240.0], [0.0, 0.0, 1.0]])
+                if which == 'overhead':
+                    self.per.cam.K = K
+                elif self.wcam is not None:
+                    self.wcam.K, self.wcam.D = K, np.zeros(5)
+                self.log.info('%s camera from the scene: fovy %.2f -> f %.1f, centre (320, 240), no distortion' % (which, float(self.kin.m.cam_fovy[cid]), fy))
         if self.use_camera_info:
             for topic, which in ((self.image_topic, 'overhead'), (self.wrist_topic, 'wrist')):
                 info_topic = topic.rsplit('/', 1)[0] + '/camera_info'
