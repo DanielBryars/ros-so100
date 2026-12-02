@@ -58,7 +58,7 @@ class Expert(Node):
         self.servo = p('servo', True).value                 # correct the grasp from the wrist camera before descending
         self.servo_z = p('servo_z', 0.12).value             # fixed jaw tip height for the wrist-camera look
         self.servo_max = p('servo_max', 0.04).value         # largest correction accepted (m)
-        self.grip_max = p('grip_max', 0.26).value           # gripper angle above which the jaws closed on more than the block
+        self.grip_max = p('grip_max', 0.5).value            # gripper angle above which the jaws closed on more than the block (a square grasp of the Duplo reads about 0.39 in the sim: the pads touch well inboard of the jaw tips)
         self.image_topic = p('image_topic', '/overhead_cam/image_raw').value
         self.state_topic = p('state_topic', '/follower/joint_states').value
         self.command_topic = p('command_topic', '/follower/joint_command').value
