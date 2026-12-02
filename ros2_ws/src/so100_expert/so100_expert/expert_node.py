@@ -167,7 +167,7 @@ class Expert(Node):
     def look_pose(self, block_xy, z, pitch, roll, seed):
         """Tip position at height z, same pitch and roll, that puts the block's centre near the middle
         of the wrist image (the camera looks ahead of the jaws, so this is not directly above it)."""
-        target = np.array([self.wcam.K[0, 2], self.wcam.K[1, 2]])
+        target = np.array([self.wcam.K[0, 2], self.wcam.K[1, 2] + 70.0])   # a little below centre: less offset needed
         tip = np.array(block_xy, float)
         q = seed
         for _ in range(5):
@@ -375,8 +375,14 @@ class Expert(Node):
         if self.wcam is not None:
             # look from above with the wrist camera and shift the whole plan by what it sees
             q_look, err, look_tip = self.look_pose(block.xy, self.servo_z, pitch, roll, q_hover)
-            if err > 0.004:
-                raise Failure('look pose unreachable (%.1f mm)' % (err * 1000))
+            if err > 0.02:   # the look only needs a known pose, not an exact one
+                self.log.warning('centred look pose unreachable (%.0f mm); looking from above the block instead' % (err * 1000))
+                q_look, err = self.kin.ik([*tip_xy, self.servo_z], pitch, roll, self.open_angle, seed=q_hover)
+                if err > 0.02:
+                    raise Failure('look pose unreachable (%.1f mm)' % (err * 1000))
+            why = self.kin.check(q_look, self.floor)
+            if why:
+                raise Failure('look pose: ' + why)
             self.move(q_look, speed=speed)
             for attempt in range(2):
                 seen, det = self.wrist_look('ep%03d_look%d' % (n, attempt))
