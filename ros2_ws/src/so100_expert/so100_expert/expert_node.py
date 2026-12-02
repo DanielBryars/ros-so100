@@ -89,6 +89,9 @@ class Expert(Node):
         self.save_images = p('save_images', '').value       # directory for annotated detection images
         self.seed = p('seed', 0).value
         self.dry_run = p('dry_run', False).value            # detect and plan, print, move nothing
+        self.use_camera_info = p('use_camera_info', True).value   # take K and D from <camera>/camera_info when published
+        self.reset_service = p('reset_service', '').value   # sim: Trigger service that puts the block back (called after each episode)
+        self.truth_topic = p('truth_topic', '').value       # sim: PointStamped with the block's true pose; verifies the drop instead of the image
 
         self.kin = Kinematics(self.scene)
         self.per = Perception(Camera(self.extrinsics, self.camera_info or None))
@@ -103,6 +106,16 @@ class Expert(Node):
         self.create_subscription(JointState, self.state_topic, self._on_state, 1)
         self.create_subscription(Image, self.image_topic, self._on_image, qos_profile_sensor_data)
         self.create_subscription(Image, self.wrist_topic, self._on_wrist, qos_profile_sensor_data)
+        from sensor_msgs.msg import CameraInfo
+        self.info_seen = set()
+        if self.use_camera_info:
+            for topic, which in ((self.image_topic, 'overhead'), (self.wrist_topic, 'wrist')):
+                info_topic = topic.rsplit('/', 1)[0] + '/camera_info'
+                self.create_subscription(CameraInfo, info_topic, lambda m, w=which: self._on_info(m, w), qos_profile_sensor_data)
+        self.truth = None
+        if self.truth_topic:
+            self.create_subscription(PointStamped, self.truth_topic, lambda m: setattr(self, 'truth', (m, time.time())), 10)
+        self.reset_cli = self.create_client(Trigger, self.reset_service) if self.reset_service else None
         self.cmd_pub = self.create_publisher(JointState, self.command_topic, 1)
         # what the expert sees, for RViz / rqt_image_view: /expert/overhead and /expert/wrist (bgr8)
         self.dbg_overhead = self.create_publisher(Image, '/expert/overhead', 1)
@@ -127,6 +140,18 @@ class Expert(Node):
     def _on_wrist(self, m):
         a = np.frombuffer(bytes(m.data), np.uint8).reshape(m.height, -1)[:, :m.width * 3].reshape(m.height, m.width, 3)
         self.wrist_image = (a if m.encoding == 'bgr8' else cv2.cvtColor(a, cv2.COLOR_RGB2BGR), time.time())
+
+    def _on_info(self, m, which):
+        K = np.array(m.k, float).reshape(3, 3)
+        D = np.array(m.d, float) if len(m.d) else np.zeros(5)
+        if which == 'overhead':
+            self.per.cam.K = K
+        elif self.wcam is not None:
+            self.wcam.K, self.wcam.D = K, D
+        if which not in self.info_seen:
+            self.info_seen.add(which)
+            self.log.info('%s camera_info: fx %.1f fy %.1f cx %.1f cy %.1f, distortion %s' % (
+                which, K[0, 0], K[1, 1], K[0, 2], K[1, 2], 'none' if not np.any(D) else np.round(D[:2], 3)))
 
     def show(self, pub, bgr, tag=None):
         """Publish an annotated image, and save it when save_images is set and a tag given."""
@@ -297,8 +322,16 @@ class Expert(Node):
             if lag0 is None or len(lag0) < 6:
                 lag0 = (lag0 or []) + [lag]
             elif lag - float(np.median(lag0)) > self.contact_guard:
-                self.log.info('contact at tip z %.3f (model lag %.1f mm): stopping descent' % (z, (lag - np.median(lag0)) * 1000))
-                return q, z
+                # the arm is behind the command: a touch, or just the driver's velocity cap. Hold the
+                # command still and look again: a lag that persists with nothing moving is a touch.
+                for _ in range(int(0.4 * self.rate)):
+                    self.send(q)
+                    self.sleep(1.0 / self.rate)
+                lag = self.tip_z_measured() - z
+                if lag - float(np.median(lag0)) > self.contact_guard:
+                    self.log.info('contact at tip z %.3f (model lag %.1f mm after holding): stopping descent' % (z, (lag - np.median(lag0)) * 1000))
+                    return q, z
+                lag0 = None   # it caught up: re-baseline and carry on
         for _ in range(int(0.25 * self.rate)):
             self.send(q)
             self.sleep(1.0 / self.rate)
@@ -475,6 +508,18 @@ class Expert(Node):
         ppm = self.per.cam.pixels_per_metre(0.0)
         expect = DUPLO_WIDTH * 2 * DUPLO_WIDTH * ppm * ppm
         self.show(self.dbg_overhead, self.per.annotate(img, still_there, bowl), 'ep%03d_after' % n)
+        if self.truth_topic:
+            t = time.time()
+            while self.truth is None or self.truth[1] < t:
+                rclpy.spin_once(self, timeout_sec=0.05)
+                if time.time() - t > 3:
+                    raise Failure('no block truth on ' + self.truth_topic)
+            pt = self.truth[0].point
+            d = float(np.hypot(pt.x - bowl.xy[0], pt.y - bowl.xy[1]))
+            self.log.info('verify (truth): block at (%.3f, %.3f, %.3f), %.0f mm from the bowl centre' % (pt.x, pt.y, pt.z, d * 1000))
+            if d > self.bowl_radius:
+                raise Failure('block landed %.0f mm from the bowl centre' % (d * 1000))
+            return grip, z
         self.log.info('verify: bright pixels in the bowl %d -> %d (block is about %d)' % (bright0, bright1, expect))
         if not moved:
             raise Failure('block still where it was')
@@ -506,6 +551,12 @@ class Expert(Node):
                     self.move(self.home)
                 except Failure as e2:
                     self.log.warning('recovery: %s' % e2)
+            if self.reset_cli is not None and n + 1 < self.episodes:
+                try:
+                    self.call(self.reset_cli, Trigger.Request())
+                    self.sleep(1.5)
+                except Failure as e:
+                    self.log.warning('reset: %s' % e)
             if n + 1 < self.episodes:
                 self.sleep(1.0)
         self.log.info('done: %d succeeded, %d failed. Follower is holding at home; park it and run '

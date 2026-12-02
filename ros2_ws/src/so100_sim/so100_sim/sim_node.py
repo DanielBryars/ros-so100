@@ -124,14 +124,15 @@ class SimNode(Node):
         self.mujoco.mj_forward(self.model, self.data)
         self.publish_truth()
 
-    def publish_truth(self):
+    def publish_truth(self, announce=True):
         msg = PointStamped()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.header.frame_id = 'base'   # the robot base body sits at the MuJoCo world origin
         p = self.data.xpos[self.duplo_body]
         msg.point.x, msg.point.y, msg.point.z = float(p[0]), float(p[1]), float(p[2])
         self.truth_pub.publish(msg)
-        self.get_logger().info('Block at x=%.3f y=%.3f' % (p[0], p[1]))
+        if announce:
+            self.get_logger().info('Block at x=%.3f y=%.3f' % (p[0], p[1]))
 
     def apply_inputs(self):
         with self.lock:
@@ -180,6 +181,7 @@ class SimNode(Node):
             img.data = rgb.tobytes()
             self.image_pubs[cam].publish(img)
             self.info_pubs[cam].publish(self.camera_info(cam, stamp))
+        self.publish_truth(announce=False)   # the block's current pose, with every image frame
 
     def run(self):
         mujoco, model, data = self.mujoco, self.model, self.data
