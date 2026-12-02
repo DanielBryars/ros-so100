@@ -119,7 +119,7 @@ class Expert(Node):
                     self.per.cam.K = K
                 elif self.wcam is not None:
                     self.wcam.K, self.wcam.D = K, np.zeros(5)
-                self.log.info('%s camera from the scene: fovy %.2f -> f %.1f, centre (320, 240), no distortion' % (which, float(self.kin.m.cam_fovy[cid]), fy))
+                self.get_logger().info('%s camera from the scene: fovy %.2f -> f %.1f, centre (320, 240), no distortion' % (which, float(self.kin.m.cam_fovy[cid]), fy))
         if self.use_camera_info:
             for topic, which in ((self.image_topic, 'overhead'), (self.wrist_topic, 'wrist')):
                 info_topic = topic.rsplit('/', 1)[0] + '/camera_info'
