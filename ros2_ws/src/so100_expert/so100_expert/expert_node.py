@@ -353,6 +353,9 @@ class Expert(Node):
         self.sleep(0.05)
         start = self.q.copy()
         target = np.asarray(target, float)
+        # The gripper is never interpolated from its measured angle: while holding the block it reads
+        # about 0.39 rad although the command is fully closed, and ramping from there would let go.
+        start[5] = target[5]
         path = interpolate(start, target, (speed or self.speed) / self.rate)
         self.kin.set(start)
         z0 = self.kin.zmin()
