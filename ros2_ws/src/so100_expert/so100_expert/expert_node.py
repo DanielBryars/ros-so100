@@ -32,9 +32,10 @@ from sensor_msgs.msg import Image, JointState
 from std_srvs.srv import SetBool, Trigger
 from std_msgs.msg import Float64
 
-from so100_expert.kinematics import (JOINTS, JAW_TIP, GRIPPER_CLOSED, ARM_LOW, ARM_HIGH, Kinematics, interpolate)
+from so100_expert.kinematics import (JOINTS, JAW_TIP, GRIPPER_CLOSED, Kinematics, interpolate)
 from so100_expert.perception import (Camera, Perception, WristCamera, DUPLO_LENGTH, DUPLO_WIDTH, DUPLO_HEIGHT, DUPLO_STUD)
 
+ROLL_MAX = 2.7           # wrist_roll range in the model is +-2.79
 LOAD_JOINTS = [1, 2, 3]   # shoulder_lift, elbow_flex, wrist_flex: the joints a vertical touch loads
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
@@ -770,7 +771,7 @@ class Expert(Node):
         roll = self.kin.roll_for_heading(centre, pitch, yaw + math.pi / 2)
         cands = [roll]
         if prefer_toward is not None:
-            cands += [r for r in (roll + math.pi, roll - math.pi) if ARM_LOW[4] <= r <= ARM_HIGH[4]]
+            cands += [r for r in (roll + math.pi, roll - math.pi) if -ROLL_MAX <= r <= ROLL_MAX]
         best = None
         for r in cands:
             q, err = self.kin.ik(centre, pitch, r, self.open_angle)
