@@ -122,6 +122,7 @@ class Expert(Node):
         self.q_time = 0.0
         self.effort = None
         self.last_contact = (None, 0.0, 0.0, 0.0)
+        self.yaw_disagrees = False
         self.image = None
         self.wrist_image = None
         self.create_subscription(JointState, self.state_topic, self._on_state, 1)
@@ -239,11 +240,20 @@ class Expert(Node):
         # 13000 px blob against 8000 predicted moved the estimate 2 cm and the jaw landed on the
         # block, 3 Dec). A block cut by the frame edge may be smaller.
         pred = self.predict_silhouette(expect_xy, yaw, z0, dims)
+        self.yaw_disagrees = False
         if pred is not None:
             ratio = det.area_px / max(pred[1], 1.0)
             if ratio > 1.5 or (not touches and ratio < 0.5):
                 self.log.warning('wrist blob %d px is %.1fx the block silhouette predicted here (%d px); ignoring it' % (det.area_px, ratio, pred[1]))
                 return None, det, False
+            # the blob's long axis against the predicted silhouette's: a fallen block with its studs
+            # sideways gave an overhead yaw about 90 deg off (3 Dec) and the jaws tried to straddle
+            # its length. Only when both are clearly elongated and the block is whole.
+            if not touches and pred[3] > 1.4 and det.size_px[1] > 0 and det.size_px[0] / det.size_px[1] > 1.4:
+                d = abs(((det.yaw - pred[2] + math.pi / 2) % math.pi) - math.pi / 2)
+                if d > math.radians(45):
+                    self.yaw_disagrees = True
+                    self.log.warning('wrist blob long axis is %.0f deg from the predicted silhouette: the yaw estimate is wrong by about 90 deg' % math.degrees(d))
         # The camera looks down at about 45 deg, so the blob is the top face plus a side face and its
         # centroid is not the top-face centre. Instead of back-projecting the centroid, find the block
         # position whose predicted silhouette centroid matches the measured one (two Newton steps).
@@ -295,7 +305,9 @@ class Expert(Node):
         m = cv2.moments(hull)
         if m['m00'] < 1e-6:
             return None
-        return np.array([m['m10'] / m['m00'], m['m01'] / m['m00']]), float(m['m00'])
+        (_, _), (rw, rh), ang = cv2.minAreaRect(hull)
+        axis = math.radians(ang if rw >= rh else ang + 90.0)
+        return np.array([m['m10'] / m['m00'], m['m01'] / m['m00']]), float(m['m00']), axis, max(rw, rh) / max(min(rw, rh), 1.0)
 
     def truth_note(self):
         """' | true block at (x, y, z)' from the sim's truth topic, or '' when there is none."""
@@ -642,6 +654,7 @@ class Expert(Node):
             # look from above with the wrist camera and shift the whole plan by what it sees
             q_look = q_hover
             looks = 0
+            yaw_flipped = False
             for z_look in self.servo_heights:
               q_look, err, look_tip = self.look_pose(block.xy, z_look, pitch, roll, q_look, hgt=block.height)
               if err > 0.02:   # the look only needs a known pose, not an exact one
@@ -656,6 +669,14 @@ class Expert(Node):
               for attempt in range(2):
                 looks += 1
                 seen, det, whole = self.wrist_look(block.xy, block.yaw, 'ep%03d_look%d' % (n, looks), dims=dims)
+                if self.yaw_disagrees and not yaw_flipped:
+                    yaw_flipped = True
+                    block.yaw = block.yaw + math.pi / 2
+                    roll, h, along, tip_xy = self.grasp_plan(block.xy, block.yaw, pitch, width=block.width)
+                    self.log.warning('yaw flipped to %.0f deg; roll now %.2f' % (math.degrees(block.yaw), roll))
+                    q_look, _, _ = self.look_pose(block.xy, z_look, pitch, roll, q_look, hgt=block.height)
+                    self.move(q_look, speed=speed)
+                    continue
                 if seen is None:
                     self.log.warning('wrist camera: block not found (%s); keeping the overhead estimate' % ('no blob near the expected pixel' if det is None else 'ray not downward'))
                     break
@@ -818,7 +839,7 @@ class Expert(Node):
             raise Failure('block not seen in the bowl')
         return grip, z
 
-    def grasp_plan(self, xy, yaw, pitch, z0=0.0, prefer_toward=None):
+    def grasp_plan(self, xy, yaw, pitch, z0=0.0, prefer_toward=None, width=DUPLO_WIDTH):
         """(roll, heading, along, tip_xy) for a grasp across the block's width. With prefer_toward
         (an xy), the side is chosen so the open moving jaw is nearer that point (inside the bowl it
         must stay clear of the wall), trying the opposite roll when the wrist can reach it."""
@@ -841,7 +862,7 @@ class Expert(Node):
         if best is None:
             raise Failure('grasp plan: pose unreachable')
         _, r, h, along = best
-        return r, h, along, np.array(xy, float) - (DUPLO_WIDTH / 2 + self.grasp_margin) * along
+        return r, h, along, np.array(xy, float) - (width / 2 + self.grasp_margin) * along
 
     def reset_block(self, n):
         """Pick the block out of the bowl and put it down somewhere random on the table, with a random

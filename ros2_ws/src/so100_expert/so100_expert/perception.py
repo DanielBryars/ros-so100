@@ -9,6 +9,7 @@ is the same size.
 """
 from dataclasses import dataclass
 
+import math
 import cv2
 import numpy as np
 import yaml
@@ -182,10 +183,12 @@ class Perception:
                 continue
             if best is None or dist < best[0]:
                 ys, xs = np.where(lab == i)
-                (_, _), (rw, rh), _ = cv2.minAreaRect(np.stack([xs, ys], 1).astype(np.float32))
+                (_, _), (rw, rh), ang = cv2.minAreaRect(np.stack([xs, ys], 1).astype(np.float32))
                 x0, y0, bw, bh = (int(st[k]) for k in (cv2.CC_STAT_LEFT, cv2.CC_STAT_TOP, cv2.CC_STAT_WIDTH, cv2.CC_STAT_HEIGHT))
                 touches = x0 <= 1 or y0 <= 1 or x0 + bw >= w - 1 or y0 + bh >= h - 1
-                det = Detection(None, 0.0, (float(c[0]), float(c[1])), int(st[cv2.CC_STAT_AREA]), (float(max(rw, rh)), float(min(rw, rh))))
+                # yaw here is the blob's long-axis direction in the image (rad), for comparison with the
+                # predicted silhouette's
+                det = Detection(None, math.radians(ang if rw >= rh else ang + 90.0), (float(c[0]), float(c[1])), int(st[cv2.CC_STAT_AREA]), (float(max(rw, rh)), float(min(rw, rh))))
                 best = (dist, det, touches)
         return (best[1], best[2]) if best else (None, False)
 
