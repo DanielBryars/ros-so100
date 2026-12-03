@@ -147,3 +147,24 @@ Inputs older than `stale` (0.5 s) pause it. First inference costs ~300 ms (CUDA 
 queue pop is ~4 ms. Verified 3 Dec 2026: dry run on the real cameras (the 10-episode smoke
 checkpoint predicts "open the gripper, start lowering the shoulder" from home, which is how every
 episode starts) and closed loop in the sim (the sim arm tracks the commands to 0.02 rad).
+
+## Where to train
+
+| machine | setup | speed (ACT, batch 8, two 640x480 cameras) |
+|---|---|---|
+| Linux desktop, RTX 3080 Ti | `~/venvs/so100` (Python 3.14, lerobot 0.4.3 from `~/git/lerobot`, torchcodec) | 6.8 it/s, 80k steps in 3.3 h |
+| this Windows machine, RTX 5090 | `.venv-train` (uv, Python 3.13, torch 2.7.1 cu128, lerobot 0.4.3, PyAV decoding: no torchcodec wheel for Windows) | 10-11 it/s with 4-12 workers; decode-bound |
+| Modal | `tools/training/modal_train.py` (image pinned like the desktop; GPU per run via `SO100_MODAL_GPU`) | depends on the GPU; decode-bound, so `--workers` matters |
+
+Windows venv, once: `uv venv .venv-train --python 3.13`, then `uv pip install --python .venv-train/Scripts/python.exe
+"lerobot==0.4.3" "draccus==0.10.0" av opencv-python modal`, then `uv pip install --python ... --reinstall
+"torch==2.7.1" "torchvision==0.22.1" --index-url https://download.pytorch.org/whl/cu128` (lerobot's
+resolver replaces the CUDA torch with a CPU one, so torch goes last). Datasets live in
+`%USERPROFILE%\.cache\huggingface\lerobot`, copied from the desktop with scp. Train with
+`.venv-train\Scripts\python.exe tools	raining	rain_act.py <repo[,repo]> ...`; checkpoints copy
+back to the desktop for the policy node.
+
+Modal: `modal setup` once (browser), `python tools/training/modal_train.py upload <repo...>` puts
+datasets on the `so100-train` volume, `modal run tools/training/modal_train.py --dataset <repo[,repo]>
+--steps 80000` trains (`--detach` to leave it; `modal app logs so100-train`), `python
+tools/training/modal_train.py download <run>` fetches the checkpoints into `outputs/train/`.
