@@ -176,8 +176,18 @@ bowl's shiny interior kept passing as the block, while the overhead estimate plu
 got every reset in the end. `_v3` (20) followed. The 20k-step ACT smoke run on `_v0` finished
 (loss 0.0625, `outputs/train/so100_real_expert_v0_20261203_151105/final`), and
 `tools/training/check_checkpoint.py` loads it and predicts plausible radians (0.2 rad error on a
-home-pose frame), so dataset, trainer, checkpoint and loader agree end to end. Next: merge the
-batches, train properly, and build the policy node.
+home-pose frame), so dataset, trainer, checkpoint and loader agree end to end. `_v3`: 14 of 20
+(12924 frames): a reset released the block from 26 mm up after a spurious put-down contact (now
+re-descends), it landed on its side, and the side-lying grasp failed 5 of 5 on the real arm: a
+block on its side is 32 mm tall and the real moving jaw's closing arc passes over anything that
+tall when the tips are at the table, so the jaws shut underneath it (the sim's jaw boxes catch it
+anyway). A side-lying block is now gripped with the tips 17 mm up.
+
+Training on everything: LeRobot's `aggregate_datasets` produced a merged set whose video files did
+not match its own metadata (frame index beyond the file), so `tools/training/train_act.py` takes
+several comma-separated datasets instead (`MultiLeRobotDataset`, stats aggregated). The 80k-step
+run on v0+v1+v2+v3 (62 episodes, 56213 frames) started 3 Dec 17:13, ~3.3 h on the 3080 Ti, output
+`outputs/train/so100_real_expert_v0_plus3_20261203_171318`. Next: the policy node.
 
 ## Contact from servo load (3 Dec 2026)
 
