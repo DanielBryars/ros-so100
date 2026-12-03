@@ -124,3 +124,26 @@ them; `status` answers `recording episode N` / `encoding` / `idle, N saved` / `f
 whose start was queued behind encoding knows when to move. Parameters: `repo_id`, `root`,
 `task`, `fps`, `robot_type`, `state_topic`, `action_topic`, `cameras` (list of `key:topic`),
 `target_topic`, `late_after`, `max_age`, `keys`, `resume`, `max_episode_s`, `image_writer_threads`.
+
+## Running a checkpoint on the arm (`so100_lerobot/policy_node.py`)
+
+```bash
+tools/policy.sh real outputs/train/<run>/final -p dry_run:=true   # predicts from the live cameras and state, publishes /policy/action, commands nothing
+tools/policy.sh real outputs/train/<run>/final                    # drives the follower
+tools/policy.sh sim  outputs/train/<run>/final                    # same against so100_sim
+```
+
+The node loads the checkpoint with `tools/training/act_io.py`, subscribes to the cameras named in
+the checkpoint's `training_metadata.json` (RGB, as recorded) and the follower's joint states
+(radians, recorded order), and once per tick (30 Hz) asks the policy for the next action from its
+chunk queue (`n_action_steps` actions per chunk, then a new inference; the parameter of that name
+overrides the checkpoint's, smaller replans more often). Output is joint positions in radians on
+the follower's command topic. Safety: the first command is approached by interpolating from the
+arm's current pose over `ramp_steps` ticks, then each joint moves at most `max_step` rad per tick
+(0.05, i.e. 1.5 rad/s, above the driver's own 0.5 rad/s cap), the run stops after `max_steps` ticks
+or on `/policy/stop` and holds; `/policy/start` runs again; `/policy/status` says what it is doing;
+`/policy/action` carries the clamped command in `position` and the raw prediction in `velocity`.
+Inputs older than `stale` (0.5 s) pause it. First inference costs ~300 ms (CUDA warm-up), then a
+queue pop is ~4 ms. Verified 3 Dec 2026: dry run on the real cameras (the 10-episode smoke
+checkpoint predicts "open the gripper, start lowering the shoulder" from home, which is how every
+episode starts) and closed loop in the sim (the sim arm tracks the commands to 0.02 rad).

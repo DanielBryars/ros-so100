@@ -203,6 +203,9 @@ def main(args=None):
         rclpy.spin(node)
     except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
         pass
+    except Exception as e:      # SIGTERM lands as an RCLError from inside spin ("context is not valid")
+        if 'rcl_shutdown' not in str(e) and 'not valid' not in str(e):
+            raise
     finally:
         node._stop('shutdown')
         try:
