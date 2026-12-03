@@ -143,6 +143,12 @@ grown by 3 cm at the block's depth (the reflection is outside it), and a correct
 retries cover residual errors. Looks in the bowl keep the 4 cm limit (`servo_max`), the floor
 height there is a guess. In the sim both looks now agree with the truth to 2 mm.
 
+**Result, 3 Dec 13:50: ten episodes of ten and nine resets of nine, unattended** (one reset
+needed its retry). Grasps read 0.12-0.15 rad; two grasps used a touch-steered retry; the wrist
+looks were ignored in most episodes under `look_max` and the overhead estimate was enough. The bowl
+crept from x 0.26 to 0.37 during the run, pushed by the drops and the resets; it is re-detected
+every episode, but at some point it leaves the arm's reach, so it wants weighing down or fixing.
+
 ## Contact from servo load (3 Dec 2026)
 
 The Feetech load register (published by the driver as `effort`, fraction of full torque; the sim
