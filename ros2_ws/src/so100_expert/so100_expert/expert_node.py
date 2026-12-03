@@ -233,12 +233,16 @@ class Expert(Node):
         if d[2] > -1e-3:
             return None, det, False
         p = cpos + (z_top - cpos[2]) / d[2] * d
-        # a blob much smaller than a block at that distance is a bright patch, not the block
-        depth = float(np.linalg.norm(p - cpos))
-        expect_px = DUPLO_WIDTH * 2 * DUPLO_WIDTH * (self.wcam.K[0, 0] / depth) ** 2
-        if det.area_px < 0.4 * expect_px or det.area_px > 2.5 * expect_px:
-            self.log.warning('wrist blob %d px is not a block at %.0f mm (expect about %d px); ignoring it' % (det.area_px, depth * 1000, expect_px))
-            return None, det, False
+        # the blob must be about the size of the block's predicted silhouette at this pose: smaller is
+        # a bright patch, larger is the block plus something (the bowl interior, a reflection: a
+        # 13000 px blob against 8000 predicted moved the estimate 2 cm and the jaw landed on the
+        # block, 3 Dec). A block cut by the frame edge may be smaller.
+        pred = self.predict_silhouette(expect_xy, yaw, z0)
+        if pred is not None:
+            ratio = det.area_px / max(pred[1], 1.0)
+            if ratio > 1.5 or (not touches and ratio < 0.5):
+                self.log.warning('wrist blob %d px is %.1fx the block silhouette predicted here (%d px); ignoring it' % (det.area_px, ratio, pred[1]))
+                return None, det, False
         # The camera looks down at about 45 deg, so the blob is the top face plus a side face and its
         # centroid is not the top-face centre. Instead of back-projecting the centroid, find the block
         # position whose predicted silhouette centroid matches the measured one (two Newton steps).
@@ -263,8 +267,12 @@ class Expert(Node):
         return est, det, not touches
 
     def predict_centroid(self, block_xy, yaw, z0=0.0):
-        """Pixel centroid of the block's projected silhouette (box body plus studs, no occlusion) in
-        the wrist camera at the pose the model is currently set to. None if behind the camera."""
+        r = self.predict_silhouette(block_xy, yaw, z0)
+        return None if r is None else r[0]
+
+    def predict_silhouette(self, block_xy, yaw, z0=0.0):
+        """(pixel centroid, area in px) of the block's projected silhouette (box body plus studs, no
+        occlusion) in the wrist camera at the pose the model is currently set to. None if behind."""
         c, s = math.cos(yaw), math.sin(yaw)
         pts = []
         for dx in (-DUPLO_LENGTH / 2, DUPLO_LENGTH / 2):
@@ -285,7 +293,7 @@ class Expert(Node):
         m = cv2.moments(hull)
         if m['m00'] < 1e-6:
             return None
-        return np.array([m['m10'] / m['m00'], m['m01'] / m['m00']])
+        return np.array([m['m10'] / m['m00'], m['m01'] / m['m00']]), float(m['m00'])
 
     def truth_note(self):
         """' | true block at (x, y, z)' from the sim's truth topic, or '' when there is none."""
@@ -683,6 +691,21 @@ class Expert(Node):
             # the fixed jaw tip is 8 mm outside the block, so it meets the table, not the block; stop on
             # contact and ease the push off (the chain deflects under load) before closing
             q, z = self.descend(tip_xy, hover_z, grasp_z - 0.025, pitch, roll, self.open_angle)
+            if self.last_contact[0] is not None and self.tip_z_measured() > grasp_z + 0.010 and self.wcam is not None:
+                # a touch at block height: the jaw is on the block, the estimate is off. Back up, look
+                # once more from there and try again (once)
+                self.log.warning('contact at measured tip z %.3f: the jaw is on the block; looking again' % self.tip_z_measured())
+                self.move(q_hover, speed=speed)
+                seen, det, whole = self.wrist_look(block.xy, block.yaw, 'ep%03d_relook' % n)
+                if seen is not None and whole and np.linalg.norm(seen - block.xy) <= self.servo_max:
+                    tip_xy = tip_xy + (seen - block.xy)
+                    block.xy = seen
+                    self.log.info('re-look moved the estimate to (%.3f, %.3f)' % (block.xy[0], block.xy[1]))
+                q_hover, err = self.kin.ik([*tip_xy, hover_z], pitch, roll, self.open_angle, seed=q_hover)
+                if err > 0.003:
+                    raise Failure('re-look hover pose unreachable (%.1f mm)' % (err * 1000))
+                self.move(q_hover, speed=speed)
+                q, z = self.descend(tip_xy, hover_z, grasp_z - 0.025, pitch, roll, self.open_angle)
             if self.last_contact[0] is not None:
                 # ease the push off by 4 mm. On the real arm the measured tip is at or below the command
                 # (the chain deflects under the push); when the tip stopped *above* the command it is
