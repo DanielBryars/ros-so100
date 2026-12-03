@@ -106,3 +106,21 @@ tick 810, then it held home for the remaining 13 s. After: no block on the table
 blob in the bowl (overhead detector), confirmed by eye on the saved frame. Inference 1 ms per tick
 from the chunk queue. Logs: `~/claude-scratch/policy_live1.log`, frames `policy_before.png`,
 `policy_after1.png` on the desktop. Commit d5c2801 for the node, checkpoint T2.
+
+## E6. Scored evaluation of T2, first batch (3 Dec 2026, 21:20)
+
+`tools/policy_eval.sh <T2> 5` (expert reset -> policy 40 s -> overhead score). Output
+`~/claude-scratch/policy_eval_T2_a` on the desktop (CSV, before/after frames, logs).
+
+| trial | block before (x, y, yaw) | result |
+|---|---|---|
+| 1 | (0.307, 0.074, 54°) | success |
+| 2 | (0.291, 0.003, 81°) | success |
+| 3 | (0.284, 0.121, -30°) | success |
+| 4 | reset failed, block stayed in the bowl | invalid |
+| 5 | reset failed, block stayed in the bowl | invalid |
+
+**3 of 3 valid trials.** Trials 4 and 5 were first logged as successes by the scorer because the
+block was already in the bowl; the scorer now requires a block on the table before the trial and a
+gain of at least 300 px in the bowl's block blob (the bowl's own highlight reads ~1300 px). The
+in-bowl reset grasp failed twice in five at this bowl position (0.263, -0.200); see the next entry.

@@ -15,7 +15,7 @@ cd "$(dirname "$0")/.."
 PY=${SO100_PYTHON:-$HOME/venvs/so100/bin/python}
 mkdir -p "$OUT"
 CSV=$OUT/trials.csv
-[ -f "$CSV" ] || echo "trial,block_x,block_y,block_yaw_deg,block_px,upright,bowl_x,bowl_y,after_on_table,after_in_bowl_px,success" > "$CSV"
+[ -f "$CSV" ] || echo "trial,block_x,block_y,block_yaw_deg,block_px,upright,bowl_x,bowl_y,after_on_table,in_bowl_px_before,in_bowl_px_after,success" > "$CSV"
 
 score() {   # score <frame.png> -> "x y yaw px upright | bowl_x bowl_y | in_bowl_px"
   "$PY" - "$1" <<EOF 2>/dev/null | grep -v -i warn
@@ -53,11 +53,15 @@ for t in $(seq 1 "$N"); do
   echo "   after:  $A"
   bx=$(echo "$B" | awk -F'|' '{print $1}' | awk '{print $1","$2","$3","$3","$4","$5}' | awk -F, '{print $1","$2","$3","$5","$6}')
   bowl=$(echo "$B" | awk -F'|' '{print $2}' | awk '{print $1","$2}')
+  before_on_table=$(echo "$B" | awk -F'|' '{print $1}' | awk '{print ($1!="")?1:0}')
   on_table=$(echo "$A" | awk -F'|' '{print $1}' | awk '{print ($1!="")?1:0}')
-  inb=$(echo "$A" | awk -F'|' '{print $3}' | tr -d ' ')
-  if [ "$on_table" = "0" ] && [ -n "$inb" ]; then ok=1; else ok=0; fi
-  echo "$t,$bx,$bowl,$on_table,$inb,$ok" >> "$CSV"
-  echo "   trial $t: $( [ $ok = 1 ] && echo SUCCESS || echo FAIL )"
+  inb0=$(echo "$B" | awk -F'|' '{print $3}' | tr -d ' '); inb=$(echo "$A" | awk -F'|' '{print $3}' | tr -d ' ')
+  gain=$(( ${inb:-0} - ${inb0:-0} ))
+  # valid only if the block was on the table to begin with; success = gone from the table and the
+  # bowl's block-sized blob grew by a good part of a block (the bowl's own highlight passes as ~1300 px)
+  if [ "$before_on_table" = "0" ]; then ok=invalid; elif [ "$on_table" = "0" ] && [ "$gain" -ge 300 ]; then ok=1; else ok=0; fi
+  echo "$t,$bx,$bowl,$on_table,${inb0:-0},${inb:-0},$ok" >> "$CSV"
+  echo "   trial $t: $( [ "$ok" = 1 ] && echo SUCCESS || ( [ "$ok" = invalid ] && echo "INVALID (no block on the table before)" || echo FAIL ) )"
 done
 echo "== done"; cat "$CSV"
-echo "successes: $(awk -F, 'NR>1 && $NF==1' "$CSV" | wc -l) / $N"
+echo "successes: $(awk -F, 'NR>1 && $NF==1' "$CSV" | wc -l) of $(awk -F, 'NR>1 && $NF!="invalid"' "$CSV" | wc -l) valid trials ($(awk -F, 'NR>1 && $NF=="invalid"' "$CSV" | wc -l) invalid)"
