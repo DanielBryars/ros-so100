@@ -91,9 +91,17 @@ attempts after the sim work (block at x 0.24) both aligned to 2-5 mm at the 12 c
 closed on air: the jaws landed on the block's edge and tipped it over, i.e. another 2-3 cm of
 chain error appears between the look height and the grasp. Hence the second look at 6 cm, whose
 detection failed the first time on the camera's green cast (fixed offline against the saved
-image: 8870 px blob where 3051 were found). Not yet tried live: the block is lying on its side
-and needs standing up. The real gripper reads -0.015 closed on air and about 0.12 on the block,
-against -0.17 and 0.39 in the model.
+image: 8870 px blob where 3051 were found). Live on 3 Dec, block at (0.19, 0.13): the 12 cm look
+corrected 28 mm, the 6 cm look another 22 mm, grasp at 0.142 rad, carried and placed in the bowl,
+verified. First clean run with the two-height look. The place contact fired 22 mm late (model lag
+guard) at tip z 0.062, harmless with `place_z` 0.03 over the real bowl. The real gripper reads
+-0.015 closed on air and about 0.12-0.14 on the block, against -0.17 and 0.39 in the model.
+
+Possible next step from Vato Labs' STS3215 work (vatolabs.com/sysid-report): the Feetech load
+register is linear in held torque (~15 % duty per N m) and our driver already publishes it as
+`effort` in `/follower/joint_states`, so contact could be detected from a load step instead of
+the position-lag guard. Their other finding, a 24-27 mm direction-dependent stopping point at
+P gain 16 (factory 32), is the size of the chain error the second look corrects.
 
 ## Parameters (defaults in `expert_node.py`)
 
