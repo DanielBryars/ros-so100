@@ -102,6 +102,7 @@ class Expert(Node):
         self.robot_reset = p('robot_reset', False).value    # between episodes, pick the block out of the bowl and put it down at a random spot (not recorded)
         self.reset_area = p('reset_area', [0.17, 0.30, -0.05, 0.20]).value   # x0 x1 y0 y1 (m) for the random spot
         self.bowl_floor_z = p('bowl_floor_z', 0.01).value   # height of the bowl's floor the block rests on (the descent stops on contact anyway)
+        self.bowl_look = p('bowl_look', False).value        # wrist look before the in-bowl grasp: off, the bowl's shiny interior fooled it (3 Dec); the overhead estimate plus the touch retries did better
         self.bowl_radius = p('bowl_radius', 0.10).value
         self.episodes = p('episodes', 1).value
         self.record = p('record', False).value
@@ -860,10 +861,13 @@ class Expert(Node):
             if d > self.bowl_radius:
                 raise Failure('block landed %.0f mm from the bowl centre' % (d * 1000))
             return grip, z
-        self.log.info('verify: bright pixels in the bowl %d -> %d (block is about %d)' % (bright0, bright1, expect))
+        in_bowl = self.per.find_block_in_bowl(img, bowl.xy, self.bowl_radius, self.bowl_floor_z + DUPLO_HEIGHT)
+        self.log.info('verify: bright pixels in the bowl %d -> %d (block is about %d); block blob in the bowl: %s' % (
+            bright0, bright1, expect, 'none' if in_bowl is None else '%d px' % in_bowl.area_px))
         if not moved:
             raise Failure('block still where it was')
-        if bright1 - bright0 < 0.3 * expect:
+        # either test: the brightness gain misses a block that lands on the bowl's own highlight (2 of 39)
+        if bright1 - bright0 < 0.3 * expect and in_bowl is None:
             raise Failure('block not seen in the bowl')
         return grip, z
 
@@ -901,7 +905,7 @@ class Expert(Node):
             raise Failure('reset: bowl not seen')
         z0 = self.bowl_floor_z
         det = self.per.find_block_in_bowl(img, bowl.xy, self.bowl_radius, z0 + DUPLO_HEIGHT)
-        use_look = self.wcam is not None
+        use_look = self.wcam is not None and self.bowl_look
         if self.truth_topic:
             # sim: its container is light grey, which the brightness detector cannot tell from the
             # block, and the reset is not part of the demonstration, so take the true pose
