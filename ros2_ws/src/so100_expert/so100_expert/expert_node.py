@@ -441,7 +441,6 @@ class Expert(Node):
                 loads.append(load)
             base = np.median(loads[-10:-3], axis=0) if len(loads) >= 7 else None
             dev = float(np.max(np.abs(loads[-1] - base))) if base is not None else 0.0
-            peak = max(peak, dev)
             if self.load_guard > 0 and base is not None and dev > self.load_guard:
                 self.hold(q, 0.15)
                 load = self.arm_load()
@@ -453,7 +452,9 @@ class Expert(Node):
                     self.last_contact = ('load', z, dev2, peak)
                     return q, z
                 loads = []   # a transient: re-baseline
+                peak = max(peak, dev2)
                 continue
+            peak = max(peak, dev)   # largest step seen in free descent, for tuning load_guard
             if lag0 is None or len(lag0) < 6:
                 lag0 = (lag0 or []) + [lag]
             elif lag - float(np.median(lag0)) > self.contact_guard:
