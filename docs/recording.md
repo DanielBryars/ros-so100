@@ -168,3 +168,11 @@ Modal: `modal setup` once (browser), `python tools/training/modal_train.py uploa
 datasets on the `so100-train` volume, `modal run tools/training/modal_train.py --dataset <repo[,repo]>
 --steps 80000` trains (`--detach` to leave it; `modal app logs so100-train`), `python
 tools/training/modal_train.py download <run>` fetches the checkpoints into `outputs/train/`.
+
+## First trained policy (3 Dec 2026, evening)
+
+`outputs/train/so100_real_expert_v0_plus3_20261203_171318/final` on the desktop: ACT, 80k steps,
+batch 8, on the four real expert datasets (62 episodes, 56213 frames), 3.3 h on the 3080 Ti,
+best loss 0.0284. `check_checkpoint.py` on recorded frames: 0.02-0.07 rad from the recorded
+actions, including the closed gripper during the carry. Dry run on the live cameras from home:
+"open to 0.64, lower the shoulder", as the episodes start. Not yet run closed loop on the real arm.
