@@ -860,10 +860,10 @@ class Expert(Node):
             heading = self.rng.uniform(-math.pi, math.pi)
             roll2 = self.kin.roll_for_heading([*xy, DUPLO_HEIGHT / 2], pitch, heading)
             q_above, err = self.kin.ik([*xy, self.carry_z], pitch, roll2, GRIPPER_CLOSED, seed=q_lift)
-            if err > 0.005:
+            if err > 0.0015:     # the descent re-solves every step and gives up above 2 mm
                 continue
             q_down, err = self.kin.ik([*xy, 0.004], pitch, roll2, GRIPPER_CLOSED, seed=q_above)
-            if err > 0.003 or self.kin.check(q_down, -0.01):
+            if err > 0.0015 or self.kin.check(q_down, -0.01):
                 continue
             break
         else:
