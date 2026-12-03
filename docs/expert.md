@@ -105,7 +105,16 @@ Real, 3 Dec: reset-only run picked the block out and put it down; the full cycle
 episode) succeeded once and then stalled: the follower driver lost its USB serial link for a second
 during the move home, the streamed path was lost, the arm stayed over the block and the next
 episode waited for a block it could not see. Hence: `move()` checks the arm arrived (resends the
-path once), raises on joint states older than a second, and the scene wait goes home first.
+path once), raises on joint states older than a second, and the scene wait goes home first. The
+next cycle ran pick, drop, reset, pick, drop, reset unattended (2 of 3 episodes, 2 of 2 resets);
+the second reset's put-down pressed the block into the table at full chain deflection and dragged
+it sideways, leaving it on its side, which the following cycle could not grasp (the silhouette
+model assumes an upright block; a side-lying one gives an overhead blob of ~600 px and a 6 cm look
+that disagrees with the 12 cm look by 2 cm). The put-down now eases off before opening and lifts
+1 cm before the side step, the 6 cm look only applies corrections under 10 mm, and a small blob is
+warned about. Another real failure mode seen: the overhead camera's auto white balance drifted
+yellow and halved the block's mask; the saturation bound is 95 now, but locking the RealSense
+white balance and exposure would be better for the dataset as well.
 
 ## Contact from servo load (3 Dec 2026)
 
