@@ -34,8 +34,12 @@ them per stage (`epNNN_before`, `_look0/1`, `_grasp_wrist`, `_lift_*`, `_release
    heading is linear in roll), fixed jaw tip placed `grasp_margin` (8 mm) outside the block's
    face, pitch 10 deg from vertical. Every joint-space move is checked in the model first: no
    mesh below `floor`, no self-collision.
-3. **Look** with the wrist camera from `servo_z` (12 cm), from a pose that puts the block near
-   the image centre. The block position is re-estimated by matching the *predicted silhouette
+3. **Look** with the wrist camera from `servo_heights` (12 cm, then 6 cm), each from a pose that
+   puts the block near the image centre. Two heights because on the real arm the kinematic chain
+   error changes as the arm reaches down: aligned to 2 mm at 12 cm, the jaws still landed on the
+   block's edge at the grasp (2 Dec, two attempts), so the last look is as low as the whole block
+   still fits in the frame. The look is done *before* recording starts and the arm returns home,
+   so recorded episodes contain only home -> grasp -> place -> home. The block position is re-estimated by matching the *predicted silhouette
    centroid* of the block (box plus studs, projected through the hand-eye calibrated camera) to the
    measured blob centroid, two Newton steps. Model errors cancel in the difference with the
    overhead estimate because both use the same model at the same measured joints. Repeated once
@@ -50,7 +54,9 @@ them per stage (`epNNN_before`, `_look0/1`, `_grasp_wrist`, `_lift_*`, `_release
    until the block touches (`place_z` or contact), open, withdraw upward, home.
 7. **Verify**: real, the bowl region gained a block's worth of bright pixels and the block is no
    longer where it was; sim, the block's true pose from `/sim/target_truth` is within
-   `bowl_radius` of the bowl. Then `recorder save` or `discard`, and in sim `/sim/reset`.
+   `bowl_radius` of the bowl. Then `recorder save` or `discard`, and in sim `/sim/reset`. A start
+   queued behind the previous episode's encoding is waited for (`/recorder/status`) before the arm
+   moves, otherwise the first seconds of the episode would be missing.
 
 `variation` (0..1) scales random changes to pitch (+-8 deg), hover height (+-2 cm), speed and
 pauses, so demonstrations are not identical.
@@ -74,13 +80,20 @@ pauses, so demonstrations are not identical.
 - The sim's `camera_info` topics collide with the real cameras' when both run; the sim expert takes
   intrinsics from the scene model (`camera_model:=scene`).
 
-## Real arm, state on 2 Dec 2026
+## Real arm, state on 3 Dec 2026
 
-Five live attempts before switching to the sim. Open-loop, the pick position was 13-30 mm off
+Seven live attempts, five before switching to the sim and two after with the sim-found fixes. Open-loop, the pick position was 13-30 mm off
 (the kinematic chain error at that pose), which the wrist look corrects. The third attempt picked,
 carried and placed the block in the bowl; the later ones hit the faults listed above before they
 were understood. Table and chain droop: the model tip reads 0-18 mm above the table at contact
-depending on reach (`sag_per_m`, `sag_from_x`), and the contact guard covers the rest.
+depending on reach (`sag_per_m`, `sag_from_x`), and the contact guard covers the rest. The two
+attempts after the sim work (block at x 0.24) both aligned to 2-5 mm at the 12 cm look and then
+closed on air: the jaws landed on the block's edge and tipped it over, i.e. another 2-3 cm of
+chain error appears between the look height and the grasp. Hence the second look at 6 cm, whose
+detection failed the first time on the camera's green cast (fixed offline against the saved
+image: 8870 px blob where 3051 were found). Not yet tried live: the block is lying on its side
+and needs standing up. The real gripper reads -0.015 closed on air and about 0.12 on the block,
+against -0.17 and 0.39 in the model.
 
 ## Parameters (defaults in `expert_node.py`)
 

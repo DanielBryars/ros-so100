@@ -118,7 +118,9 @@ pickler broke on 3.14; the 5.x line pulls in a `huggingface-hub` that `transform
 
 ## Services
 
-`/recorder/start`, `/recorder/save`, `/recorder/discard`, `/recorder/finish` (`std_srvs/Trigger`),
-for scripted recording, e.g. from a sim task-completion detector. Parameters: `repo_id`, `root`,
+`/recorder/start`, `/recorder/save`, `/recorder/discard`, `/recorder/finish`, `/recorder/status`
+(`std_srvs/Trigger`), for scripted recording: the scripted expert ([expert.md](expert.md)) drives
+them; `status` answers `recording episode N` / `encoding` / `idle, N saved` / `finished`, so a caller
+whose start was queued behind encoding knows when to move. Parameters: `repo_id`, `root`,
 `task`, `fps`, `robot_type`, `state_topic`, `action_topic`, `cameras` (list of `key:topic`),
 `target_topic`, `late_after`, `max_age`, `keys`, `resume`, `max_episode_s`, `image_writer_threads`.
