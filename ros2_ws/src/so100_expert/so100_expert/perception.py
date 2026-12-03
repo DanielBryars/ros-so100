@@ -70,6 +70,10 @@ class Detection:
     pixel: tuple          # centroid (u, v)
     area_px: int
     size_px: tuple        # minAreaRect (w, h)
+    upright: bool = True  # block: standing on its base (32 mm across, studs up) or lying on a long side (19 mm across, 32 mm tall)
+    width: float = DUPLO_WIDTH     # across the jaws
+    height: float = DUPLO_HEIGHT
+    studs: bool = True
 
 
 def _components(hsv, lo, hi, min_area):
@@ -120,11 +124,18 @@ class Perception:
             if exclude_xy is not None and np.linalg.norm(p[:2] - exclude_xy) < exclude_radius:
                 continue
             area = st[cv2.CC_STAT_AREA]
-            if not (0.4 * expect <= area <= 2.0 * expect) or short <= 0 or not (1.3 <= long / short <= 3.0):
+            if not (0.25 * expect <= area <= 2.0 * expect) or short <= 0 or not (1.3 <= long / short <= 3.8):
                 continue
-            score = abs(np.log(area / expect))
+            # the rectangle's short side in metres tells the orientation: an upright block reads
+            # 31-34 mm (its 32 mm width plus a little side face), one lying on a long side 19-25 mm
+            short_m = short / ppm
+            upright = short_m >= 0.027
+            score = abs(np.log(area / (expect if upright else 0.6 * expect)))
             if best is None or score < best[0]:
-                best = (score, Detection(p[:2].copy(), yaw, (float(c[0]), float(c[1])), int(area), (float(long), float(short))))
+                det = Detection(p[:2].copy(), yaw, (float(c[0]), float(c[1])), int(area), (float(long), float(short)))
+                if not upright:
+                    det.upright, det.width, det.height, det.studs = False, DUPLO_HEIGHT, DUPLO_WIDTH, False
+                best = (score, det)
         return best[1] if best else None
 
     def find_bowl(self, bgr):

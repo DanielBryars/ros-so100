@@ -209,14 +209,15 @@ class Expert(Node):
                 raise Failure('no image on ' + self.wrist_topic)
         return self.wrist_image[0].copy()
 
-    def wrist_look(self, expect_xy, yaw, tag='', z0=0.0):
+    def wrist_look(self, expect_xy, yaw, tag='', z0=0.0, dims=None):
         """Where the wrist camera says the block is, in the model's base frame at the arm's measured
         pose. Model errors cancel in the difference with the overhead estimate, because the planned
         tip position comes from the same model at the same pose. Looks for the white blob nearest
         to where the model expects the block. Returns (xy or None, Detection or None, whole: bool)."""
         img = self.fresh_wrist_image()
         self.kin.set(self.q)
-        z_top = z0 + DUPLO_HEIGHT + 0.002
+        dims = dims or (DUPLO_WIDTH, DUPLO_HEIGHT, True)
+        z_top = z0 + dims[1] + 0.002
         expect_uv = self.project_wrist([*expect_xy, z_top])
         det, touches = self.per.find_block_wrist(img, expect_uv)
         out = img.copy()
@@ -237,7 +238,7 @@ class Expert(Node):
         # a bright patch, larger is the block plus something (the bowl interior, a reflection: a
         # 13000 px blob against 8000 predicted moved the estimate 2 cm and the jaw landed on the
         # block, 3 Dec). A block cut by the frame edge may be smaller.
-        pred = self.predict_silhouette(expect_xy, yaw, z0)
+        pred = self.predict_silhouette(expect_xy, yaw, z0, dims)
         if pred is not None:
             ratio = det.area_px / max(pred[1], 1.0)
             if ratio > 1.5 or (not touches and ratio < 0.5):
@@ -249,14 +250,14 @@ class Expert(Node):
         measured = np.array(det.pixel)
         est = np.array(expect_xy, float)
         for _ in range(3):
-            c0 = self.predict_centroid(est, yaw, z0)
+            c0 = self.predict_centroid(est, yaw, z0, dims)
             if c0 is None:
                 return p[:2], det, not touches
             J = np.zeros((2, 2))
             for k in range(2):
                 e2 = est.copy()
                 e2[k] += 0.01
-                c2 = self.predict_centroid(e2, yaw, z0)
+                c2 = self.predict_centroid(e2, yaw, z0, dims)
                 if c2 is None:
                     return p[:2], det, not touches
                 J[:, k] = (c2 - c0) / 0.01
@@ -266,23 +267,24 @@ class Expert(Node):
                 break
         return est, det, not touches
 
-    def predict_centroid(self, block_xy, yaw, z0=0.0):
-        r = self.predict_silhouette(block_xy, yaw, z0)
+    def predict_centroid(self, block_xy, yaw, z0=0.0, dims=None):
+        r = self.predict_silhouette(block_xy, yaw, z0, dims)
         return None if r is None else r[0]
 
-    def predict_silhouette(self, block_xy, yaw, z0=0.0):
+    def predict_silhouette(self, block_xy, yaw, z0=0.0, dims=None):
         """(pixel centroid, area in px) of the block's projected silhouette (box body plus studs, no
         occlusion) in the wrist camera at the pose the model is currently set to. None if behind."""
+        w, hgt, studs = dims or (DUPLO_WIDTH, DUPLO_HEIGHT, True)
         c, s = math.cos(yaw), math.sin(yaw)
         pts = []
         for dx in (-DUPLO_LENGTH / 2, DUPLO_LENGTH / 2):
-            for dy in (-DUPLO_WIDTH / 2, DUPLO_WIDTH / 2):
-                for dz in (0.0, DUPLO_HEIGHT):
+            for dy in (-w / 2, w / 2):
+                for dz in (0.0, hgt):
                     pts.append([block_xy[0] + c * dx - s * dy, block_xy[1] + s * dx + c * dy, z0 + dz])
-        for dx in (-0.024, -0.008, 0.008, 0.024):            # stud tops, 9.6 mm wide, 4.5 mm tall
+        for dx in ((-0.024, -0.008, 0.008, 0.024) if studs else ()):   # stud tops, 9.6 mm wide, 4.5 mm tall
             for dy in (-0.008, 0.008):
                 for ex, ey in ((-0.0048, 0), (0.0048, 0), (0, -0.0048), (0, 0.0048)):
-                    pts.append([block_xy[0] + c * (dx + ex) - s * (dy + ey), block_xy[1] + s * (dx + ex) + c * (dy + ey), z0 + DUPLO_HEIGHT + DUPLO_STUD])
+                    pts.append([block_xy[0] + c * (dx + ex) - s * (dy + ey), block_xy[1] + s * (dx + ex) + c * (dy + ey), z0 + hgt + DUPLO_STUD])
         cpos = self.kin.d.cam_xpos[self.wrist_cam_id]
         Rcv = self.kin.d.cam_xmat[self.wrist_cam_id].reshape(3, 3) @ np.diag([1.0, -1.0, -1.0])
         cam = (np.asarray(pts) - cpos) @ Rcv
@@ -313,7 +315,7 @@ class Expert(Node):
         uv = self.wcam.K @ (c / c[2])
         return uv[:2]
 
-    def look_pose(self, block_xy, z, pitch, roll, seed, z0=0.0):
+    def look_pose(self, block_xy, z, pitch, roll, seed, z0=0.0, hgt=DUPLO_HEIGHT):
         """Tip position at height z, same pitch and roll, that puts the block's centre near the middle
         of the wrist image (the camera looks ahead of the jaws, so this is not directly above it)."""
         target = np.array([self.wcam.K[0, 2], self.wcam.K[1, 2] + 70.0])   # a little below centre: less offset needed
@@ -321,7 +323,7 @@ class Expert(Node):
         q = seed
         for _ in range(5):
             q, err = self.kin.ik([*tip, z], pitch, roll, self.open_angle, seed=q)
-            uv = self.project_wrist([*block_xy, z0 + DUPLO_HEIGHT])
+            uv = self.project_wrist([*block_xy, z0 + hgt])
             e = uv - target
             if np.linalg.norm(e) < 15:
                 break
@@ -330,7 +332,7 @@ class Expert(Node):
                 t2 = tip.copy()
                 t2[k] += 0.01
                 self.kin.ik([*t2, z], pitch, roll, self.open_angle, seed=q)
-                J[:, k] = (self.project_wrist([*block_xy, z0 + DUPLO_HEIGHT]) - uv) / 0.01
+                J[:, k] = (self.project_wrist([*block_xy, z0 + hgt]) - uv) / 0.01
             step = np.linalg.lstsq(J, e, rcond=None)[0]
             tip = tip - 0.8 * np.clip(step, -0.04, 0.04)
             off = tip - block_xy
@@ -591,11 +593,10 @@ class Expert(Node):
     def episode(self, n):
         img, block, bowl = self.wait_for_scene()
         self.show(self.dbg_overhead, self.per.annotate(img, block, bowl), 'ep%03d_before' % n)
-        self.log.info('episode %d: block at (%.3f, %.3f) yaw %.0f deg, %d px; bowl at (%.3f, %.3f)' % (
-            n, block.xy[0], block.xy[1], math.degrees(block.yaw), block.area_px, bowl.xy[0], bowl.xy[1]))
+        self.log.info('episode %d: block at (%.3f, %.3f) yaw %.0f deg, %d px, %s; bowl at (%.3f, %.3f)' % (
+            n, block.xy[0], block.xy[1], math.degrees(block.yaw), block.area_px, 'upright' if block.upright else 'ON ITS SIDE (19 mm across, 32 mm tall)', bowl.xy[0], bowl.xy[1]))
+        dims = (block.width, block.height, block.studs)
         bright0 = self.per.bright_near(img, bowl.xy, self.bowl_radius)
-        if block.area_px < 900:
-            self.log.warning('block blob is only %d px: it may be lying on its side (an upright block is 1200-1550 px); the grasp assumes upright' % block.area_px)
         msg = PointStamped()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.header.frame_id = 'base'
@@ -605,12 +606,12 @@ class Expert(Node):
         # plan the grasp: jaw axis across the block's width, fixed jaw against one long face
         pitch = self.vary(self.pitch_deg, 8.0)
         hover_z = self.vary(self.hover_z, 0.02)
-        centre = np.array([block.xy[0], block.xy[1], DUPLO_HEIGHT / 2])
+        centre = np.array([block.xy[0], block.xy[1], block.height / 2])
         roll = self.kin.roll_for_heading(centre, pitch, block.yaw + math.pi / 2)
         self.kin.ik(centre, pitch, roll, self.open_angle)
         h = self.kin.jaw_heading()
         along = np.array([math.cos(h), math.sin(h)])
-        tip_xy = block.xy - (DUPLO_WIDTH / 2 + self.grasp_margin) * along
+        tip_xy = block.xy - (block.width / 2 + self.grasp_margin) * along
         sag = max(0.0, tip_xy[0] - self.sag_from_x) * self.sag_per_m
         grasp_z = self.grasp_tip_z + sag
         q_hover, err = self.kin.ik([*tip_xy, hover_z], pitch, roll, self.open_angle)
@@ -642,7 +643,7 @@ class Expert(Node):
             q_look = q_hover
             looks = 0
             for z_look in self.servo_heights:
-              q_look, err, look_tip = self.look_pose(block.xy, z_look, pitch, roll, q_look)
+              q_look, err, look_tip = self.look_pose(block.xy, z_look, pitch, roll, q_look, hgt=block.height)
               if err > 0.02:   # the look only needs a known pose, not an exact one
                 self.log.warning('centred look pose unreachable (%.0f mm); looking from above the block instead' % (err * 1000))
                 q_look, err = self.kin.ik([*tip_xy, z_look], pitch, roll, self.open_angle, seed=q_hover)
@@ -654,7 +655,7 @@ class Expert(Node):
               self.move(q_look, speed=speed)
               for attempt in range(2):
                 looks += 1
-                seen, det, whole = self.wrist_look(block.xy, block.yaw, 'ep%03d_look%d' % (n, looks))
+                seen, det, whole = self.wrist_look(block.xy, block.yaw, 'ep%03d_look%d' % (n, looks), dims=dims)
                 if seen is None:
                     self.log.warning('wrist camera: block not found (%s); keeping the overhead estimate' % ('no blob near the expected pixel' if det is None else 'ray not downward'))
                     break
@@ -671,16 +672,11 @@ class Expert(Node):
                 if np.linalg.norm(delta) > self.servo_max:
                     self.log.warning('wrist correction %.0f mm exceeds servo_max; ignoring it' % (np.linalg.norm(delta) * 1000))
                     break
-                if z_look < 0.09 and np.linalg.norm(delta) > 0.010:
-                    # the low look refines by a few mm; a large disagreement with the 12 cm look has
-                    # always been the low look's fault (a fallen block, a blob with extras: 3 Dec)
-                    self.log.warning('low look disagrees with the 12 cm look by %.0f mm; keeping the 12 cm estimate' % (np.linalg.norm(delta) * 1000))
-                    break
                 tip_xy = tip_xy + delta
                 block.xy = block.xy + delta
                 if np.linalg.norm(delta) < 0.003:
                     break
-                q_look, _, _ = self.look_pose(block.xy, z_look, pitch, roll, q_look)
+                q_look, _, _ = self.look_pose(block.xy, z_look, pitch, roll, q_look, hgt=block.height)
                 self.move(q_look, speed=speed)
             sag = max(0.0, tip_xy[0] - self.sag_from_x) * self.sag_per_m
             grasp_z = self.grasp_tip_z + sag
@@ -695,39 +691,51 @@ class Expert(Node):
         self.move(q_hover, speed=speed)
         self.log.info('at hover%s' % self.truth_note())
         if self.grasp_to_table:
-            # the fixed jaw tip is 8 mm outside the block, so it meets the table, not the block; stop on
-            # contact and ease the push off (the chain deflects under load) before closing
-            q, z = self.descend(tip_xy, hover_z, grasp_z - 0.025, pitch, roll, self.open_angle)
-            if self.last_contact[0] is not None and self.tip_z_measured() > grasp_z + 0.010 and self.wcam is not None:
-                # a touch at block height: the jaw is on the block, the estimate is off. Back up, look
-                # once more from there and try again (once)
-                self.log.warning('contact at measured tip z %.3f: the jaw is on the block; looking again' % self.tip_z_measured())
-                self.move(q_hover, speed=speed)
-                seen, det, whole = self.wrist_look(block.xy, block.yaw, 'ep%03d_relook' % n)
-                if seen is not None and whole and np.linalg.norm(seen - block.xy) <= self.servo_max:
-                    tip_xy = tip_xy + (seen - block.xy)
-                    block.xy = seen
-                    self.log.info('re-look moved the estimate to (%.3f, %.3f)' % (block.xy[0], block.xy[1]))
-                q_hover, err = self.kin.ik([*tip_xy, hover_z], pitch, roll, self.open_angle, seed=q_hover)
-                if err > 0.003:
-                    raise Failure('re-look hover pose unreachable (%.1f mm)' % (err * 1000))
-                self.move(q_hover, speed=speed)
+            # The fixed jaw tip is planned 8 mm outside the block, so it should meet the table, not the
+            # block. The looks' estimate is sometimes 1-3 cm off (pose-dependent camera and chain error,
+            # 3 Dec), so the touch is the arbiter: a contact at block height means the jaw is on the
+            # block, move the tip 15 mm outward and try again; closing on air after a table contact
+            # means the block is not between the jaws, move 12 mm inward and try again. Three goes.
+            for attempt in range(3):
                 q, z = self.descend(tip_xy, hover_z, grasp_z - 0.025, pitch, roll, self.open_angle)
-            if self.last_contact[0] is not None:
-                # ease the push off by 4 mm. On the real arm the measured tip is at or below the command
-                # (the chain deflects under the push); when the tip stopped *above* the command it is
-                # resting on something, and backing off from the measured height closed the jaws on the
-                # top few millimetres of the block, which then hooked on the jaw at the place (sim, 4 of 15)
                 z_meas = self.tip_z_measured()
-                z = (z if z_meas > z else z_meas) + 0.004
-                q, _ = self.kin.ik([*tip_xy, z], pitch, roll, self.open_angle, seed=q)
-                self.hold(q, 0.2)
-            else:
-                self.log.warning('grasp descent reached %.3f without a contact: closing there' % z)
+                on_block = self.last_contact[0] is not None and z_meas > grasp_z + 0.010
+                if on_block and attempt < 2:
+                    self.log.warning('contact at measured tip z %.3f: the jaw is on the block; moving the tip 15 mm outward' % z_meas)
+                    self.move(q_hover, speed=speed)
+                    tip_xy = tip_xy - 0.015 * along
+                    q_hover, err = self.kin.ik([*tip_xy, hover_z], pitch, roll, self.open_angle, seed=q_hover)
+                    if err > 0.003:
+                        raise Failure('retry hover pose unreachable (%.1f mm)' % (err * 1000))
+                    self.move(q_hover, speed=speed)
+                    continue
+                if self.last_contact[0] is not None:
+                    # ease the push off by 4 mm. On the real arm the measured tip is at or below the
+                    # command (the chain deflects under the push); when the tip stopped above the command
+                    # it rests on something, and backing off from the measured height closed the jaws on
+                    # the top few millimetres of the block, which then hooked on the jaw at the place
+                    z = (z if z_meas > z else z_meas) + 0.004
+                    q, _ = self.kin.ik([*tip_xy, z], pitch, roll, self.open_angle, seed=q)
+                    self.hold(q, 0.2)
+                else:
+                    self.log.warning('grasp descent reached %.3f without a contact: closing there' % z)
+                q = self.set_gripper(q, GRIPPER_CLOSED, until_still=True)
+                grip = float(self.q[5])
+                if grip <= self.closed_on_air and not on_block and attempt < 2:
+                    self.log.warning('closed on air (gripper %.3f): the block is not between the jaws; moving the tip 12 mm inward' % grip)
+                    self.set_gripper(q, self.open_angle, 0.4)
+                    self.move(q_hover, speed=speed)
+                    tip_xy = tip_xy + 0.012 * along
+                    q_hover, err = self.kin.ik([*tip_xy, hover_z], pitch, roll, self.open_angle, seed=q_hover)
+                    if err > 0.003:
+                        raise Failure('retry hover pose unreachable (%.1f mm)' % (err * 1000))
+                    self.move(q_hover, speed=speed)
+                    continue
+                break
         else:
             q, z = self.descend(tip_xy, hover_z, grasp_z, pitch, roll, self.open_angle)
-        q = self.set_gripper(q, GRIPPER_CLOSED, until_still=True)
-        grip = float(self.q[5])
+            q = self.set_gripper(q, GRIPPER_CLOSED, until_still=True)
+            grip = float(self.q[5])
         self.show(self.dbg_wrist, self.fresh_wrist_image(), 'ep%03d_grasp_wrist' % n)
         if not (self.closed_on_air < grip < self.grip_max):
             self.set_gripper(q, self.open_angle, 0.4)
