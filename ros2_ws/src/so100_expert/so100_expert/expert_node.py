@@ -234,8 +234,8 @@ class Expert(Node):
         # a blob much smaller than a block at that distance is a bright patch, not the block
         depth = float(np.linalg.norm(p - cpos))
         expect_px = DUPLO_WIDTH * 2 * DUPLO_WIDTH * (self.wcam.K[0, 0] / depth) ** 2
-        if det.area_px < 0.4 * expect_px:
-            self.log.warning('wrist blob %d px is too small for a block at %.0f mm (expect about %d px); ignoring it' % (det.area_px, depth * 1000, expect_px))
+        if det.area_px < 0.4 * expect_px or det.area_px > 2.5 * expect_px:
+            self.log.warning('wrist blob %d px is not a block at %.0f mm (expect about %d px); ignoring it' % (det.area_px, depth * 1000, expect_px))
             return None, det, False
         # The camera looks down at about 45 deg, so the blob is the top face plus a side face and its
         # centroid is not the top-face centre. Instead of back-projecting the centroid, find the block
@@ -635,9 +635,12 @@ class Expert(Node):
                     self.log.warning('wrist camera: block not found (%s); keeping the overhead estimate' % ('no blob near the expected pixel' if det is None else 'ray not downward'))
                     break
                 full = seen - block.xy
-                # a block cut by the image border has a biased centroid along its length, but its two
-                # long edges still give the position across the jaws, which is what the grasp needs
-                delta = full if whole else float(full @ along) * along
+                if not whole:
+                    # a block cut by the frame has a biased silhouette centroid; the across-jaw component
+                    # alone wandered +-2 cm at the 6 cm look (3 Dec), so a cut blob gives no correction
+                    self.log.info('wrist look %d at %.2f m: block cut by the frame edge (%d px): no correction' % (looks, z_look, det.area_px))
+                    break
+                delta = full
                 self.log.info('wrist look %d at %.2f m: block seen at (%.3f, %.3f): %.1f mm from the overhead estimate, %.1f mm across the jaws, %s (%d px blob at %s)' % (
                     looks, z_look, seen[0], seen[1], np.linalg.norm(full) * 1000, float(full @ along) * 1000,
                     'whole block in view' if whole else 'cut by the frame edge', det.area_px, tuple(int(v) for v in det.pixel)))
@@ -918,9 +921,11 @@ class Expert(Node):
             self.log.info('reset done. Follower is holding at home.')
             return
         for n in range(self.episodes):
+            episode_ok = False
             try:
                 grip, z = self.episode(n)
                 ok += 1
+                episode_ok = True
                 self.log.info('episode %d SUCCESS (%d/%d so far)' % (n, ok, n + 1))
                 self.recorder('save')
             except Failure as e:
@@ -932,7 +937,7 @@ class Expert(Node):
                 except Failure as e2:
                     self.log.warning('recovery: %s' % e2)
             reset_done = False
-            if self.robot_reset and n + 1 < self.episodes:
+            if self.robot_reset and n + 1 < self.episodes and episode_ok:
                 try:
                     self.reset_block(n)
                     reset_done = True

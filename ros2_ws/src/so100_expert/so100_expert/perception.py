@@ -206,7 +206,7 @@ class Perception:
         best = None
         for i in range(1, n):
             area = int(stats[i, cv2.CC_STAT_AREA])
-            if area < 0.25 * expect or (best is not None and area <= best.area_px):
+            if area < 0.5 * expect or (best is not None and area <= best.area_px):   # the bowl's own highlight is ~0.4
                 continue
             p, yaw, (long, short) = _world_rect(self.cam, lab, i, cent[i], z)
             if p is None:
