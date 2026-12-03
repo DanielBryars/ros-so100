@@ -30,6 +30,7 @@ from rclpy.node import Node
 from rclpy.qos import QoSProfile, DurabilityPolicy, qos_profile_sensor_data
 from sensor_msgs.msg import Image, JointState
 from std_srvs.srv import SetBool, Trigger
+from std_msgs.msg import Float64
 
 from so100_expert.kinematics import (JOINTS, JAW_TIP, GRIPPER_CLOSED, Kinematics, interpolate)
 from so100_expert.perception import (Camera, Perception, WristCamera, DUPLO_LENGTH, DUPLO_WIDTH, DUPLO_HEIGHT, DUPLO_STUD)
@@ -141,6 +142,8 @@ class Expert(Node):
         self.truth = None
         if self.truth_topic:
             self.create_subscription(PointStamped, self.truth_topic, lambda m: setattr(self, 'truth', (m, time.time())), 10)
+            self.truth_yaw = None
+            self.create_subscription(Float64, self.truth_topic + '_yaw', lambda m: setattr(self, 'truth_yaw', m.data), 10)
         self.reset_cli = self.create_client(Trigger, self.reset_service) if self.reset_service else None
         self.cmd_pub = self.create_publisher(JointState, self.command_topic, 1)
         # what the expert sees, for RViz / rqt_image_view: /expert/overhead and /expert/wrist (bgr8)
@@ -285,7 +288,7 @@ class Expert(Node):
         if self.truth is None:
             return ' | no truth yet'
         pt = self.truth[0].point
-        return ' | true block at (%.3f, %.3f, %.3f)' % (pt.x, pt.y, pt.z)
+        return ' | true block at (%.3f, %.3f, %.3f)%s' % (pt.x, pt.y, pt.z, '' if self.truth_yaw is None else ' yaw %.0f' % self.truth_yaw)
 
     def project_wrist(self, p):
         """Pixel of base-frame point p in the wrist camera at the pose the model is currently set to."""
@@ -653,6 +656,7 @@ class Expert(Node):
         self.recorder('start')
         self.sleep(self.vary(0.3, 0.2))
         self.move(q_hover, speed=speed)
+        self.log.info('at hover%s' % self.truth_note())
         if self.grasp_to_table:
             # the fixed jaw tip is 8 mm outside the block, so it meets the table, not the block; stop on
             # contact and ease the push off (the chain deflects under load) before closing

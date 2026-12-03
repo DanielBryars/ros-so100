@@ -27,6 +27,7 @@ import time
 import numpy as np
 import rclpy
 from geometry_msgs.msg import PointStamped
+from std_msgs.msg import Float64
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -90,6 +91,7 @@ class SimNode(Node):
                              durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.state_pub = self.create_publisher(JointState, '/joint_states', reliable)
         self.truth_pub = self.create_publisher(PointStamped, '/sim/target_truth', latched)
+        self.truth_yaw_pub = self.create_publisher(Float64, '/sim/target_truth_yaw', latched)
         self.image_pubs = {c: self.create_publisher(Image, f'/{c}/image_rect', best_effort)
                            for c in CAMERAS}
         self.info_pubs = {c: self.create_publisher(CameraInfo, f'/{c}/camera_info', best_effort)
@@ -137,6 +139,10 @@ class SimNode(Node):
         p = self.data.xpos[self.duplo_body]
         msg.point.x, msg.point.y, msg.point.z = float(p[0]), float(p[1]), float(p[2])
         self.truth_pub.publish(msg)
+        w, x, y, z = self.data.xquat[self.duplo_body]
+        yaw = Float64()
+        yaw.data = math.degrees(math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
+        self.truth_yaw_pub.publish(yaw)
         if announce:
             self.get_logger().info('Block at x=%.3f y=%.3f' % (p[0], p[1]))
 
