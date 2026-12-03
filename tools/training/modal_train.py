@@ -78,6 +78,7 @@ def _local_home():
 def _cli(argv):
     cmd = argv[0]
     if cmd == 'upload':
+        subprocess.call(['modal', 'volume', 'create', VOL])   # the volume exists only once something created it; harmless if it does
         for repo in argv[1:]:
             src = _local_home() / repo
             if not src.is_dir():
