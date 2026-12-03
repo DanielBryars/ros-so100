@@ -25,6 +25,7 @@ setup(
             # The recorder needs lerobot, which lives in the venv: run it with that interpreter
             # (tools/record.sh does), not through this entry point.
             'recorder_node = so100_lerobot.recorder_node:main',
+            'policy_node = so100_lerobot.policy_node:main',
         ],
     },
 )

@@ -27,12 +27,16 @@ def load_act_config(checkpoint_dir):
         return draccus.decode(ACTConfig, d)
 
 
-def load_act(checkpoint_dir, device='cuda'):
-    """(policy in eval mode on `device`, preprocessor, postprocessor) from a train_act.py checkpoint."""
+def load_act(checkpoint_dir, device='cuda', overrides=None):
+    """(policy in eval mode on `device`, preprocessor, postprocessor) from a train_act.py checkpoint.
+    `overrides`: config fields to change for deployment, e.g. {'n_action_steps': 25} to replan
+    every 25 ticks instead of once per chunk."""
     from lerobot.policies.act.modeling_act import ACTPolicy
     from lerobot.policies.factory import make_pre_post_processors
     checkpoint_dir = str(checkpoint_dir)
     cfg = load_act_config(checkpoint_dir)
+    for k, v in (overrides or {}).items():
+        setattr(cfg, k, v)
     policy = ACTPolicy.from_pretrained(checkpoint_dir, config=cfg).to(torch.device(device)).eval()
     pre, post = make_pre_post_processors(cfg, pretrained_path=checkpoint_dir,
                                          preprocessor_overrides={'device_processor': {'device': str(device)}})
