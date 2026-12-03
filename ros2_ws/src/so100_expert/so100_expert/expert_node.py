@@ -32,7 +32,7 @@ from sensor_msgs.msg import Image, JointState
 from std_srvs.srv import SetBool, Trigger
 from std_msgs.msg import Float64
 
-from so100_expert.kinematics import (JOINTS, JAW_TIP, GRIPPER_CLOSED, Kinematics, interpolate)
+from so100_expert.kinematics import (JOINTS, JAW_TIP, GRIPPER_CLOSED, ARM_LOW, ARM_HIGH, Kinematics, interpolate)
 from so100_expert.perception import (Camera, Perception, WristCamera, DUPLO_LENGTH, DUPLO_WIDTH, DUPLO_HEIGHT, DUPLO_STUD)
 
 LOAD_JOINTS = [1, 2, 3]   # shoulder_lift, elbow_flex, wrist_flex: the joints a vertical touch loads
@@ -97,6 +97,9 @@ class Expert(Node):
         self.keep_roll = p('keep_roll', False).value        # keep the grasp roll through the carry (else roll to 0 over the bowl)
         self.bowl_pitch_deg = p('bowl_pitch_deg', 30.0).value
         self.release_step = p('release_step', 0.012).value  # after opening, move this far toward the moving jaw before lifting (0 disables)
+        self.robot_reset = p('robot_reset', False).value    # between episodes, pick the block out of the bowl and put it down at a random spot (not recorded)
+        self.reset_area = p('reset_area', [0.17, 0.30, -0.05, 0.20]).value   # x0 x1 y0 y1 (m) for the random spot
+        self.bowl_floor_z = p('bowl_floor_z', 0.01).value   # height of the bowl's floor the block rests on (the descent stops on contact anyway)
         self.bowl_radius = p('bowl_radius', 0.10).value
         self.episodes = p('episodes', 1).value
         self.record = p('record', False).value
@@ -203,14 +206,14 @@ class Expert(Node):
                 raise Failure('no image on ' + self.wrist_topic)
         return self.wrist_image[0].copy()
 
-    def wrist_look(self, expect_xy, yaw, tag=''):
+    def wrist_look(self, expect_xy, yaw, tag='', z0=0.0):
         """Where the wrist camera says the block is, in the model's base frame at the arm's measured
         pose. Model errors cancel in the difference with the overhead estimate, because the planned
         tip position comes from the same model at the same pose. Looks for the white blob nearest
         to where the model expects the block. Returns (xy or None, Detection or None, whole: bool)."""
         img = self.fresh_wrist_image()
         self.kin.set(self.q)
-        z_top = DUPLO_HEIGHT + 0.002
+        z_top = z0 + DUPLO_HEIGHT + 0.002
         expect_uv = self.project_wrist([*expect_xy, z_top])
         det, touches = self.per.find_block_wrist(img, expect_uv)
         out = img.copy()
@@ -239,14 +242,14 @@ class Expert(Node):
         measured = np.array(det.pixel)
         est = np.array(expect_xy, float)
         for _ in range(3):
-            c0 = self.predict_centroid(est, yaw)
+            c0 = self.predict_centroid(est, yaw, z0)
             if c0 is None:
                 return p[:2], det, not touches
             J = np.zeros((2, 2))
             for k in range(2):
                 e2 = est.copy()
                 e2[k] += 0.01
-                c2 = self.predict_centroid(e2, yaw)
+                c2 = self.predict_centroid(e2, yaw, z0)
                 if c2 is None:
                     return p[:2], det, not touches
                 J[:, k] = (c2 - c0) / 0.01
@@ -256,7 +259,7 @@ class Expert(Node):
                 break
         return est, det, not touches
 
-    def predict_centroid(self, block_xy, yaw):
+    def predict_centroid(self, block_xy, yaw, z0=0.0):
         """Pixel centroid of the block's projected silhouette (box body plus studs, no occlusion) in
         the wrist camera at the pose the model is currently set to. None if behind the camera."""
         c, s = math.cos(yaw), math.sin(yaw)
@@ -264,11 +267,11 @@ class Expert(Node):
         for dx in (-DUPLO_LENGTH / 2, DUPLO_LENGTH / 2):
             for dy in (-DUPLO_WIDTH / 2, DUPLO_WIDTH / 2):
                 for dz in (0.0, DUPLO_HEIGHT):
-                    pts.append([block_xy[0] + c * dx - s * dy, block_xy[1] + s * dx + c * dy, dz])
+                    pts.append([block_xy[0] + c * dx - s * dy, block_xy[1] + s * dx + c * dy, z0 + dz])
         for dx in (-0.024, -0.008, 0.008, 0.024):            # stud tops, 9.6 mm wide, 4.5 mm tall
             for dy in (-0.008, 0.008):
                 for ex, ey in ((-0.0048, 0), (0.0048, 0), (0, -0.0048), (0, 0.0048)):
-                    pts.append([block_xy[0] + c * (dx + ex) - s * (dy + ey), block_xy[1] + s * (dx + ex) + c * (dy + ey), DUPLO_HEIGHT + DUPLO_STUD])
+                    pts.append([block_xy[0] + c * (dx + ex) - s * (dy + ey), block_xy[1] + s * (dx + ex) + c * (dy + ey), z0 + DUPLO_HEIGHT + DUPLO_STUD])
         cpos = self.kin.d.cam_xpos[self.wrist_cam_id]
         Rcv = self.kin.d.cam_xmat[self.wrist_cam_id].reshape(3, 3) @ np.diag([1.0, -1.0, -1.0])
         cam = (np.asarray(pts) - cpos) @ Rcv
@@ -299,7 +302,7 @@ class Expert(Node):
         uv = self.wcam.K @ (c / c[2])
         return uv[:2]
 
-    def look_pose(self, block_xy, z, pitch, roll, seed):
+    def look_pose(self, block_xy, z, pitch, roll, seed, z0=0.0):
         """Tip position at height z, same pitch and roll, that puts the block's centre near the middle
         of the wrist image (the camera looks ahead of the jaws, so this is not directly above it)."""
         target = np.array([self.wcam.K[0, 2], self.wcam.K[1, 2] + 70.0])   # a little below centre: less offset needed
@@ -307,7 +310,7 @@ class Expert(Node):
         q = seed
         for _ in range(5):
             q, err = self.kin.ik([*tip, z], pitch, roll, self.open_angle, seed=q)
-            uv = self.project_wrist([*block_xy, DUPLO_HEIGHT])
+            uv = self.project_wrist([*block_xy, z0 + DUPLO_HEIGHT])
             e = uv - target
             if np.linalg.norm(e) < 15:
                 break
@@ -316,7 +319,7 @@ class Expert(Node):
                 t2 = tip.copy()
                 t2[k] += 0.01
                 self.kin.ik([*t2, z], pitch, roll, self.open_angle, seed=q)
-                J[:, k] = (self.project_wrist([*block_xy, DUPLO_HEIGHT]) - uv) / 0.01
+                J[:, k] = (self.project_wrist([*block_xy, z0 + DUPLO_HEIGHT]) - uv) / 0.01
             step = np.linalg.lstsq(J, e, rcond=None)[0]
             tip = tip - 0.8 * np.clip(step, -0.04, 0.04)
             off = tip - block_xy
@@ -759,6 +762,118 @@ class Expert(Node):
             raise Failure('block not seen in the bowl')
         return grip, z
 
+    def grasp_plan(self, xy, yaw, pitch, z0=0.0, prefer_toward=None):
+        """(roll, heading, along, tip_xy) for a grasp across the block's width. With prefer_toward
+        (an xy), the side is chosen so the open moving jaw is nearer that point (inside the bowl it
+        must stay clear of the wall), trying the opposite roll when the wrist can reach it."""
+        centre = np.array([xy[0], xy[1], z0 + DUPLO_HEIGHT / 2])
+        roll = self.kin.roll_for_heading(centre, pitch, yaw + math.pi / 2)
+        cands = [roll]
+        if prefer_toward is not None:
+            cands += [r for r in (roll + math.pi, roll - math.pi) if ARM_LOW[4] <= r <= ARM_HIGH[4]]
+        best = None
+        for r in cands:
+            q, err = self.kin.ik(centre, pitch, r, self.open_angle)
+            if err > 0.005:
+                continue
+            h = self.kin.jaw_heading()
+            along = np.array([math.cos(h), math.sin(h)])
+            moving = np.array(xy, float) + (DUPLO_WIDTH / 2 + 0.04) * along
+            score = 0.0 if prefer_toward is None else float(np.linalg.norm(moving - prefer_toward))
+            if best is None or score < best[0] - 0.005:
+                best = (score, r, h, along)
+        if best is None:
+            raise Failure('grasp plan: pose unreachable')
+        _, r, h, along = best
+        return r, h, along, np.array(xy, float) - (DUPLO_WIDTH / 2 + self.grasp_margin) * along
+
+    def reset_block(self, n):
+        """Pick the block out of the bowl and put it down somewhere random on the table, with a random
+        heading. Not recorded. Raises Failure if there is nothing to do or the pick fails."""
+        img = self.fresh_image()
+        bowl = self.find_bowl(img)
+        if bowl is None:
+            raise Failure('reset: bowl not seen')
+        z0 = self.bowl_floor_z
+        det = self.per.find_block_in_bowl(img, bowl.xy, self.bowl_radius, z0 + DUPLO_HEIGHT)
+        if det is None:
+            raise Failure('reset: no block seen in the bowl')
+        self.show(self.dbg_overhead, self.per.annotate(img, det, bowl), 'reset%03d_before' % n)
+        pitch = self.pitch_deg
+        roll, h, along, tip_xy = self.grasp_plan(det.xy, det.yaw, pitch, z0, prefer_toward=bowl.xy)
+        self.log.info('reset %d: block in the bowl at (%.3f, %.3f) yaw %.0f deg, %d px; roll %.2f%s' % (
+            n, det.xy[0], det.xy[1], math.degrees(det.yaw), det.area_px, roll, self.truth_note()))
+        speed = self.speed
+        block_xy = det.xy.copy()
+        if self.wcam is not None:
+            q_look, err, _ = self.look_pose(block_xy, z0 + 0.12, pitch, roll, self.home, z0=z0)
+            if err <= 0.02 and not self.kin.check(q_look, self.floor):
+                self.move(q_look, speed=speed)
+                seen, d2, whole = self.wrist_look(block_xy, det.yaw, 'reset%03d_look' % n, z0=z0)
+                if seen is not None and np.linalg.norm(seen - block_xy) <= self.servo_max:
+                    self.log.info('reset: wrist look moved the estimate %.1f mm' % (np.linalg.norm(seen - block_xy) * 1000))
+                    tip_xy = tip_xy + (seen - block_xy)
+                    block_xy = seen
+        hover_z = z0 + DUPLO_HEIGHT + 0.06
+        q_hover, err = self.kin.ik([*tip_xy, hover_z], pitch, roll, self.open_angle)
+        if err > 0.003:
+            raise Failure('reset: hover pose unreachable (%.1f mm)' % (err * 1000))
+        self.move(q_hover, speed=speed)
+        q, z = self.descend(tip_xy, hover_z, z0 - 0.03, pitch, roll, self.open_angle)
+        if self.last_contact[0] is None:
+            self.log.warning('reset: no contact down to %.3f; closing there' % z)
+        else:
+            z_meas = self.tip_z_measured()
+            z = (z if z_meas > z else z_meas) + 0.004
+            q, _ = self.kin.ik([*tip_xy, z], pitch, roll, self.open_angle, seed=q)
+            self.hold(q, 0.2)
+        q = self.set_gripper(q, GRIPPER_CLOSED, until_still=True)
+        grip = float(self.q[5])
+        self.show(self.dbg_wrist, self.fresh_wrist_image(), 'reset%03d_grasp_wrist' % n)
+        if not (self.closed_on_air < grip < self.grip_max):
+            self.set_gripper(q, self.open_angle, 0.4)
+            self.move(q_hover, speed=speed, floor=-0.05)
+            self.move(self.home, speed=speed)
+            raise Failure('reset: grasp %s (gripper %.3f rad)' % ('closed on air' if grip <= self.closed_on_air else 'closed on more than the block', grip))
+        q_lift, _ = self.kin.ik([*tip_xy, self.carry_z], pitch, roll, GRIPPER_CLOSED, seed=q)
+        self.move(q_lift, speed=self.carry_speed, floor=-0.05)
+        if float(self.q[5]) <= self.closed_on_air:
+            raise Failure('reset: block lost during the lift')
+        self.log.info('reset: picked the block out of the bowl (gripper %.3f rad)%s' % (float(self.q[5]), self.truth_note()))
+        # a random reachable spot and heading on the table, clear of the bowl
+        x0, x1, y0, y1 = self.reset_area
+        for attempt in range(30):
+            xy = np.array([self.rng.uniform(x0, x1), self.rng.uniform(y0, y1)])
+            if np.linalg.norm(xy - bowl.xy) < self.bowl_radius + 0.08:
+                continue
+            heading = self.rng.uniform(-math.pi, math.pi)
+            roll2 = self.kin.roll_for_heading([*xy, DUPLO_HEIGHT / 2], pitch, heading)
+            q_above, err = self.kin.ik([*xy, self.carry_z], pitch, roll2, GRIPPER_CLOSED, seed=q_lift)
+            if err > 0.005:
+                continue
+            q_down, err = self.kin.ik([*xy, 0.004], pitch, roll2, GRIPPER_CLOSED, seed=q_above)
+            if err > 0.003 or self.kin.check(q_down, -0.01):
+                continue
+            break
+        else:
+            raise Failure('reset: no reachable spot in reset_area')
+        self.move(q_above, speed=self.carry_speed, floor=-0.01)
+        q, z = self.descend(xy, self.carry_z, -0.02, pitch, roll2, GRIPPER_CLOSED)
+        self.set_gripper(q, self.open_angle, until_still=True)
+        self.kin.set(q)
+        h2 = self.kin.jaw_heading()
+        xy_up = xy + self.release_step * np.array([math.cos(h2), math.sin(h2)])
+        q_side, err = self.kin.ik([*xy_up, z], pitch, roll2, self.open_angle, seed=q)
+        if err < 0.005:
+            self.move(q_side, speed=speed, floor=-0.02)
+        else:
+            xy_up = xy
+        q_up, _ = self.kin.ik([*xy_up, self.carry_z], pitch, roll2, self.open_angle, seed=q)
+        self.move(q_up, speed=speed, floor=-0.02)
+        self.move(self.home, speed=speed)
+        self.log.info('reset: block put down near (%.3f, %.3f) heading %.0f deg, released at tip z %.3f%s' % (xy[0], xy[1], math.degrees(heading), z, self.truth_note()))
+        self.show(self.dbg_overhead, self.fresh_image(), 'reset%03d_after' % n)
+
     def run(self):
         self.log.info('scene %s' % self.scene)
         while self.q is None:
@@ -783,6 +898,14 @@ class Expert(Node):
             except Failure as e:
                 self.log.warning('reset: %s' % e)
         ok = fail = 0
+        if self.robot_reset and self.episodes == 0:
+            try:
+                self.reset_block(0)
+            except Failure as e:
+                self.log.warning('reset FAILED: %s' % e)
+                self.move(self.home)
+            self.log.info('reset done. Follower is holding at home.')
+            return
         for n in range(self.episodes):
             try:
                 grip, z = self.episode(n)
@@ -797,7 +920,18 @@ class Expert(Node):
                     self.move(self.home)
                 except Failure as e2:
                     self.log.warning('recovery: %s' % e2)
-            if self.reset_cli is not None and n + 1 < self.episodes:
+            reset_done = False
+            if self.robot_reset and n + 1 < self.episodes:
+                try:
+                    self.reset_block(n)
+                    reset_done = True
+                except Failure as e:
+                    self.log.warning('reset %d FAILED: %s' % (n, e))
+                    try:
+                        self.move(self.home)
+                    except Failure as e2:
+                        self.log.warning('recovery: %s' % e2)
+            if self.reset_cli is not None and n + 1 < self.episodes and not reset_done:
                 try:
                     self.call(self.reset_cli, Trigger.Request())
                     self.sleep(1.5)

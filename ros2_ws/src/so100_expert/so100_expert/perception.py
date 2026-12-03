@@ -189,6 +189,31 @@ class Perception:
         cv2.circle(mask, (int(c[0]), int(c[1])), int(r), 255, -1)
         return int(np.count_nonzero((hsv[:, :, 2] >= v_min) & (mask > 0)))
 
+    def find_block_in_bowl(self, bgr, bowl_xy, radius, z):
+        """The block lying in the bowl: the largest bright blob inside the bowl circle, taken at
+        height z (the bowl floor plus the block). Colour is no use there (the white block takes the
+        bowl's cast), so brightness and size decide. Detection with xy and yaw, or None."""
+        hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+        c = self.cam.project([*bowl_xy, z])
+        r = radius * self.cam.pixels_per_metre(z)
+        circle = np.zeros(bgr.shape[:2], np.uint8)
+        cv2.circle(circle, (int(c[0]), int(c[1])), int(r), 255, -1)
+        mask = ((hsv[:, :, 2] >= 150) & (circle > 0)).astype(np.uint8) * 255
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+        ppm = self.cam.pixels_per_metre(z)
+        expect = DUPLO_LENGTH * DUPLO_WIDTH * ppm * ppm
+        n, lab, stats, cent = cv2.connectedComponentsWithStats(mask)
+        best = None
+        for i in range(1, n):
+            area = int(stats[i, cv2.CC_STAT_AREA])
+            if area < 0.25 * expect or (best is not None and area <= best.area_px):
+                continue
+            p, yaw, (long, short) = _world_rect(self.cam, lab, i, cent[i], z)
+            if p is None:
+                continue
+            best = Detection(p[:2].copy(), yaw, (float(cent[i][0]), float(cent[i][1])), area, (float(long), float(short)))
+        return best
+
     def block_near(self, bgr, xy, radius):
         """Is there white block-like material within radius of xy (used to confirm a drop)?"""
         hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
