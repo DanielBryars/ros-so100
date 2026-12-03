@@ -100,4 +100,9 @@ whole-chunk execution (n_action_steps 100), ramp-in 30 ticks, per-tick step limi
 (0.266, 0.065) yaw 14°, bowl at (0.263, -0.199), arm at home. Scored by the overhead detector
 before and after (block gone from the table, block blob inside the bowl).
 
-Result: see the next entry (filled in from the run log).
+**Result: success, first attempt.** Reach by tick 180, gripper closed on the block (0.142 rad,
+the same reading the expert gets) by tick 270, carry to the bowl by tick 540, release, home by
+tick 810, then it held home for the remaining 13 s. After: no block on the table, a 1910 px block
+blob in the bowl (overhead detector), confirmed by eye on the saved frame. Inference 1 ms per tick
+from the chunk queue. Logs: `~/claude-scratch/policy_live1.log`, frames `policy_before.png`,
+`policy_after1.png` on the desktop. Commit d5c2801 for the node, checkpoint T2.
