@@ -401,7 +401,7 @@ class Expert(Node):
     def recorder(self, name):
         if not self.record:
             return
-        r = self.call(self.rec[name], Trigger.Request())
+        r = self.call(self.rec[name], Trigger.Request(), timeout=300.0 if name == 'finish' else 10.0)   # finish encodes the last episode first
         self.log.info('recorder %s: %s' % (name, r.message.splitlines()[0]))
         if not r.success and name == 'start':
             raise Failure('recorder refused to start')
@@ -934,16 +934,31 @@ class Expert(Node):
         if err > 0.003:
             raise Failure('reset: hover pose unreachable (%.1f mm)' % (err * 1000))
         self.move(q_hover, speed=speed)
-        q, z = self.descend(tip_xy, hover_z, z0 - 0.03, pitch, roll, self.open_angle)
-        if self.last_contact[0] is None:
-            self.log.warning('reset: no contact down to %.3f; closing there' % z)
-        else:
-            z_meas = self.tip_z_measured()
-            z = (z if z_meas > z else z_meas) + 0.004
-            q, _ = self.kin.ik([*tip_xy, z], pitch, roll, self.open_angle, seed=q)
-            self.hold(q, 0.2)
-        q = self.set_gripper(q, GRIPPER_CLOSED, until_still=True)
-        grip = float(self.q[5])
+        # the in-bowl estimate is the roughest (the floor height is a guess, the bowl tints the block),
+        # so when the jaws close on air try again 12 mm inward, then 12 mm outward of the first spot:
+        # the same touch-steered search that made the table grasp reliable
+        for attempt, shift in enumerate((0.0, 0.012, -0.024)):
+            if shift:
+                self.set_gripper(q, self.open_angle, 0.4)
+                self.move(q_hover, speed=speed, floor=-0.05)
+                tip_xy = tip_xy + shift * along
+                q_hover, err = self.kin.ik([*tip_xy, hover_z], pitch, roll, self.open_angle, seed=q_hover)
+                if err > 0.003:
+                    break
+                self.log.warning('reset: closed on air; trying %.0f mm %s' % (abs(shift) * 1000, 'inward' if shift > 0 else 'outward'))
+                self.move(q_hover, speed=speed)
+            q, z = self.descend(tip_xy, hover_z, z0 - 0.03, pitch, roll, self.open_angle)
+            if self.last_contact[0] is None:
+                self.log.warning('reset: no contact down to %.3f; closing there' % z)
+            else:
+                z_meas = self.tip_z_measured()
+                z = (z if z_meas > z else z_meas) + 0.004
+                q, _ = self.kin.ik([*tip_xy, z], pitch, roll, self.open_angle, seed=q)
+                self.hold(q, 0.2)
+            q = self.set_gripper(q, GRIPPER_CLOSED, until_still=True)
+            grip = float(self.q[5])
+            if grip > self.closed_on_air:
+                break
         self.show(self.dbg_wrist, self.fresh_wrist_image(), 'reset%03d_grasp_wrist' % n)
         if not (self.closed_on_air < grip < self.grip_max):
             self.set_gripper(q, self.open_angle, 0.4)
