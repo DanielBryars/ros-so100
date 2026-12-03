@@ -139,7 +139,8 @@ class Expert(Node):
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.target_pub = self.create_publisher(PointStamped, self.target_topic, latched)
         self.enable_cli = self.create_client(SetBool, self.enable_service) if self.enable_service else None
-        self.rec = {n: self.create_client(Trigger, '/recorder/' + n) for n in ('start', 'save', 'discard')}
+        self.rec = {n: self.create_client(Trigger, '/recorder/' + n) for n in ('start', 'save', 'discard', 'finish')}
+        self.finish_recorder = p('finish_recorder', True).value   # with record: close the dataset when all episodes are done
         self.log = self.get_logger()
 
     # ---- I/O ----------------------------------------------------------------------------------
@@ -664,6 +665,11 @@ class Expert(Node):
                     self.log.warning('reset: %s' % e)
             if n + 1 < self.episodes:
                 self.sleep(1.0)
+        if self.record and self.finish_recorder:
+            try:
+                self.recorder('finish')
+            except Failure as e:
+                self.log.warning('finish: %s' % e)
         self.log.info('done: %d succeeded, %d failed. Follower is holding at home; park it and run '
                       'ros2 service call %s std_srvs/srv/SetBool "{data: false}"' % (ok, fail, self.enable_service))
 
