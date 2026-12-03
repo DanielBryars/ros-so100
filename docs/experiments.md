@@ -1,0 +1,103 @@
+# Experiment record
+
+Real-robot pipeline for the IJCNN 2027 resubmission (vACT+ on the SO-100). One entry per dataset,
+training run or evaluation, newest at the bottom, with enough detail to reproduce. Design notes and
+the reasoning behind the expert are in `expert.md`; the recording and training mechanics in
+`recording.md`. Units everywhere: radians, model joint convention (zero = jig pose).
+
+Conventions: datasets are LeRobot v3 under `~/.cache/huggingface/lerobot/danbhf/` on the desktop
+(copies on the Windows machine and the Modal volume `so100-train`); checkpoints under
+`outputs/train/<run>/` next to the repo that trained them; every checkpoint carries
+`training_metadata.json` (dataset, cameras, units, commit, command).
+
+## Hardware and software, as of 3 Dec 2026
+
+- Follower SO-100 (Feetech STS3250, bus IDs 1-6), leader SO-100; both re-zeroed on the v3 jig 24 Nov.
+  Follower servo registers (read by the driver at start): P=16 D=32 I=0, acceleration 0, max
+  acceleration 254, max torque 1000 (gripper 500), torque limit 400 (ours). Driver caps joints at
+  0.5 rad/s (`max_velocity`), `max_lag` 0.2 rad.
+- Cameras: overhead RealSense colour 640x480 at 26 Hz (`/overhead_cam/image_raw`, auto white
+  balance: it drifted yellow on 3 Dec), wrist camera 640x480 (`/wrist_cam/image_raw`). Overhead
+  extrinsics registered 30 Nov; wrist hand-eye calibrated.
+- Scene: black table, blue bowl ~18 cm (fixed down since 3 Dec ~14:55, at about (0.26, -0.20)
+  base frame), white 2x4 Duplo 64x32x19.2 mm.
+- Software: ROS 2 (lyrical) on the Linux desktop (`danb@192.168.1.73`, RTX 3080 Ti), venv
+  `~/venvs/so100` (Python 3.14, lerobot 0.4.3 from `~/git/lerobot`, torch 2.15, mujoco 3.17);
+  Windows machine (RTX 5090) venv `.venv-train` (Python 3.13, torch 2.7.1 cu128, lerobot 0.4.3,
+  PyAV); Modal app `tools/training/modal_train.py`. Repo `github.com/DanielBryars/ros-so100`, commits noted below.
+
+## E1. Sim expert validation (2-3 Dec 2026)
+
+Scripted expert (`so100_expert`) against the MuJoCo backend with the block's true pose as ground
+truth. Iterated unattended; the fixes it produced are listed in `expert.md`.
+
+| run | episodes | result | notes |
+|---|---|---|---|
+| loop, place mode | 6 | 6/6 | after the gripper-interpolation and place fixes |
+| `danbhf/so100_sim_expert_v0` (recorded) | 10 | 10/10 | 40 s episodes incl. the look detour; superseded |
+| `danbhf/so100_sim_expert_v1` (recorded) | 5 | 5/5 | ~22 s episodes, look before recording, speeds 0.8/0.6 |
+| 3 Dec loops after load guard / release step | 8, 3, 4, 3, 3 | all 100 % | yaw 55 and 62 on demand after the release-step fix |
+| side-lying block (`block_side:=true`) | 3, 3 | 2/3, 3/3 | one place-mode hook; sim jaws grasp a 32 mm block at table level, the real ones do not |
+
+## E2. Real expert, development runs (3 Dec 2026, 08:00-14:00)
+
+Unrecorded. Block placed by hand, then by the robot (`robot_reset`) from ~12:30.
+
+| time | run | result | what it showed |
+|---|---|---|---|
+| 08:18 | first two-height look | 1/1 | 12 cm look corrected 28 mm, 6 cm look 22 mm; grasp 0.142 rad |
+| 09:20-10:00 | touch tests, 7 poses | - | table at model z 0.000-0.003; chain deflects 1-2 cm per 10 % torque; stick-slip 10-15 mm at descent start; contact = shoulder+elbow load pushing against gravity, elbow share the discriminator |
+| 10:30-11:40 | cycles with reset | 2/3, 1/2, 0/3 | serial drop-out mid-move (move now verified); white balance drift (S bound 95); block left on its side by a put-down |
+| 12:30 | loop10 | 10/10 + 9/9 resets | bowl crept 10 cm over the run (then fixed down) |
+| 13:00-14:00 | fallen-block runs | 0/5 | side-lying block: yaw 90° off from the overhead, and jaws close under a 32 mm block |
+
+Tally of all 95 real development episodes with an outcome: 78 succeeded (82 %); about 10 of the
+17 failures were side-lying blocks before the 17 mm grasp-height fix, the rest closed on air with
+a 2-4 cm estimate error.
+
+## E3. Real expert datasets (3 Dec 2026, 15:00-17:00)
+
+All recorded with `~/claude-scratch/real_collect.sh <repo> <N>` on the desktop: recorder
+(`tools/record.sh real "Pick up the Duplo block and place it in the bowl" <repo> -p keys:=false`)
+plus `tools/expert.sh real -p record:=true -p robot_reset:=true -p variation:=0.5 -p
+bowl_floor_z:=0.02`. Episodes are home -> grasp -> carry -> drop into the bowl -> home; the wrist
+looks and the reset happen outside the recording. `episode_scenes.json` holds the block's base-frame
+position per episode (the vACT+ coordinate). 30 fps, two cameras 640x480, state/action radians.
+
+| dataset | episodes recorded / attempted | frames | per episode | commit | notes |
+|---|---|---|---|---|---|
+| `danbhf/so100_real_expert_v0` | 10 / 10 | 9080 | 27-33 s, ~30 dropped, 100-200 late frames | 8c13c2b era | bowl fixed down during the run |
+| `danbhf/so100_real_expert_v1` | 19 / 20 | 16931 | " | " | 10 in-bowl reset grasps closed on air before a retry got the block |
+| `danbhf/so100_real_expert_v2` | 19 / 20 | 17278 | " | " | one false verify (block on the bowl's highlight) |
+| `danbhf/so100_real_expert_v3` | 14 / 20 | 12924 | " | " | reset released from 26 mm, block fell on its side, 5 side-lying grasps failed |
+
+Total 62 episodes, 56213 frames. Dropped frames come from the overhead camera's 26 Hz against the
+recorder's 30 Hz clock; late frames from the wrist camera's latency. Recording at 25 fps would
+remove both; not changed.
+
+## E4. Training runs
+
+Trainer `tools/training/train_act.py`: vanilla ACT (ResNet-18 backbone, chunk 100, n_action_steps
+100), AdamW lr 1e-5, weight decay 1e-4, cosine to 1e-7, grad clip 10, batch 8, seed 0, LeRobot
+mean/std normalisation in the policy processors, cameras overhead + wrist, state 6-D radians.
+
+| run | data | steps | machine | time | best loss | checkpoint | check |
+|---|---|---|---|---|---|---|---|
+| T1 smoke | `_v0` (10 eps) | 20k | 3080 Ti, 6.7 it/s | 50 min | 0.0625 | `outputs/train/so100_real_expert_v0_20261203_151105/final` (desktop) | 0.20 rad on a home frame; dry run on live cameras sensible |
+| T2 | `_v0`+`_v1`+`_v2`+`_v3` (62 eps), MultiLeRobotDataset, stats aggregated | 80k | 3080 Ti, 6.8 it/s | 3.3 h | 0.0284 | `outputs/train/so100_real_expert_v0_plus3_20261203_171318/final` (desktop) | 0.02-0.07 rad on recorded frames; dry run sensible |
+| throughput | `_v0` | 300 | 5090 (Windows, PyAV), 4-12 workers | - | - | `outputs/train/local5090_smoke*` | 10-11 it/s, decode-bound |
+| throughput | `_v0` | 300 | Modal A10G, 4 workers | - | - | volume `so100-train:/outputs/modal_smoke` | 5.2 it/s; download path verified |
+
+LeRobot's `aggregate_datasets` produced a merged set whose video files did not match its metadata
+(frame index beyond the file), so multi-dataset training uses `MultiLeRobotDataset` instead and the
+merged copy was deleted.
+
+## E5. First closed-loop run of a learned policy on the real arm (3 Dec 2026, ~21:00)
+
+Policy node `so100_lerobot/policy_node.py` (`tools/policy.sh real <ckpt>`): checkpoint T2, 30 Hz,
+whole-chunk execution (n_action_steps 100), ramp-in 30 ticks, per-tick step limit 0.05 rad,
+`max_steps` 1200 (40 s), driver cap 0.5 rad/s and torque limit 400 underneath. Block upright at
+(0.266, 0.065) yaw 14°, bowl at (0.263, -0.199), arm at home. Scored by the overhead detector
+before and after (block gone from the table, block blob inside the bowl).
+
+Result: see the next entry (filled in from the run log).
