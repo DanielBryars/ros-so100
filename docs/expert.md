@@ -1,0 +1,94 @@
+# Scripted expert (`so100_expert`): autonomous pick-and-place demonstrations
+
+The expert picks the white 2x4 Duplo off the table and puts it in the bowl using the overhead
+camera, the wrist camera and the MuJoCo model, on the same topic contract as everything else, so
+it drives the real follower or the sim backend unchanged. With `record:=true` it drives the
+recorder's services, so every successful episode becomes a dataset episode without a human on
+the leader arm. It also publishes the block's base-frame position on `/target_point`, which is
+the coordinate vACT+ conditions on, so `meta/episode_scenes.json` is filled exactly.
+
+Idea borrowed from the Reality Check hackathon (Daniel's DAVE team, 28-29 Nov 2026): a scripted
+expert with privileged calibration generates the demonstrations; the learned policy sees pixels.
+
+```bash
+tools/expert.sh real                               # one episode, nothing recorded
+tools/expert.sh real -p dry_run:=true              # detect and plan only
+tools/expert.sh real -p episodes:=20 -p record:=true -p variation:=0.5   # with tools/record.sh real ... running
+tools/expert.sh sim  -p episodes:=20 -p record:=true -p variation:=0.5   # with so100_sim sim.launch.py and tools/record.sh sim ... running
+```
+
+Watch it: `/expert/overhead` and `/expert/wrist` are annotated bgr8 images (RViz Image display or
+`rqt_image_view`). The overhead shows the detections; the wrist view shows where the model expects
+the block (orange cross) and the blob it chose (green circle). `save_images:=<dir>` also writes
+them per stage (`epNNN_before`, `_look0/1`, `_grasp_wrist`, `_lift_*`, `_release_wrist`, `_after`).
+
+## One episode
+
+1. **See** (`perception.py`). White blob of the right size and aspect in the overhead image,
+   filtered in base-frame units (workspace x 0.10..0.42, |y| <= 0.33) so the batten behind the
+   base and anything off the table drop out; pixel to world by ray/plane intersection at the
+   block's top height; yaw from the blob's long axis. Bowl: largest blue blob (real) or the
+   `bowl_xy` parameter (sim, whose container is light grey). Waits until a block is seen outside
+   the bowl, so a person can just keep putting it back.
+2. **Plan** (`kinematics.py`). Jaw axis across the block's width (wrist roll solved numerically,
+   heading is linear in roll), fixed jaw tip placed `grasp_margin` (8 mm) outside the block's
+   face, pitch 10 deg from vertical. Every joint-space move is checked in the model first: no
+   mesh below `floor`, no self-collision.
+3. **Look** with the wrist camera from `servo_z` (12 cm), from a pose that puts the block near
+   the image centre. The block position is re-estimated by matching the *predicted silhouette
+   centroid* of the block (box plus studs, projected through the hand-eye calibrated camera) to the
+   measured blob centroid, two Newton steps. Model errors cancel in the difference with the
+   overhead estimate because both use the same model at the same measured joints. Repeated once
+   after moving. A blob far smaller than a block at that distance is rejected; the blob nearest
+   the expected pixel is taken, not the largest (a laptop screen at the table edge is bigger).
+4. **Descend** straight down with IK per 3 mm step; a lag between commanded and measured tip
+   height that persists while the command is held still is a touch (the driver's velocity cap
+   also produces lag, which is why the hold is needed).
+5. **Grasp**: close, wait until the jaws stop (the real driver limits them to 0.5 rad/s, so a
+   full close takes about 2 s). Accept `closed_on_air` < angle < `grip_max`.
+6. **Lift** to `carry_z` (15 cm), **carry** to above the bowl, **place**: descend over the bowl
+   until the block touches (`place_z` or contact), open, withdraw upward, home.
+7. **Verify**: real, the bowl region gained a block's worth of bright pixels and the block is no
+   longer where it was; sim, the block's true pose from `/sim/target_truth` is within
+   `bowl_radius` of the bowl. Then `recorder save` or `discard`, and in sim `/sim/reset`.
+
+`variation` (0..1) scales random changes to pitch (+-8 deg), hover height (+-2 cm), speed and
+pauses, so demonstrations are not identical.
+
+## What the sim taught (2 Dec 2026, iterating unattended against the truth)
+
+- **Gripper interpolation bug.** Moves interpolated from the measured joints; holding the block
+  the gripper reads ~0.39 rad with the command fully closed, so the first command of every carry
+  released the squeeze and the block dropped within half a second. The gripper is never
+  interpolated now. This also affected the real arm.
+- **The jaws do not drop a tilted block.** Opened over the bowl, the block stayed hooked on the
+  fixed jaw and rode home in 6 of 8 episodes. Placing (lower until touch, then open) fixed it:
+  6/6 after.
+- **Wrist centroid bias.** Back-projecting the blob centroid onto the top plane was biased toward
+  the camera by up to 18 mm (the blob includes a side face). The silhouette fit brings the estimate
+  within 2-3 mm of the truth.
+- **Jaw width readings.** A square grasp of the 32 mm block reads ~0.39 rad in the model because
+  the pads touch well inboard of the jaw tips; the real arm read 0.12 for what looked like a
+  held block: the real gripper mapping differs from the model and is worth checking.
+- A 3 mm jaw margin put the fixed jaw on the block's edge; 8 mm clears it.
+- The sim's `camera_info` topics collide with the real cameras' when both run; the sim expert takes
+  intrinsics from the scene model (`camera_model:=scene`).
+
+## Real arm, state on 2 Dec 2026
+
+Five live attempts before switching to the sim. Open-loop, the pick position was 13-30 mm off
+(the kinematic chain error at that pose), which the wrist look corrects. The third attempt picked,
+carried and placed the block in the bowl; the later ones hit the faults listed above before they
+were understood. Table and chain droop: the model tip reads 0-18 mm above the table at contact
+depending on reach (`sag_per_m`, `sag_from_x`), and the contact guard covers the rest.
+
+## Parameters (defaults in `expert_node.py`)
+
+Topics and services: `image_topic`, `wrist_topic`, `state_topic`, `command_topic`,
+`enable_service`, `target_topic`, `reset_service`, `truth_topic`; model: `scene`, `extrinsics`,
+`camera_info`, `wrist_info`, `camera_model` (info|scene); motion: `home`, `speed`, `carry_speed`,
+`hover_z`, `servo_z`, `carry_z`, `grasp_tip_z`, `grasp_margin`, `pitch_deg`, `open_angle`,
+`floor`, `descent_step`, `contact_guard`, `sag_per_m`, `sag_from_x`, `keep_roll`; bowl:
+`bowl_xy`, `bowl_radius`, `bowl_drop_z`, `bowl_pitch_deg`, `place_z`; checks: `closed_on_air`,
+`grip_max`, `servo_max`; run: `episodes`, `record`, `finish_recorder`, `variation`, `seed`,
+`save_images`, `dry_run`.
