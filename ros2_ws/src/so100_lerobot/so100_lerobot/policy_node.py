@@ -58,6 +58,7 @@ class PolicyNode(Node):
         self.ramp_steps = g('ramp_steps', 30)
         self.n_action_steps = g('n_action_steps', 0)   # 0: the checkpoint's (the whole chunk); smaller replans more often
         self.stale = g('stale', 0.5)                   # s; older inputs pause the loop
+        self.log_every = g('log_every', 5.0)           # s between progress lines
         if not self.checkpoint:
             raise SystemExit('checkpoint parameter is required')
 
@@ -161,7 +162,7 @@ class PolicyNode(Node):
         obs = {'observation.state': torch.from_numpy(self.q).unsqueeze(0)}
         for c in self.cameras:
             rgb = self.images[c][0]
-            obs['observation.images.' + c] = torch.from_numpy(np.ascontiguousarray(rgb)).permute(2, 0, 1).float().div_(255.0).unsqueeze(0)
+            obs['observation.images.' + c] = torch.from_numpy(np.array(rgb, dtype=np.uint8, copy=True)).permute(2, 0, 1).float().div_(255.0).unsqueeze(0)
         obs['task'] = [self.task]
         t0 = time.time()
         with torch.no_grad():
@@ -188,9 +189,9 @@ class PolicyNode(Node):
         if not self.dry_run:
             self.cmd_pub.publish(msg)
         self.step += 1
-        if self.step % int(self.rate * 5) == 0:
-            self.get_logger().info('step %d: cmd %s  raw %s  infer %.0f ms' % (
-                self.step, np.round(cmd, 3), np.round(target, 3), 1000 * self.t_infer[-1]))
+        if self.step == 1 or self.step % max(1, int(self.rate * self.log_every)) == 0:
+            self.get_logger().info('step %d: state %s  raw %s  cmd %s  infer %.0f ms' % (
+                self.step, np.round(self.q, 3), np.round(target, 3), np.round(cmd, 3), 1000 * self.t_infer[-1]))
         if self.step >= self.max_steps:
             self._stop('max_steps reached')
 
@@ -200,12 +201,15 @@ def main(args=None):
     node = PolicyNode()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
         pass
     finally:
         node._stop('shutdown')
-        node.destroy_node()
-        rclpy.shutdown()
+        try:
+            node.destroy_node()
+            rclpy.try_shutdown()
+        except Exception:
+            pass
 
 
 if __name__ == '__main__':
