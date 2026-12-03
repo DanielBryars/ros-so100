@@ -169,7 +169,15 @@ away (`tools/training/train_act.py`, ~50 min on the RTX 3080 Ti) as a smoke test
 20 episodes recorded (16931 frames; one verify said the block was not in the bowl). Ten in-bowl
 reset grasps closed on air at the bowl's new spot before their retry got the block, so the in-bowl
 grasp now has the same touch-steered search as the table grasp (12 mm inward, then 12 mm outward of
-the first spot). `_v2`: 19 of 20 (17278 frames). Three datasets, 48 episodes, in one afternoon.
+the first spot). `_v2`: 19 of 20 (17278 frames); its one miss was a false verdict (the block
+landed on the bowl's own highlight, so the brightness gain was small): the verify now also
+accepts the in-bowl block detector. The in-bowl wrist look is off by default (`bowl_look`): the
+bowl's shiny interior kept passing as the block, while the overhead estimate plus the touch retries
+got every reset in the end. `_v3` (20) followed. The 20k-step ACT smoke run on `_v0` finished
+(loss 0.0625, `outputs/train/so100_real_expert_v0_20261203_151105/final`), and
+`tools/training/check_checkpoint.py` loads it and predicts plausible radians (0.2 rad error on a
+home-pose frame), so dataset, trainer, checkpoint and loader agree end to end. Next: merge the
+batches, train properly, and build the policy node.
 
 ## Contact from servo load (3 Dec 2026)
 
