@@ -79,7 +79,8 @@ class Expert(Node):
         self.grasp_margin = p('grasp_margin', 0.008).value  # gap between the fixed jaw tip point and the block face (3 mm put the jaw on the block's edge)
         self.closed_on_air = p('closed_on_air', 0.03).value # gripper angle below which nothing was grasped
         self.contact_guard = p('contact_guard', 0.006).value
-        self.load_guard = p('load_guard', 0.08).value       # contact when a shoulder/elbow/wrist load (fraction of full torque, joint_states effort) steps by this much; 0 disables
+        self.load_guard = p('load_guard', 0.06).value       # contact when the shoulder_lift + elbow_flex loads (fraction of full torque, joint_states effort) move this far away from their gravity-holding direction relative to a few samples earlier; 0 disables
+        self.grasp_to_table = p('grasp_to_table', True).value   # descend for the grasp until the fixed jaw tip touches the table (contact guard), not to a computed height
         self.touch_test = p('touch_test', [0.0, 0.0]).value # non-zero (x, y): no episode, just descend onto the table there and report what each contact guard saw
         self.touch_roll = p('touch_roll', 0.0).value        # wrist roll for the touch test (the grasp uses about 1.2 across a block along y)
         self.descent_step = p('descent_step', 0.004).value
@@ -417,19 +418,25 @@ class Expert(Node):
     def descend(self, xy, z_from, z_to, pitch, roll, grip):
         """Straight down with the fixed jaw tip, re-solving IK each step; stops early on contact.
 
-        Two contact guards run together. Load: a step in the measured load on the shoulder, elbow
-        or wrist relative to the load a few samples earlier (gravity load drifts slowly over a
-        descent; a touch makes the position loop push, and the Feetech load register is linear in
-        torque). Lag: the measured tip height falling behind the command. Either is confirmed by
-        holding the command still: a step that persists with nothing moving is a touch, one that
-        decays was the velocity cap. The load guard is the earlier of the two by design: the lag
-        guard needs the arm to stall by `contact_guard` first."""
+        Two contact guards run together. Load: on a touch the position loop pushes, so the
+        shoulder_lift and elbow_flex loads move away from the sign they hold gravity with (the
+        Feetech load register is linear in torque; the sim publishes actuator force the same way).
+        The metric is that movement, summed over the two joints, relative to the median load a few
+        samples earlier; free-descent events (the stick-slip when the arm starts moving, gravity
+        load changing with reach) move the other way or are a third the size (real traces, 3 Dec:
+        contact ramps 0.015 per step per joint, free events up to 0.03 summed). Lag: the measured
+        tip height falling behind the command. Either is confirmed by holding the command still:
+        a step that persists with nothing moving is a touch, one that decays was the velocity cap.
+        The load guard fires within two or three steps of the touch; the lag guard needs the arm to
+        stall by `contact_guard` first, by which time the chain has deflected 1-2 cm under 10 %
+        torque, so it is the backup."""
         q, _ = self.kin.ik([xy[0], xy[1], z_from], pitch, roll, grip)
         lag0 = None
         loads = []
         peak = 0.0
         z = z_from
         self.trace = []
+        hold_sign = None   # +1/-1: sign shoulder_lift carries gravity with at the start of the descent
         while z > z_to + 1e-6:
             z = max(z_to, z - self.descent_step)
             q, err = self.kin.ik([xy[0], xy[1], z], pitch, roll, grip, seed=q)
@@ -442,16 +449,19 @@ class Expert(Node):
             if load is not None:
                 loads.append(load)
                 self.trace.append((z, self.tip_z_measured(), *load))
+            if hold_sign is None and len(loads) >= 3:
+                m0 = float(np.median([l[0] for l in loads]))
+                hold_sign = 1.0 if m0 >= 0 else -1.0
             base = np.median(loads[-10:-3], axis=0) if len(loads) >= 7 else None
-            dev = float(np.max(np.abs(loads[-1] - base))) if base is not None else 0.0
+            push = (lambda l: float(hold_sign * ((base[0] - l[0]) + (base[1] - l[1])))) if base is not None else (lambda l: 0.0)
+            dev = push(loads[-1]) if base is not None else 0.0
             if self.load_guard > 0 and base is not None and dev > self.load_guard:
                 self.hold(q, 0.15)
                 load = self.arm_load()
-                dev2 = float(np.max(np.abs(load - base))) if load is not None else 0.0
+                dev2 = push(load) if load is not None else 0.0
                 if dev2 > self.load_guard:
-                    j = JOINTS[LOAD_JOINTS[int(np.argmax(np.abs(load - base)))]]
-                    self.log.info('contact at tip z %.3f (load step %.2f on %s after holding, %.2f -> %.2f; model lag %.1f mm): stopping descent' % (
-                        z, dev2, j, base[LOAD_JOINTS.index(JOINTS.index(j))], load[LOAD_JOINTS.index(JOINTS.index(j))], (self.tip_z_measured() - z) * 1000))
+                    self.log.info('contact at tip z %.3f (push %.2f after holding: shoulder_lift %+.3f -> %+.3f, elbow_flex %+.3f -> %+.3f; model lag %.1f mm): stopping descent' % (
+                        z, dev2, base[0], load[0], base[1], load[1], (self.tip_z_measured() - z) * 1000))
                     self.last_contact = ('load', z, dev2, peak)
                     return q, z
                 loads = []   # a transient: re-baseline
@@ -641,7 +651,18 @@ class Expert(Node):
         self.recorder('start')
         self.sleep(self.vary(0.3, 0.2))
         self.move(q_hover, speed=speed)
-        q, z = self.descend(tip_xy, hover_z, grasp_z, pitch, roll, self.open_angle)
+        if self.grasp_to_table:
+            # the fixed jaw tip is 8 mm outside the block, so it meets the table, not the block; stop on
+            # contact and ease the push off (the chain deflects under load) before closing
+            q, z = self.descend(tip_xy, hover_z, grasp_z - 0.025, pitch, roll, self.open_angle)
+            if self.last_contact[0] is not None:
+                z = max(z, self.tip_z_measured() + 0.002)
+                q, _ = self.kin.ik([*tip_xy, z], pitch, roll, self.open_angle, seed=q)
+                self.hold(q, 0.2)
+            else:
+                self.log.warning('grasp descent reached %.3f without a contact: closing there' % z)
+        else:
+            q, z = self.descend(tip_xy, hover_z, grasp_z, pitch, roll, self.open_angle)
         q = self.set_gripper(q, GRIPPER_CLOSED, until_still=True)
         grip = float(self.q[5])
         self.show(self.dbg_wrist, self.fresh_wrist_image(), 'ep%03d_grasp_wrist' % n)
