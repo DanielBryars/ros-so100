@@ -56,7 +56,7 @@ class Expert(Node):
         self.wrist_info = p('wrist_info', os.path.join(os.path.dirname(default_ext), 'wrist_cam.yaml') if default_ext else '').value
         self.wrist_topic = p('wrist_topic', '/wrist_cam/image_raw').value
         self.servo = p('servo', True).value                 # correct the grasp from the wrist camera before descending
-        self.servo_z = p('servo_z', 0.12).value             # fixed jaw tip height for the wrist-camera look
+        self.servo_heights = list(p('servo_heights', [0.12, 0.06]).value)   # wrist-camera look heights, high to low: the chain error changes as the arm reaches down
         self.servo_max = p('servo_max', 0.04).value         # largest correction accepted (m)
         self.grip_max = p('grip_max', 0.5).value            # gripper angle above which the jaws closed on more than the block (a square grasp of the Duplo reads about 0.39 in the sim: the pads touch well inboard of the jaw tips)
         self.image_topic = p('image_topic', '/overhead_cam/image_raw').value
@@ -528,18 +528,22 @@ class Expert(Node):
         speed = self.vary(self.speed, 0.1)
         if self.wcam is not None:
             # look from above with the wrist camera and shift the whole plan by what it sees
-            q_look, err, look_tip = self.look_pose(block.xy, self.servo_z, pitch, roll, q_hover)
-            if err > 0.02:   # the look only needs a known pose, not an exact one
+            q_look = q_hover
+            looks = 0
+            for z_look in self.servo_heights:
+              q_look, err, look_tip = self.look_pose(block.xy, z_look, pitch, roll, q_look)
+              if err > 0.02:   # the look only needs a known pose, not an exact one
                 self.log.warning('centred look pose unreachable (%.0f mm); looking from above the block instead' % (err * 1000))
-                q_look, err = self.kin.ik([*tip_xy, self.servo_z], pitch, roll, self.open_angle, seed=q_hover)
+                q_look, err = self.kin.ik([*tip_xy, z_look], pitch, roll, self.open_angle, seed=q_hover)
                 if err > 0.02:
                     raise Failure('look pose unreachable (%.1f mm)' % (err * 1000))
-            why = self.kin.check(q_look, self.floor)
-            if why:
+              why = self.kin.check(q_look, min(self.floor, z_look - 0.02))
+              if why:
                 raise Failure('look pose: ' + why)
-            self.move(q_look, speed=speed)
-            for attempt in range(2):
-                seen, det, whole = self.wrist_look(block.xy, block.yaw, 'ep%03d_look%d' % (n, attempt))
+              self.move(q_look, speed=speed)
+              for attempt in range(2):
+                looks += 1
+                seen, det, whole = self.wrist_look(block.xy, block.yaw, 'ep%03d_look%d' % (n, looks))
                 if seen is None:
                     self.log.warning('wrist camera: block not found (%s); keeping the overhead estimate' % ('no blob near the expected pixel' if det is None else 'ray not downward'))
                     break
@@ -547,8 +551,8 @@ class Expert(Node):
                 # a block cut by the image border has a biased centroid along its length, but its two
                 # long edges still give the position across the jaws, which is what the grasp needs
                 delta = full if whole else float(full @ along) * along
-                self.log.info('wrist look %d: block seen at (%.3f, %.3f): %.1f mm from the overhead estimate, %.1f mm across the jaws, %s (%d px blob at %s)' % (
-                    attempt, seen[0], seen[1], np.linalg.norm(full) * 1000, float(full @ along) * 1000,
+                self.log.info('wrist look %d at %.2f m: block seen at (%.3f, %.3f): %.1f mm from the overhead estimate, %.1f mm across the jaws, %s (%d px blob at %s)' % (
+                    looks, z_look, seen[0], seen[1], np.linalg.norm(full) * 1000, float(full @ along) * 1000,
                     'whole block in view' if whole else 'cut by the frame edge', det.area_px, tuple(int(v) for v in det.pixel)))
                 if np.linalg.norm(delta) > self.servo_max:
                     self.log.warning('wrist correction %.0f mm exceeds servo_max; ignoring it' % (np.linalg.norm(delta) * 1000))
@@ -557,10 +561,11 @@ class Expert(Node):
                 block.xy = block.xy + delta
                 if np.linalg.norm(delta) < 0.003:
                     break
-                q_look, _, _ = self.look_pose(block.xy, self.servo_z, pitch, roll, q_look)
+                q_look, _, _ = self.look_pose(block.xy, z_look, pitch, roll, q_look)
                 self.move(q_look, speed=speed)
             sag = max(0.0, tip_xy[0] - self.sag_from_x) * self.sag_per_m
             grasp_z = self.grasp_tip_z + sag
+            hover_z = min(hover_z, max(self.servo_heights[-1], grasp_z + 0.03))   # no point climbing back above the last look
             q_hover, err = self.kin.ik([*tip_xy, hover_z], pitch, roll, self.open_angle, seed=q_look)
             if err > 0.003:
                 raise Failure('corrected hover pose unreachable (%.1f mm)' % (err * 1000))
