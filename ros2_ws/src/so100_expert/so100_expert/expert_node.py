@@ -124,6 +124,7 @@ class Expert(Node):
         self.effort = None
         self.last_contact = (None, 0.0, 0.0, 0.0)
         self.yaw_disagrees = False
+        self.reset_count = 100   # image tags for resets done from the scene wait
         self.image = None
         self.wrist_image = None
         self.create_subscription(JointState, self.state_topic, self._on_state, 1)
@@ -596,6 +597,7 @@ class Expert(Node):
     def wait_for_scene(self):
         """Block on the table outside the bowl, and the bowl. Polls until both are seen."""
         last = 0
+        last_reset = 0.0
         if not self.dry_run and self.q is not None and np.abs(self.q[:5] - self.home[:5]).max() > 0.1:
             self.move(self.home)     # the arm would hide the block from the overhead camera
         while rclpy.ok():
@@ -606,6 +608,16 @@ class Expert(Node):
             self.show(self.dbg_overhead_mask, self.per.debug_overhead(img, block, bowl, self.bowl_radius + 0.03))
             if block is not None and bowl is not None:
                 return img, block, bowl
+            if block is None and bowl is not None and self.robot_reset and not self.dry_run and time.time() - last_reset > 20:
+                # nothing on the table: if the block is in the bowl, get it out ourselves
+                last_reset = time.time()
+                try:
+                    self.reset_block(self.reset_count)
+                    self.reset_count += 1
+                    continue
+                except Failure as e:
+                    self.log.info('waiting: %s' % e)
+                    self.move(self.home)
             if time.time() - last > 5:
                 self.log.info('waiting: block %s, bowl %s' % ('seen' if block else 'not seen', 'seen' if bowl else 'not seen'))
                 last = time.time()
