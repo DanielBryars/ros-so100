@@ -9,7 +9,6 @@
 # bowl afterwards. The expert's reset (`expert.sh real -p episodes:=0 -p robot_reset:=true`) takes
 # the block out of the bowl and puts it down at a random spot and heading; if the block is already
 # on the table (after a failed trial) it stays where it is. Needs the driver and cameras running.
-set -u
 CK=${1:?checkpoint}; N=${2:-5}; OUT=${3:-$HOME/claude-scratch/policy_eval_$(date +%Y%m%d_%H%M%S)}; shift 3 2>/dev/null || shift $#
 source /opt/ros/lyrical/setup.bash; source "$(dirname "$0")/../ros2_ws/install/setup.bash"
 cd "$(dirname "$0")/.."
