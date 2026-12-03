@@ -95,7 +95,7 @@ def _world_rect(cam, lab, i, cent, z):
 
 class Perception:
     def __init__(self, cam, workspace=((0.10, 0.42), (-0.33, 0.33)),
-                 block_hsv=((0, 0, 150), (180, 60, 255)), bowl_hsv=((90, 80, 60), (130, 255, 255))):
+                 block_hsv=((0, 0, 150), (180, 95, 255)), bowl_hsv=((90, 80, 60), (130, 255, 255))):
         self.cam = cam
         self.workspace = workspace
         self.block_hsv = block_hsv
