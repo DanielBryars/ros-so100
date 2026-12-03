@@ -422,18 +422,18 @@ class Expert(Node):
         shoulder_lift and elbow_flex loads move away from the sign they hold gravity with (the
         Feetech load register is linear in torque; the sim publishes actuator force the same way).
         The metric is that movement, summed over the two joints, relative to the median load a few
-        samples earlier; free-descent events (the stick-slip when the arm starts moving, gravity
-        load changing with reach) move the other way or are a third the size (real traces, 3 Dec:
-        contact ramps 0.015 per step per joint, free events up to 0.03 summed). Lag: the measured
-        tip height falling behind the command. Either is confirmed by holding the command still:
-        a step that persists with nothing moving is a touch, one that decays was the velocity cap.
-        The load guard fires within two or three steps of the touch; the lag guard needs the arm to
-        stall by `contact_guard` first, by which time the chain has deflected 1-2 cm under 10 %
-        torque, so it is the backup."""
+        samples earlier; it fires on two consecutive samples above `load_guard`. Real traces
+        (3 Dec): a touch ramps the push by 0.03-0.05 per sample and it keeps growing while the
+        command advances; free-descent events (the stick-slip when the arm starts moving, gravity
+        load changing with reach) push the other way or reach 0.03 at most. Holding the command
+        still to confirm does not work here: with the goal stationary the elbow load relaxes within
+        a sample, which looked like a transient. Lag: the measured tip height falling behind the
+        command by `contact_guard` relative to a few samples earlier, confirmed by holding the
+        command still (the stick-slip at the start of a descent lags 10-15 mm and then catches up;
+        a touch does not). The chain deflects 1-2 cm under 10 % torque, so the measured height
+        keeps following the command after a touch and the lag guard is late: it is the backup."""
         q, _ = self.kin.ik([xy[0], xy[1], z_from], pitch, roll, grip)
-        lag0 = None
-        loads = []
-        peak = 0.0
+        lags, loads, pushes = [], [], []
         z = z_from
         self.trace = []
         hold_sign = None   # +1/-1: sign shoulder_lift carries gravity with at the start of the descent
@@ -444,44 +444,33 @@ class Expert(Node):
                 raise Failure('unreachable at z %.3f (ik error %.1f mm)' % (z, err * 1000))
             self.send(q)
             self.sleep(1.0 / self.rate)
-            lag = self.tip_z_measured() - z
+            lags.append(self.tip_z_measured() - z)
             load = self.arm_load()
             if load is not None:
                 loads.append(load)
                 self.trace.append((z, self.tip_z_measured(), *load))
-            if hold_sign is None and len(loads) >= 3:
-                m0 = float(np.median([l[0] for l in loads]))
-                hold_sign = 1.0 if m0 >= 0 else -1.0
-            base = np.median(loads[-10:-3], axis=0) if len(loads) >= 7 else None
-            push = (lambda l: float(hold_sign * ((base[0] - l[0]) + (base[1] - l[1])))) if base is not None else (lambda l: 0.0)
-            dev = push(loads[-1]) if base is not None else 0.0
-            if self.load_guard > 0 and base is not None and dev > self.load_guard:
-                self.hold(q, 0.15)
-                load = self.arm_load()
-                dev2 = push(load) if load is not None else 0.0
-                if dev2 > self.load_guard:
-                    self.log.info('contact at tip z %.3f (push %.2f after holding: shoulder_lift %+.3f -> %+.3f, elbow_flex %+.3f -> %+.3f; model lag %.1f mm): stopping descent' % (
-                        z, dev2, base[0], load[0], base[1], load[1], (self.tip_z_measured() - z) * 1000))
-                    self.last_contact = ('load', z, dev2, peak)
+                if hold_sign is None and len(loads) >= 3:
+                    hold_sign = 1.0 if float(np.median([l[0] for l in loads])) >= 0 else -1.0
+                base = np.median(loads[-10:-3], axis=0) if len(loads) >= 7 else None
+                push = float(hold_sign * ((base[0] - load[0]) + (base[1] - load[1]))) if base is not None else 0.0
+                pushes.append(push)
+                if self.load_guard > 0 and len(pushes) >= 2 and min(pushes[-2:]) > self.load_guard:
+                    self.log.info('contact at tip z %.3f (push %.2f, %.2f on consecutive samples: shoulder_lift %+.3f -> %+.3f, elbow_flex %+.3f -> %+.3f; model lag %.1f mm): stopping descent' % (
+                        z, pushes[-2], pushes[-1], base[0], load[0], base[1], load[1], lags[-1] * 1000))
+                    self.last_contact = ('load', z, pushes[-1], max(pushes[:-6] or [0.0]))
                     return q, z
-                loads = []   # a transient: re-baseline
-                peak = max(peak, dev2)
-                continue
-            peak = max(peak, dev)   # largest step seen in free descent, for tuning load_guard
-            if lag0 is None or len(lag0) < 6:
-                lag0 = (lag0 or []) + [lag]
-            elif lag - float(np.median(lag0)) > self.contact_guard:
-                # the arm is behind the command: a touch, or just the driver's velocity cap. Hold the
+            if len(lags) >= 7 and lags[-1] - float(np.median(lags[-10:-3])) > self.contact_guard:
+                # the arm is behind the command: a touch, or the stick-slip / velocity cap. Hold the
                 # command still and look again: a lag that persists with nothing moving is a touch.
                 self.hold(q, 0.4)
-                lag = self.tip_z_measured() - z
-                if lag - float(np.median(lag0)) > self.contact_guard:
-                    self.log.info('contact at tip z %.3f (model lag %.1f mm after holding; largest load step seen %.2f): stopping descent' % (z, (lag - np.median(lag0)) * 1000, peak))
-                    self.last_contact = ('lag', z, lag - float(np.median(lag0)), peak)
+                lag_now = self.tip_z_measured() - z
+                if lag_now - float(np.median(lags[-10:-3])) > self.contact_guard:
+                    self.log.info('contact at tip z %.3f (model lag %.1f mm after holding; largest push seen %.2f): stopping descent' % (z, (lag_now - np.median(lags[-10:-3])) * 1000, max(pushes[:-6] or [0.0])))
+                    self.last_contact = ('lag', z, lag_now - float(np.median(lags[-10:-3])), max(pushes[:-6] or [0.0]))
                     return q, z
-                lag0 = None   # it caught up: re-baseline and carry on
+                lags = []   # it caught up: re-baseline and carry on
         self.hold(q, 0.25)
-        self.last_contact = (None, z, 0.0, peak)
+        self.last_contact = (None, z, 0.0, max(pushes or [0.0]))
         return q, z
 
     def touch_table(self, xy):
@@ -500,7 +489,7 @@ class Expert(Node):
         which, z, size, peak = self.last_contact
         self.log.info('touch trace (z_cmd z_meas | load shoulder_lift elbow_flex wrist_flex):\n' + '\n'.join(
             '  %+.3f %+.3f | %+.3f %+.3f %+.3f' % row for row in self.trace))
-        self.log.info('touch test: %s at commanded tip z %.3f (measured tip z %.3f); largest free-descent load step %.2f; load now %s' % (
+        self.log.info('touch test: %s at commanded tip z %.3f (measured tip z %.3f); largest free-descent push %.2f; load now %s' % (
             'no contact detected' if which is None else which + ' guard fired', z, self.tip_z_measured(), peak, np.round(self.arm_load(), 3).tolist() if self.arm_load() is not None else None))
         self.move(q_hover, floor=-0.05)
         self.move(self.home)
