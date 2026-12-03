@@ -116,6 +116,21 @@ warned about. Another real failure mode seen: the overhead camera's auto white b
 yellow and halved the block's mask; the saturation bound is 95 now, but locking the RealSense
 white balance and exposure would be better for the dataset as well.
 
+## A block on its side, and retries steered by touch
+
+The overhead rectangle's short side in metres says how the block lies: 31-34 mm is upright, 19-25 mm
+is lying on a long side (19 mm across the jaws, 32 mm tall, no studs on top). The detection
+carries width, height and a studs flag, and the plan, the wrist-look silhouette and the grasp use
+them, so a fallen block is picked across its 19 mm thickness and dropped in the bowl like any
+other. The sim lays the block on its side with `sim.launch.py block_side:=true`.
+
+The looks' estimate is sometimes 1-3 cm off in a pose-dependent way (3 Dec: the 12 cm look right
+and the 6 cm look wrong at one place, the reverse at another), so the grasp no longer arbitrates
+between them: the touch does. A contact at block height means the jaw is on the block: back up,
+move the tip 15 mm outward (away from the moving jaw) and descend again. Closing on air after a
+table contact means the block is not between the jaws: move 12 mm inward and try again. Three
+goes, all inside the recorded episode (bad picks are acceptable in the demonstrations).
+
 ## Contact from servo load (3 Dec 2026)
 
 The Feetech load register (published by the driver as `effort`, fraction of full torque; the sim
