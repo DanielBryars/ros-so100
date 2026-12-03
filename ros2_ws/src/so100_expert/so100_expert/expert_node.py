@@ -797,6 +797,16 @@ class Expert(Node):
             raise Failure('reset: bowl not seen')
         z0 = self.bowl_floor_z
         det = self.per.find_block_in_bowl(img, bowl.xy, self.bowl_radius, z0 + DUPLO_HEIGHT)
+        use_look = self.wcam is not None
+        if self.truth_topic:
+            # sim: its container is light grey, which the brightness detector cannot tell from the
+            # block, and the reset is not part of the demonstration, so take the true pose
+            self.truth_note()
+            if self.truth is not None and self.truth_yaw is not None:
+                from so100_expert.perception import Detection
+                pt = self.truth[0].point
+                det = Detection(np.array([pt.x, pt.y]), math.radians(self.truth_yaw), det.pixel if det else (0.0, 0.0), det.area_px if det else 0, (0.0, 0.0))
+                use_look = False
         if det is None:
             raise Failure('reset: no block seen in the bowl')
         self.show(self.dbg_overhead, self.per.annotate(img, det, bowl), 'reset%03d_before' % n)
@@ -806,7 +816,7 @@ class Expert(Node):
             n, det.xy[0], det.xy[1], math.degrees(det.yaw), det.area_px, roll, self.truth_note()))
         speed = self.speed
         block_xy = det.xy.copy()
-        if self.wcam is not None:
+        if use_look:
             q_look, err, _ = self.look_pose(block_xy, z0 + 0.12, pitch, roll, self.home, z0=z0)
             if err <= 0.02 and not self.kin.check(q_look, self.floor):
                 self.move(q_look, speed=speed)
