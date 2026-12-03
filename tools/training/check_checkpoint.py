@@ -23,12 +23,14 @@ def main():
     p.add_argument('checkpoint')
     p.add_argument('--frames', default='0,60,120', help='dataset frame indices to predict on')
     p.add_argument('--device', default='cuda' if torch.cuda.is_available() else 'cpu')
+    p.add_argument('--dataset', default='', help='dataset to take frames from (default: the first the checkpoint was trained on)')
     args = p.parse_args()
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
     meta = load_metadata(args.checkpoint)
     policy, pre, post = load_act(args.checkpoint, args.device)
-    ds = LeRobotDataset(meta['dataset_repo_id'], root=meta.get('dataset_root'))
+    repo = args.dataset or meta['dataset_repo_id'].split(',')[0]   # a multi-dataset run names them comma-separated
+    ds = LeRobotDataset(repo, root=meta.get('dataset_root') or None)
     print(f"checkpoint step {meta['step']} on {meta['dataset_repo_id']} ({len(ds)} frames), commit {meta['ros_so100_commit']}")
     print(f"units: {meta['units']}")
     print(f"state names: {meta['state_names']}")
