@@ -594,6 +594,8 @@ class Expert(Node):
         self.log.info('episode %d: block at (%.3f, %.3f) yaw %.0f deg, %d px; bowl at (%.3f, %.3f)' % (
             n, block.xy[0], block.xy[1], math.degrees(block.yaw), block.area_px, bowl.xy[0], bowl.xy[1]))
         bright0 = self.per.bright_near(img, bowl.xy, self.bowl_radius)
+        if block.area_px < 900:
+            self.log.warning('block blob is only %d px: it may be lying on its side (an upright block is 1200-1550 px); the grasp assumes upright' % block.area_px)
         msg = PointStamped()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.header.frame_id = 'base'
@@ -668,6 +670,11 @@ class Expert(Node):
                     'whole block in view' if whole else 'cut by the frame edge', det.area_px, tuple(int(v) for v in det.pixel)))
                 if np.linalg.norm(delta) > self.servo_max:
                     self.log.warning('wrist correction %.0f mm exceeds servo_max; ignoring it' % (np.linalg.norm(delta) * 1000))
+                    break
+                if z_look < 0.09 and np.linalg.norm(delta) > 0.010:
+                    # the low look refines by a few mm; a large disagreement with the 12 cm look has
+                    # always been the low look's fault (a fallen block, a blob with extras: 3 Dec)
+                    self.log.warning('low look disagrees with the 12 cm look by %.0f mm; keeping the 12 cm estimate' % (np.linalg.norm(delta) * 1000))
                     break
                 tip_xy = tip_xy + delta
                 block.xy = block.xy + delta
@@ -910,11 +917,18 @@ class Expert(Node):
             raise Failure('reset: no reachable spot in reset_area')
         self.move(q_above, speed=self.carry_speed, floor=-0.01)
         q, z = self.descend(xy, self.carry_z, -0.02, pitch, roll2, GRIPPER_CLOSED)
+        if self.last_contact[0] is not None:
+            # ease the push off before opening: pressed into the table at full chain deflection and
+            # then dragged sideways, the block ended on its side (3 Dec)
+            z_meas = self.tip_z_measured()
+            z = (z if z_meas > z else z_meas) + 0.004
+            q, _ = self.kin.ik([*xy, z], pitch, roll2, GRIPPER_CLOSED, seed=q)
+            self.hold(q, 0.2)
         self.set_gripper(q, self.open_angle, until_still=True)
         self.kin.set(q)
         h2 = self.kin.jaw_heading()
         xy_up = xy + self.release_step * np.array([math.cos(h2), math.sin(h2)])
-        q_side, err = self.kin.ik([*xy_up, z], pitch, roll2, self.open_angle, seed=q)
+        q_side, err = self.kin.ik([*xy_up, z + 0.010], pitch, roll2, self.open_angle, seed=q)
         if err < 0.005:
             self.move(q_side, speed=speed, floor=-0.02)
         else:
