@@ -124,3 +124,12 @@ from the chunk queue. Logs: `~/claude-scratch/policy_live1.log`, frames `policy_
 block was already in the bowl; the scorer now requires a block on the table before the trial and a
 gain of at least 300 px in the bowl's block blob (the bowl's own highlight reads ~1300 px). The
 in-bowl reset grasp failed twice in five at this bowl position (0.263, -0.200); see the next entry.
+
+## E7. Faster arm (3 Dec 2026, from 22:30)
+
+Change: follower driver `max_velocity` 0.5 -> 1.5 rad/s (launch arg; `max_lag` 0.2 and torque
+limit 400 unchanged), expert real `speed` 0.4 -> 1.0 and `carry_speed` 0.4 -> 0.8 rad/s, in-bowl
+pick with the gripper straight down (`bowl_pick_pitch_deg` 0). Daniel also screwed the arm's base
+down at about 22:45 (it had been shifting under load; the overhead registration of 30 Nov was
+made with the base where it then stood, so a small offset is possible from here on). Protocol:
+two touch tests at the new cap, then three episodes with robot resets, timed. Results below.
