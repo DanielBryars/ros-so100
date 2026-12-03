@@ -79,7 +79,8 @@ class Expert(Node):
         self.grasp_margin = p('grasp_margin', 0.008).value  # gap between the fixed jaw tip point and the block face (3 mm put the jaw on the block's edge)
         self.closed_on_air = p('closed_on_air', 0.03).value # gripper angle below which nothing was grasped
         self.contact_guard = p('contact_guard', 0.006).value
-        self.load_guard = p('load_guard', 0.06).value       # contact when the shoulder_lift + elbow_flex loads (fraction of full torque, joint_states effort) move this far away from their gravity-holding direction relative to a few samples earlier; 0 disables
+        self.load_guard = p('load_guard', 0.05).value       # contact when the shoulder_lift + elbow_flex loads (fraction of full torque, joint_states effort) move this far away from their gravity-holding direction relative to a few samples earlier, on two consecutive samples; 0 disables
+        self.load_guard_elbow = p('load_guard_elbow', 0.02).value   # ... and the elbow alone by this much: the shoulder's gravity load also falls as the arm reaches down, the elbow's does not (real traces); 0 for the sim, whose elbow does not push on a touch
         self.grasp_to_table = p('grasp_to_table', True).value   # descend for the grasp until the fixed jaw tip touches the table (contact guard), not to a computed height
         self.touch_test = p('touch_test', [0.0, 0.0]).value # non-zero (x, y): no episode, just descend onto the table there and report what each contact guard saw
         self.touch_roll = p('touch_roll', 0.0).value        # wrist roll for the touch test (the grasp uses about 1.2 across a block along y)
@@ -422,10 +423,12 @@ class Expert(Node):
         shoulder_lift and elbow_flex loads move away from the sign they hold gravity with (the
         Feetech load register is linear in torque; the sim publishes actuator force the same way).
         The metric is that movement, summed over the two joints, relative to the median load a few
-        samples earlier; it fires on two consecutive samples above `load_guard`. Real traces
-        (3 Dec): a touch ramps the push by 0.03-0.05 per sample and it keeps growing while the
-        command advances; free-descent events (the stick-slip when the arm starts moving, gravity
-        load changing with reach) push the other way or reach 0.03 at most. Holding the command
+        samples earlier; it fires on two consecutive samples above `load_guard` in which the elbow's
+        share also exceeds `load_guard_elbow`. Real traces (3 Dec): a touch ramps the push by
+        0.03-0.05 per sample on both joints and it keeps growing while the command advances;
+        free-descent events (the stick-slip when the arm starts moving, the shoulder's gravity
+        load falling as the arm reaches down, up to 0.07 at x 0.28) leave the elbow within 0.01,
+        so the elbow share is what tells a touch from reach. Holding the command
         still to confirm does not work here: with the goal stationary the elbow load relaxes within
         a sample, which looked like a transient. Lag: the measured tip height falling behind the
         command by `contact_guard` relative to a few samples earlier, confirmed by holding the
@@ -452,8 +455,9 @@ class Expert(Node):
                 if hold_sign is None and len(loads) >= 3:
                     hold_sign = 1.0 if float(np.median([l[0] for l in loads])) >= 0 else -1.0
                 base = np.median(loads[-10:-3], axis=0) if len(loads) >= 7 else None
-                push = float(hold_sign * ((base[0] - load[0]) + (base[1] - load[1]))) if base is not None else 0.0
-                pushes.append(push)
+                push_el = float(hold_sign * (base[1] - load[1])) if base is not None else 0.0
+                push = float(hold_sign * (base[0] - load[0])) + push_el if base is not None else 0.0
+                pushes.append(push if push_el > self.load_guard_elbow else min(push, 0.0))
                 if self.load_guard > 0 and len(pushes) >= 2 and min(pushes[-2:]) > self.load_guard:
                     self.log.info('contact at tip z %.3f (push %.2f, %.2f on consecutive samples: shoulder_lift %+.3f -> %+.3f, elbow_flex %+.3f -> %+.3f; model lag %.1f mm): stopping descent' % (
                         z, pushes[-2], pushes[-1], base[0], load[0], base[1], load[1], lags[-1] * 1000))

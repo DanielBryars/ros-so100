@@ -20,7 +20,7 @@ case "$BACKEND" in
   sim)  P=(-p image_topic:=/overhead_cam/image_rect -p wrist_topic:=/wrist_cam/image_rect -p state_topic:=/joint_states
            -p command_topic:=/joint_command -p "enable_service:=''" -p "bowl_xy:=[0.217, -0.225]" -p bowl_radius:=0.05
            -p bowl_drop_z:=0.10 -p place_z:=0.012 -p sag_per_m:=0.0 -p reset_service:=/sim/reset -p truth_topic:=/sim/target_truth
-           -p camera_model:=scene load_guard:=0.04 -p speed:=0.8 -p carry_speed:=0.6) ;;   # no servo velocity cap in the sim
+           -p camera_model:=scene -p load_guard:=0.04 -p load_guard_elbow:=0.0 -p speed:=0.8 -p carry_speed:=0.6) ;;   # no servo velocity cap in the sim
   *) echo "backend must be real or sim"; exit 2 ;;
 esac
 exec "$PY" -u -m so100_expert.expert_node --ros-args "${P[@]}" "$@"
