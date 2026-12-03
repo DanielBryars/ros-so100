@@ -49,7 +49,8 @@ class SimNode(Node):
         self.width = self.declare_parameter('image_width', 640).value
         self.height = self.declare_parameter('image_height', 480).value
         self.block_pos_range = self.declare_parameter('block_pos_range', 0.02).value
-        self.block_yaw = self.declare_parameter('block_yaw', 1000.0).value   # degrees; < 1000 fixes the yaw on reset (diagnostics)
+        from rcl_interfaces.msg import ParameterDescriptor
+        self.block_yaw = float(self.declare_parameter('block_yaw', 1000.0, ParameterDescriptor(dynamic_typing=True)).value)   # degrees; < 1000 fixes the yaw on reset (diagnostics)
         self.mirror = self.declare_parameter('mirror', True).value
         vr_tools = self.declare_parameter(
             'vr_tools_dir', os.environ.get('SO100_VR_TOOLS', DEFAULT_VR_TOOLS)).value
