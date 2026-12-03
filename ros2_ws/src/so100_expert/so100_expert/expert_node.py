@@ -77,7 +77,7 @@ class Expert(Node):
         self.grasp_margin = p('grasp_margin', 0.008).value  # gap between the fixed jaw tip point and the block face (3 mm put the jaw on the block's edge)
         self.closed_on_air = p('closed_on_air', 0.03).value # gripper angle below which nothing was grasped
         self.contact_guard = p('contact_guard', 0.006).value
-        self.descent_step = p('descent_step', 0.003).value
+        self.descent_step = p('descent_step', 0.004).value
         self.floor = p('floor', 0.015).value
         self.bowl_xy = p('bowl_xy', [0.0, 0.0]).value       # non-zero: use instead of detecting the bowl
         self.bowl_drop_z = p('bowl_drop_z', 0.14).value
@@ -139,7 +139,7 @@ class Expert(Node):
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.target_pub = self.create_publisher(PointStamped, self.target_topic, latched)
         self.enable_cli = self.create_client(SetBool, self.enable_service) if self.enable_service else None
-        self.rec = {n: self.create_client(Trigger, '/recorder/' + n) for n in ('start', 'save', 'discard', 'finish')}
+        self.rec = {n: self.create_client(Trigger, '/recorder/' + n) for n in ('start', 'save', 'discard', 'finish', 'status')}
         self.finish_recorder = p('finish_recorder', True).value   # with record: close the dataset when all episodes are done
         self.log = self.get_logger()
 
@@ -347,9 +347,20 @@ class Expert(Node):
         self.log.info('recorder %s: %s' % (name, r.message.splitlines()[0]))
         if not r.success and name == 'start':
             raise Failure('recorder refused to start')
+        if name == 'start' and r.message.startswith('still encoding'):
+            t0 = time.time()      # the start is queued behind the previous episode's encoding: wait for it
+            while time.time() - t0 < 180:
+                self.sleep(0.5)
+                st = self.call(self.rec['status'], Trigger.Request()).message
+                if st.startswith('recording'):
+                    self.log.info('recorder %s after %.0f s of encoding' % (st, time.time() - t0))
+                    return
+                if st.startswith('finished'):
+                    raise Failure('recorder finished while we waited')
+            raise Failure('recorder never started recording')
 
     # ---- motion -------------------------------------------------------------------------------
-    def move(self, target, speed=None, floor=None, settle=0.4, tol=0.03, watch=False):
+    def move(self, target, speed=None, floor=None, settle=0.2, tol=0.03, watch=False):
         """Joint-space straight line, checked in the model before anything is sent."""
         floor = self.floor if floor is None else floor
         self.sleep(0.05)
@@ -514,8 +525,6 @@ class Expert(Node):
         # go
         self.move(self.home)
         self.set_gripper(self.q, self.open_angle, 0.3)
-        self.recorder('start')
-        self.sleep(self.vary(0.3, 0.2))
         speed = self.vary(self.speed, 0.1)
         if self.wcam is not None:
             # look from above with the wrist camera and shift the whole plan by what it sees
@@ -555,6 +564,10 @@ class Expert(Node):
             q_hover, err = self.kin.ik([*tip_xy, hover_z], pitch, roll, self.open_angle, seed=q_look)
             if err > 0.003:
                 raise Failure('corrected hover pose unreachable (%.1f mm)' % (err * 1000))
+        if self.wcam is not None:
+            self.move(self.home, speed=speed)     # the wrist look is the expert's business, not part of the demonstration
+        self.recorder('start')
+        self.sleep(self.vary(0.3, 0.2))
         self.move(q_hover, speed=speed)
         q, z = self.descend(tip_xy, hover_z, grasp_z, pitch, roll, self.open_angle)
         q = self.set_gripper(q, GRIPPER_CLOSED, until_still=True)

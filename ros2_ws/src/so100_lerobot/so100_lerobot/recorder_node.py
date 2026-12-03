@@ -85,7 +85,7 @@ class Recorder(Node):
             self.create_subscription(Image, topic, lambda m, k=key: self._got(k, m), qos_profile_sensor_data)
         self.create_subscription(PointStamped, self.target_topic, lambda m: self._got('target', m), latched)
         for name, fn in (('start', self.srv_start), ('save', self.srv_save), ('discard', self.srv_discard),
-                         ('finish', self.srv_finish)):
+                         ('finish', self.srv_finish), ('status', self.srv_status)):
             self.create_service(Trigger, '/recorder/' + name, fn)
 
         self.dataset = None
@@ -198,6 +198,20 @@ class Recorder(Node):
             self.save()
 
     # ---- episode control ------------------------------------------------------------------------
+    def srv_status(self, request, response):
+        """'recording episode N' | 'encoding' | 'idle, N saved' | 'finished', for scripted callers that
+        queued a start while the previous episode was still encoding."""
+        response.success = True
+        if self.finished:
+            response.message = 'finished'
+        elif self.recording:
+            response.message = 'recording episode %d' % self.saved
+        elif self.saver is not None:
+            response.message = 'encoding'
+        else:
+            response.message = 'idle, %d saved' % self.saved
+        return response
+
     def start(self):
         if self.finished:
             return False, 'dataset already finished'
