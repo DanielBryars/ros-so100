@@ -84,6 +84,8 @@ class Expert(Node):
         self.grasp_to_table = p('grasp_to_table', True).value   # descend for the grasp until the fixed jaw tip touches the table (contact guard), not to a computed height
         self.touch_test = p('touch_test', [0.0, 0.0]).value # non-zero (x, y): no episode, just descend onto the table there and report what each contact guard saw
         self.touch_roll = p('touch_roll', 0.0).value        # wrist roll for the touch test (the grasp uses about 1.2 across a block along y)
+        self.descent_images = p('descent_images', False).value   # with save_images: save overhead and wrist frames at every descent step (diagnostics)
+        self._descent_n = 0
         self.descent_step = p('descent_step', 0.004).value
         self.floor = p('floor', 0.015).value
         self.bowl_xy = p('bowl_xy', [0.0, 0.0]).value       # non-zero: use instead of detecting the bowl
@@ -448,6 +450,13 @@ class Expert(Node):
             self.send(q)
             self.sleep(1.0 / self.rate)
             lags.append(self.tip_z_measured() - z)
+            if self.descent_images and self.save_images:
+                self._descent_n += 1
+                tag = 'descent%03d_z%+04d' % (self._descent_n, int(round(z * 1000)))
+                if self.image is not None:
+                    self.show(self.dbg_overhead, self.image[0], tag + '_overhead')
+                if self.wrist_image is not None:
+                    self.show(self.dbg_wrist, self.wrist_image[0], tag + '_wrist')
             load = self.arm_load()
             if load is not None:
                 loads.append(load)

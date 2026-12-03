@@ -49,6 +49,7 @@ class SimNode(Node):
         self.width = self.declare_parameter('image_width', 640).value
         self.height = self.declare_parameter('image_height', 480).value
         self.block_pos_range = self.declare_parameter('block_pos_range', 0.02).value
+        self.block_yaw = self.declare_parameter('block_yaw', 1000.0).value   # degrees; < 1000 fixes the yaw on reset (diagnostics)
         self.mirror = self.declare_parameter('mirror', True).value
         vr_tools = self.declare_parameter(
             'vr_tools_dir', os.environ.get('SO100_VR_TOOLS', DEFAULT_VR_TOOLS)).value
@@ -123,7 +124,7 @@ class SimNode(Node):
         self.data.qvel[v:v + 6] = 0.0
         r = self.block_pos_range
         self.data.qpos[a:a + 2] += np.random.uniform(-r, r, size=2)
-        yaw = np.random.uniform(-math.pi, math.pi)
+        yaw = np.random.uniform(-math.pi, math.pi) if self.block_yaw >= 1000 else math.radians(self.block_yaw)
         self.data.qpos[a + 3:a + 7] = [math.cos(yaw / 2), 0.0, 0.0, math.sin(yaw / 2)]
         self.mujoco.mj_forward(self.model, self.data)
         self.publish_truth()
