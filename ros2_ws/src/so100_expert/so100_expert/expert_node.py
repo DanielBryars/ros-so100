@@ -649,7 +649,9 @@ class Expert(Node):
             # contact and ease the push off (the chain deflects under load) before closing
             q, z = self.descend(tip_xy, hover_z, grasp_z - 0.025, pitch, roll, self.open_angle)
             if self.last_contact[0] is not None:
-                z = max(z, self.tip_z_measured() + 0.002)
+                # 4 mm, not less: held 2 mm lower, the fixed jaw tip ended level with the block's bottom
+                # lip at the place and hooked it on the way up (sim, 2 of 6 placements)
+                z = max(z, self.tip_z_measured() + 0.004)
                 q, _ = self.kin.ik([*tip_xy, z], pitch, roll, self.open_angle, seed=q)
                 self.hold(q, 0.2)
             else:
