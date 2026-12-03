@@ -360,7 +360,7 @@ class Expert(Node):
             raise Failure('recorder never started recording')
 
     # ---- motion -------------------------------------------------------------------------------
-    def move(self, target, speed=None, floor=None, settle=0.2, tol=0.03, watch=False):
+    def move(self, target, speed=None, floor=None, settle=0.2, tol=0.05, watch=False, wait=1.0):
         """Joint-space straight line, checked in the model before anything is sent."""
         floor = self.floor if floor is None else floor
         self.sleep(0.05)
@@ -384,7 +384,7 @@ class Expert(Node):
             if watch and time.time() - last > 0.5:
                 last = time.time()
                 self.log.info('  carry %3d%%: gripper %.3f%s' % (100 * (k + 1) // len(path), float(self.q[5]), self.truth_note()))
-        end = time.time() + 3.0
+        end = time.time() + wait      # position servos under gravity settle a little short of the target: do not wait long for them
         while time.time() < end and np.abs(self.q[:5] - target[:5]).max() > tol:
             self.send(target)
             self.sleep(1.0 / self.rate)
