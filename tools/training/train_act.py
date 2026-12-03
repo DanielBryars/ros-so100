@@ -99,7 +99,13 @@ def main():
         random.seed(args.seed); np.random.seed(args.seed); torch.manual_seed(args.seed)
     device = torch.device(args.device)
 
-    meta = LeRobotDatasetMetadata(args.dataset, root=args.root)
+    # one dataset, or several comma-separated ones trained together (LeRobot's aggregate_datasets
+    # produced video files that did not match its own metadata on 3 Dec 2026, so we do not merge)
+    repo_ids = [r.strip() for r in args.dataset.split(',') if r.strip()]
+    metas = [LeRobotDatasetMetadata(r, root=args.root) for r in repo_ids]
+    meta = metas[0]
+    total_episodes = sum(m.total_episodes for m in metas)
+    total_frames = sum(m.total_frames for m in metas)
     features = dataset_to_policy_features(meta.features)
     output_features = {k: f for k, f in features.items() if f.type is FeatureType.ACTION}
     input_features = {k: f for k, f in features.items() if k not in output_features}
@@ -111,18 +117,27 @@ def main():
         input_features = {k: f for k, f in input_features.items()
                           if not k.startswith('observation.images.') or k.split('.')[-1] in keep}
     cameras = sorted(k.split('.')[-1] for k in input_features if k.startswith('observation.images.'))
-    print(f'dataset {args.dataset}: {meta.total_episodes} episodes, {meta.total_frames} frames, {meta.fps} fps, robot_type {meta.robot_type}')
+    print(f'dataset {args.dataset}: {total_episodes} episodes, {total_frames} frames, {meta.fps} fps, robot_type {meta.robot_type}')
     print(f'inputs {list(input_features)}  outputs {list(output_features)}')
 
     cfg = ACTConfig(input_features=input_features, output_features=output_features,
                     chunk_size=args.chunk_size, n_action_steps=args.chunk_size)
     policy = ACTPolicy(cfg).to(device)
     policy.train()
-    pre, post = make_pre_post_processors(cfg, dataset_stats=copy.deepcopy(dict(meta.stats)))
+    if len(metas) > 1:
+        from lerobot.datasets.compute_stats import aggregate_stats
+        stats = aggregate_stats([dict(m.stats) for m in metas])
+    else:
+        stats = dict(meta.stats)
+    pre, post = make_pre_post_processors(cfg, dataset_stats=copy.deepcopy(stats))
 
     delta_timestamps = {'action': [i / meta.fps for i in range(args.chunk_size)]}
     delta_timestamps.update({k: [0.0] for k in input_features})
-    dataset = LeRobotDataset(args.dataset, root=args.root, delta_timestamps=delta_timestamps)
+    if len(repo_ids) > 1:
+        from lerobot.datasets.lerobot_dataset import MultiLeRobotDataset
+        dataset = MultiLeRobotDataset(repo_ids, root=args.root, delta_timestamps=delta_timestamps)
+    else:
+        dataset = LeRobotDataset(args.dataset, root=args.root, delta_timestamps=delta_timestamps)
     loader = torch.utils.data.DataLoader(dataset, batch_size=args.batch_size, shuffle=True, drop_last=True,
                                          num_workers=args.num_workers, pin_memory=device.type != 'cpu',
                                          persistent_workers=args.num_workers > 0)
@@ -144,13 +159,13 @@ def main():
         print(f'resumed from {ckpt} at step {start_step}')
     else:
         output_dir = Path(args.output_dir) if args.output_dir else \
-            REPO_ROOT / 'outputs' / 'train' / f"{args.dataset.split('/')[-1]}_{datetime.now():%Y%m%d_%H%M%S}"
+            REPO_ROOT / 'outputs' / 'train' / f"{repo_ids[0].split('/')[-1]}{'_plus%d' % (len(repo_ids) - 1) if len(repo_ids) > 1 else ''}_{datetime.now():%Y%m%d_%H%M%S}"
     output_dir.mkdir(parents=True, exist_ok=True)
 
     state_names = meta.features['observation.state'].get('names')
     metadata = {
-        'dataset_repo_id': args.dataset, 'dataset_root': str(dataset.root), 'robot_type': meta.robot_type,
-        'fps': meta.fps, 'total_episodes': meta.total_episodes, 'total_frames': meta.total_frames,
+        'dataset_repo_id': args.dataset, 'dataset_root': str(getattr(dataset, 'root', args.root or '')), 'robot_type': meta.robot_type,
+        'fps': meta.fps, 'total_episodes': total_episodes, 'total_frames': total_frames,
         'cameras': cameras,
         'camera_resolutions': {c: list(meta.features['observation.images.' + c]['shape']) for c in cameras},
         'units': 'radians, model joint convention (zero = jig pose); lerobot mean/std normalisation inside the policy processors',
