@@ -157,6 +157,17 @@ looks were ignored in most episodes under `look_max` and the overhead estimate w
 crept from x 0.26 to 0.37 during the run, pushed by the drops and the resets; it is re-detected
 every episode, but at some point it leaves the arm's reach, so it wants weighing down or fixing.
 
+## First recorded real dataset (3 Dec 2026, 15:00)
+
+`~/claude-scratch/real_collect.sh danbhf/so100_real_expert_v0 10` on the desktop: recorder
+(`tools/record.sh real ... keys:=false`) plus the expert with `record:=true robot_reset:=true
+variation:=0.5`. Ten of ten episodes recorded, 9080 frames at 30 fps, 27-33 s each, about 30
+dropped and 100-200 late (>50 ms) frames per episode, `episode_scenes.json` filled with the block
+position per episode, both cameras at 640x480, state and action in radians. Daniel fixed the bowl
+down during the run; the expert re-detected it at once. A 20k-step ACT run on it started straight
+away (`tools/training/train_act.py`, ~50 min on the RTX 3080 Ti) as a smoke test; a 20-episode
+batch (`_v1`) followed.
+
 ## Contact from servo load (3 Dec 2026)
 
 The Feetech load register (published by the driver as `effort`, fraction of full torque; the sim
