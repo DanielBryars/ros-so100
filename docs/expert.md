@@ -12,6 +12,8 @@ expert with privileged calibration generates the demonstrations; the learned pol
 
 ```bash
 tools/expert.sh real                               # one episode, nothing recorded
+tools/expert.sh real -p episodes:=20 -p robot_reset:=true    # the robot puts the block back itself between episodes
+tools/expert.sh real -p episodes:=0 -p robot_reset:=true     # just take the block out of the bowl and put it on the table
 tools/expert.sh real -p dry_run:=true              # detect and plan only
 tools/expert.sh real -p episodes:=20 -p record:=true -p variation:=0.5   # with tools/record.sh real ... running
 tools/expert.sh sim  -p episodes:=20 -p record:=true -p variation:=0.5   # with so100_sim sim.launch.py and tools/record.sh sim ... running
@@ -83,6 +85,28 @@ pauses, so demonstrations are not identical.
 - The sim's `camera_info` topics collide with the real cameras' when both run; the sim expert takes
   intrinsics from the scene model (`camera_model:=scene`).
 
+## The robot resets the block (`robot_reset`)
+
+After a verified success the expert picks the block back out of the bowl and puts it down at a
+random spot in `reset_area` (x 0.17-0.30, y -0.05-0.20) with a random heading, so episodes run
+unattended and the block positions and yaws in the dataset vary. The reset is not recorded. In
+the bowl the block is found as the largest bright blob inside the bowl circle (colour is no use
+there: the white block takes the bowl's cast), and at least half a block's area, because the bowl's
+own highlight is about 0.4 of one. The grasp side is chosen so the open moving jaw is toward the
+bowl centre, clear of the wall. One wrist look from 12 cm refines it (a blob larger than 2.5
+blocks is the bowl interior and is ignored). The descent stops on contact (`bowl_floor_z` is only
+the height the overhead estimate assumes), the jaws close, the arm lifts to `carry_z`, carries to
+the random spot, descends until the block touches the table, opens, steps off, goes home. After a
+failed episode the block is not in the bowl, so no reset is attempted (the sim falls back to its
+reset service). In the sim the reset takes the block's true pose, since its light-grey container
+defeats the brightness detector.
+
+Real, 3 Dec: reset-only run picked the block out and put it down; the full cycle (episode, reset,
+episode) succeeded once and then stalled: the follower driver lost its USB serial link for a second
+during the move home, the streamed path was lost, the arm stayed over the block and the next
+episode waited for a block it could not see. Hence: `move()` checks the arm arrived (resends the
+path once), raises on joint states older than a second, and the scene wait goes home first.
+
 ## Contact from servo load (3 Dec 2026)
 
 The Feetech load register (published by the driver as `effort`, fraction of full torque; the sim
@@ -111,7 +135,11 @@ per sample) showed, at four poses from x 0.16 to 0.28:
 The driver logs each servo's P/D/I gains, dead zones, acceleration (41), maximum acceleration
 (85), torque limit, voltage and temperature once when it opens the port, read-only (idea from
 Vato Labs' STS3215 system identification, vatolabs.com/sysid-report, which also found a 24-27 mm
-direction-dependent stopping point at P 16 against the factory 32).
+direction-dependent stopping point at P 16 against the factory 32). Read on 3 Dec: follower
+P=16 D=32 I=0 on all six (LeRobot's values), acceleration 0, max acceleration 254, max torque 1000
+(gripper 500), torque limit 400 (ours); leader P=6-15. So the follower runs the soft LeRobot
+gains, which is consistent with the 1-2 cm per 10 % torque compliance measured above. Raising P
+toward 32 is a servo setting change for Daniel to decide.
 
 Sim diagnostics: `sim.launch.py block_yaw:=55` fixes the block's yaw on reset; the expert's
 `descent_images:=true` saves overhead and wrist frames at every descent step; the sim publishes
@@ -137,8 +165,11 @@ verified. First clean run with the two-height look. The place contact fired 22 m
 guard) at tip z 0.062, harmless with `place_z` 0.03 over the real bowl. The real gripper reads
 -0.015 closed on air and about 0.12-0.14 on the block, against -0.17 and 0.39 in the model.
 
-Not yet run live after the load guard and the release step: the block is in the bowl. The
-driver's register log appears on its next start.
+Live after the load guard and the release step (3 Dec, block at (0.18-0.20, 0.12-0.21)): two
+episodes succeeded (gripper 0.142 rad on the block, drop into the bowl, verified), one closed on
+air after the 6 cm look wandered 2 cm on a block cut by the frame edge (since then a cut blob
+gives no correction). Episodes are dropped into the bowl, not placed: Daniel's call, the bowl is
+deep enough.
 
 ## Parameters (defaults in `expert_node.py`)
 
@@ -149,5 +180,6 @@ Topics and services: `image_topic`, `wrist_topic`, `state_topic`, `command_topic
 `pitch_deg`, `open_angle`, `floor`, `descent_step`, `contact_guard`, `load_guard`,
 `load_guard_elbow`, `sag_per_m`, `sag_from_x`, `keep_roll`; bowl: `bowl_xy`, `bowl_radius`,
 `bowl_drop_z`, `bowl_pitch_deg`, `place_z`, `release_step`; checks: `closed_on_air`, `grip_max`,
-`servo_max`; run: `episodes`, `record`, `finish_recorder`, `variation`, `seed`, `save_images`,
-`dry_run`; diagnostics: `touch_test`, `touch_roll`, `descent_images`.
+`servo_max`; reset: `robot_reset`, `reset_area`, `bowl_floor_z`; run: `episodes`, `record`,
+`finish_recorder`, `variation`, `seed`, `save_images`, `dry_run`; diagnostics: `touch_test`,
+`touch_roll`, `descent_images`.
