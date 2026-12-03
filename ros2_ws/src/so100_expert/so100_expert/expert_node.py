@@ -61,7 +61,8 @@ class Expert(Node):
         self.wrist_topic = p('wrist_topic', '/wrist_cam/image_raw').value
         self.servo = p('servo', True).value                 # correct the grasp from the wrist camera before descending
         self.servo_heights = list(p('servo_heights', [0.12, 0.06]).value)   # wrist-camera look heights, high to low: the chain error changes as the arm reaches down
-        self.servo_max = p('servo_max', 0.04).value         # largest correction accepted (m)
+        self.servo_max = p('servo_max', 0.04).value         # largest correction accepted (m) from a look in the bowl
+        self.look_max = p('look_max', 0.015).value          # largest correction accepted from a wrist look on the table: larger ones were wrong every time (3 Dec: reflections, half-shadowed blocks); the touch-steered grasp retries cover the rest
         self.grip_max = p('grip_max', 0.5).value            # gripper angle above which the jaws closed on more than the block (a square grasp of the Duplo reads about 0.39 in the sim: the pads touch well inboard of the jaw tips)
         self.image_topic = p('image_topic', '/overhead_cam/image_raw').value
         self.state_topic = p('state_topic', '/follower/joint_states').value
@@ -220,7 +221,18 @@ class Expert(Node):
         dims = dims or (DUPLO_WIDTH, DUPLO_HEIGHT, True)
         z_top = z0 + dims[1] + 0.002
         expect_uv = self.project_wrist([*expect_xy, z_top])
-        det, touches = self.per.find_block_wrist(img, expect_uv)
+        pred = self.predict_silhouette(expect_xy, yaw, z0, dims)
+        allowed = None
+        if pred is not None:
+            # only look where the block can be: its predicted silhouette grown by 3 cm at the block's
+            # depth. The lamp's reflection on the glossy table merged with the block otherwise (24000 px
+            # blobs at the 6 cm look, 3 Dec)
+            depth = float(np.linalg.norm(np.array([*expect_xy, z_top]) - self.kin.d.cam_xpos[self.wrist_cam_id]))
+            grow = int(0.03 * self.wcam.K[0, 0] / max(depth, 0.05))
+            allowed = np.zeros(img.shape[:2], np.uint8)
+            cv2.fillConvexPoly(allowed, pred[4].astype(np.int32).reshape(-1, 2), 255)
+            allowed = cv2.dilate(allowed, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * grow + 1, 2 * grow + 1)))
+        det, touches = self.per.find_block_wrist(img, expect_uv, allowed=allowed)
         out = img.copy()
         cv2.drawMarker(out, tuple(int(v) for v in expect_uv), (255, 128, 0), cv2.MARKER_CROSS, 24, 2)
         if det is not None:
@@ -239,7 +251,6 @@ class Expert(Node):
         # a bright patch, larger is the block plus something (the bowl interior, a reflection: a
         # 13000 px blob against 8000 predicted moved the estimate 2 cm and the jaw landed on the
         # block, 3 Dec). A block cut by the frame edge may be smaller.
-        pred = self.predict_silhouette(expect_xy, yaw, z0, dims)
         self.yaw_disagrees = False
         if pred is not None:
             ratio = det.area_px / max(pred[1], 1.0)
@@ -307,7 +318,7 @@ class Expert(Node):
             return None
         (_, _), (rw, rh), ang = cv2.minAreaRect(hull)
         axis = math.radians(ang if rw >= rh else ang + 90.0)
-        return np.array([m['m10'] / m['m00'], m['m01'] / m['m00']]), float(m['m00']), axis, max(rw, rh) / max(min(rw, rh), 1.0)
+        return np.array([m['m10'] / m['m00'], m['m01'] / m['m00']]), float(m['m00']), axis, max(rw, rh) / max(min(rw, rh), 1.0), hull
 
     def truth_note(self):
         """' | true block at (x, y, z)' from the sim's truth topic, or '' when there is none."""
@@ -487,7 +498,7 @@ class Expert(Node):
         while z > z_to + 1e-6:
             z = max(z_to, z - self.descent_step)
             q, err = self.kin.ik([xy[0], xy[1], z], pitch, roll, grip, seed=q)
-            if err > 0.002:
+            if err > 0.004:
                 raise Failure('unreachable at z %.3f (ik error %.1f mm)' % (z, err * 1000))
             self.send(q)
             self.sleep(1.0 / self.rate)
@@ -690,8 +701,8 @@ class Expert(Node):
                 self.log.info('wrist look %d at %.2f m: block seen at (%.3f, %.3f): %.1f mm from the overhead estimate, %.1f mm across the jaws, %s (%d px blob at %s)' % (
                     looks, z_look, seen[0], seen[1], np.linalg.norm(full) * 1000, float(full @ along) * 1000,
                     'whole block in view' if whole else 'cut by the frame edge', det.area_px, tuple(int(v) for v in det.pixel)))
-                if np.linalg.norm(delta) > self.servo_max:
-                    self.log.warning('wrist correction %.0f mm exceeds servo_max; ignoring it' % (np.linalg.norm(delta) * 1000))
+                if np.linalg.norm(delta) > self.look_max:
+                    self.log.warning('wrist correction %.0f mm exceeds look_max (%.0f mm); ignoring it' % (np.linalg.norm(delta) * 1000, self.look_max * 1000))
                     break
                 tip_xy = tip_xy + delta
                 block.xy = block.xy + delta
@@ -1018,15 +1029,19 @@ class Expert(Node):
                     self.log.warning('recovery: %s' % e2)
             reset_done = False
             if self.robot_reset and n + 1 < self.episodes and episode_ok:
-                try:
-                    self.reset_block(n)
-                    reset_done = True
-                except Failure as e:
-                    self.log.warning('reset %d FAILED: %s' % (n, e))
+                for go in range(2):     # the block stays in the bowl after a failed reset, so try again once
                     try:
-                        self.move(self.home)
-                    except Failure as e2:
-                        self.log.warning('recovery: %s' % e2)
+                        self.reset_block(n)
+                        reset_done = True
+                        break
+                    except Failure as e:
+                        self.log.warning('reset %d FAILED: %s' % (n, e))
+                        try:
+                            self.move(self.home)
+                        except Failure as e2:
+                            self.log.warning('recovery: %s' % e2)
+                if not reset_done and self.reset_cli is None:
+                    self.log.warning('reset failed twice: the block is still in the bowl, waiting for someone to put it on the table')
             if self.reset_cli is not None and n + 1 < self.episodes and not reset_done:
                 try:
                     self.call(self.reset_cli, Trigger.Request())

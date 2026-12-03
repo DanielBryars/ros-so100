@@ -153,7 +153,7 @@ class Perception:
                 best = Detection(p[:2].copy(), 0.0, (float(c[0]), float(c[1])), int(area), (float(w), float(h)))
         return best
 
-    def find_block_wrist(self, bgr, expect_uv, max_dist_px=160, min_area=800):
+    def find_block_wrist(self, bgr, expect_uv, max_dist_px=160, min_area=800, allowed=None):
         """The Duplo in a wrist-camera image: the white blob nearest to the pixel where the model
         expects it (not the largest: a screen or a sheet of paper at the table's edge can be bigger).
         Returns (Detection with pixel centroid and size, xy None; touches_border) or (None, False)."""
@@ -172,6 +172,8 @@ class Perception:
         mask[:v0, :] = 0; mask[v1:, :] = 0; mask[:, :u0] = 0; mask[:, u1:] = 0
         mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
         mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((11, 11), np.uint8))   # studs and shading split the block
+        if allowed is not None:
+            mask &= allowed   # the caller's prior on where the block can be: keeps the lamp's reflection on the table out
         n, lab, stats, cent = cv2.connectedComponentsWithStats(mask)
         best = None
         for i in range(1, n):
