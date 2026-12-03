@@ -1,0 +1,43 @@
+Panels: []
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Image
+      Name: Overhead raw
+      Enabled: true
+      Topic: {Value: /overhead_cam/image_raw, Depth: 1, Reliability Policy: Best Effort, History Policy: Keep Last, Durability Policy: Volatile}
+    - Class: rviz_default_plugins/Image
+      Name: Overhead detections
+      Enabled: true
+      Topic: {Value: /expert/overhead, Depth: 1, Reliability Policy: Reliable, History Policy: Keep Last, Durability Policy: Volatile}
+    - Class: rviz_default_plugins/Image
+      Name: Overhead masks and verdicts
+      Enabled: true
+      Topic: {Value: /expert/overhead_mask, Depth: 1, Reliability Policy: Reliable, History Policy: Keep Last, Durability Policy: Volatile}
+    - Class: rviz_default_plugins/Image
+      Name: Wrist raw
+      Enabled: true
+      Topic: {Value: /wrist_cam/image_raw, Depth: 1, Reliability Policy: Best Effort, History Policy: Keep Last, Durability Policy: Volatile}
+    - Class: rviz_default_plugins/Image
+      Name: Wrist look
+      Enabled: true
+      Topic: {Value: /expert/wrist, Depth: 1, Reliability Policy: Reliable, History Policy: Keep Last, Durability Policy: Volatile}
+    - Class: rviz_default_plugins/Image
+      Name: Wrist mask and silhouette prior
+      Enabled: true
+      Topic: {Value: /expert/wrist_mask, Depth: 1, Reliability Policy: Reliable, History Policy: Keep Last, Durability Policy: Volatile}
+  Global Options:
+    Background Color: 48; 48; 48
+    Fixed Frame: world
+    Frame Rate: 30
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Name: Current View
+      Distance: 1.2
+      Target Frame: <Fixed Frame>
+Window Geometry:
+  Height: 1000
+  Width: 1800

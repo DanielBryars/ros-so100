@@ -157,6 +157,8 @@ class Expert(Node):
         # what the expert sees, for RViz / rqt_image_view: /expert/overhead and /expert/wrist (bgr8)
         self.dbg_overhead = self.create_publisher(Image, '/expert/overhead', 1)
         self.dbg_wrist = self.create_publisher(Image, '/expert/wrist', 1)
+        self.dbg_overhead_mask = self.create_publisher(Image, '/expert/overhead_mask', 1)   # what the detector sees
+        self.dbg_wrist_mask = self.create_publisher(Image, '/expert/wrist_mask', 1)
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.target_pub = self.create_publisher(PointStamped, self.target_topic, latched)
         self.enable_cli = self.create_client(SetBool, self.enable_service) if self.enable_service else None
@@ -233,6 +235,8 @@ class Expert(Node):
             cv2.fillConvexPoly(allowed, pred[4].astype(np.int32).reshape(-1, 2), 255)
             allowed = cv2.dilate(allowed, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * grow + 1, 2 * grow + 1)))
         det, touches = self.per.find_block_wrist(img, expect_uv, allowed=allowed)
+        self.show(self.dbg_wrist_mask, self.per.debug_wrist(img, det, None if pred is None else pred[4],
+                  '' if pred is None or det is None else '  blob/predicted area %.2f' % (det.area_px / max(pred[1], 1.0))), (tag + '_mask') if tag else None)
         out = img.copy()
         cv2.drawMarker(out, tuple(int(v) for v in expect_uv), (255, 128, 0), cv2.MARKER_CROSS, 24, 2)
         if det is not None:
@@ -599,6 +603,7 @@ class Expert(Node):
             bowl = self.find_bowl(img)
             block = self.per.find_block(img, exclude_xy=bowl.xy if bowl else None, exclude_radius=self.bowl_radius + 0.03)
             self.show(self.dbg_overhead, self.per.annotate(img, block, bowl))
+            self.show(self.dbg_overhead_mask, self.per.debug_overhead(img, block, bowl, self.bowl_radius + 0.03))
             if block is not None and bowl is not None:
                 return img, block, bowl
             if time.time() - last > 5:

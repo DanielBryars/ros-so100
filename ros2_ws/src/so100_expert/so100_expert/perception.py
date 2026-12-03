@@ -172,9 +172,11 @@ class Perception:
         mask[:v0, :] = 0; mask[v1:, :] = 0; mask[:, :u0] = 0; mask[:, u1:] = 0
         mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
         mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((11, 11), np.uint8))   # studs and shading split the block
+        raw = mask.copy()
         if allowed is not None:
             mask &= allowed   # the caller's prior on where the block can be: keeps the lamp's reflection on the table out
         n, lab, stats, cent = cv2.connectedComponentsWithStats(mask)
+        self.last_wrist = dict(mask=mask, raw=raw, thresh=thresh, roi=(u0, v0, u1, v1), allowed=allowed, expect=tuple(expect_uv))
         best = None
         for i in range(1, n):
             st, c = stats[i], cent[i]
@@ -193,6 +195,74 @@ class Perception:
                 det = Detection(None, math.radians(ang if rw >= rh else ang + 90.0), (float(c[0]), float(c[1])), int(st[cv2.CC_STAT_AREA]), (float(max(rw, rh)), float(min(rw, rh))))
                 best = (dist, det, touches)
         return (best[1], best[2]) if best else (None, False)
+
+    # ---- what the detector sees, for RViz (/expert/overhead_mask, /expert/wrist_mask) -------------
+    def debug_overhead(self, bgr, block=None, bowl=None, exclude_radius=0.0):
+        """The overhead image with the block-colour mask (magenta), the bowl-colour mask (blue), the
+        workspace (cyan), every block-colour component with its verdict (green: chosen, orange:
+        passed but not chosen, red: rejected and why) and the bowl exclusion circle."""
+        hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+        out = bgr.copy()
+        bm = cv2.inRange(hsv, np.array(self.block_hsv[0]), np.array(self.block_hsv[1])) > 0
+        wm = cv2.inRange(hsv, np.array(self.bowl_hsv[0]), np.array(self.bowl_hsv[1])) > 0
+        out[bm] = (0.45 * out[bm] + np.array([140, 0, 140])).clip(0, 255).astype(np.uint8)
+        out[wm] = (0.6 * out[wm] + np.array([100, 40, 0])).clip(0, 255).astype(np.uint8)
+        (x0, x1), (y0, y1) = self.workspace
+        quad = np.array([self.cam.project([x, y, 0.0])[:2] for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))], np.int32)
+        cv2.polylines(out, [quad], True, (255, 255, 0), 1)
+        z = DUPLO_HEIGHT + DUPLO_STUD
+        ppm = self.cam.pixels_per_metre(z)
+        expect = DUPLO_LENGTH * DUPLO_WIDTH * ppm * ppm
+        if bowl is not None and exclude_radius > 0:
+            c = self.cam.project([*bowl.xy, 0.0])
+            cv2.circle(out, (int(c[0]), int(c[1])), int(exclude_radius * ppm), (255, 128, 0), 1)
+        for i, lab, st, c in _components(hsv, *self.block_hsv, min_area=120):
+            p, yaw, (long, short) = _world_rect(self.cam, lab, i, c, z)
+            area = int(st[cv2.CC_STAT_AREA])
+            why = None
+            if p is None or not self.in_workspace(p):
+                why = 'outside'
+            elif bowl is not None and exclude_radius > 0 and np.linalg.norm(p[:2] - bowl.xy) < exclude_radius:
+                why = 'bowl'
+            elif not (0.25 * expect <= area <= 2.0 * expect):
+                why = 'area %d/%d' % (area, expect)
+            elif short <= 0 or not (1.3 <= long / short <= 3.8):
+                why = 'aspect %.1f' % (long / max(short, 1))
+            chosen = block is not None and abs(c[0] - block.pixel[0]) < 2 and abs(c[1] - block.pixel[1]) < 2
+            colour = (0, 255, 0) if chosen else ((0, 165, 255) if why is None else (0, 0, 255))
+            ys, xs = np.where(lab == i)
+            box = cv2.boxPoints(cv2.minAreaRect(np.stack([xs, ys], 1).astype(np.float32))).astype(np.int32)
+            cv2.polylines(out, [box], True, colour, 2 if chosen else 1)
+            label = ('%d px %.0fx%.0f mm %s' % (area, long / ppm * 1000, short / ppm * 1000, 'upright' if short / ppm >= 0.027 else 'on side')) if why is None else why
+            cv2.putText(out, label, (int(c[0]) + 6, int(c[1]) - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.4, colour, 1)
+        cv2.putText(out, 'block HSV %s..%s  bowl HSV %s..%s' % (self.block_hsv[0], self.block_hsv[1], self.bowl_hsv[0], self.bowl_hsv[1]),
+                    (6, out.shape[0] - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (255, 255, 255), 1)
+        return out
+
+    def debug_wrist(self, bgr, det=None, hull=None, note=''):
+        """The wrist image with the adaptive threshold mask (magenta where kept, dark red where the
+        silhouette prior removed it), the search window, the predicted silhouette (orange), the
+        expected pixel (orange cross) and the chosen blob (green)."""
+        out = bgr.copy()
+        lw = getattr(self, 'last_wrist', None)
+        if lw is not None:
+            raw, mask = lw['raw'] > 0, lw['mask'] > 0
+            out[raw & ~mask] = (0.5 * out[raw & ~mask] + np.array([0, 0, 110])).clip(0, 255).astype(np.uint8)
+            out[mask] = (0.45 * out[mask] + np.array([140, 0, 140])).clip(0, 255).astype(np.uint8)
+            u0, v0, u1, v1 = lw['roi']
+            cv2.rectangle(out, (u0, v0), (u1 - 1, v1 - 1), (200, 200, 200), 1)
+            if lw['allowed'] is not None:
+                cnts, _ = cv2.findContours(lw['allowed'], cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+                cv2.drawContours(out, cnts, -1, (255, 255, 0), 1)
+            e = lw['expect']
+            cv2.drawMarker(out, (int(e[0]), int(e[1])), (0, 128, 255), cv2.MARKER_CROSS, 24, 2)
+            cv2.putText(out, 'V >= %d (Otsu, clipped 90..150), S <= 170%s' % (lw['thresh'], note), (6, out.shape[0] - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1)
+        if hull is not None:
+            cv2.polylines(out, [hull.astype(np.int32).reshape(-1, 1, 2)], True, (0, 165, 255), 1)
+        if det is not None:
+            cv2.circle(out, (int(det.pixel[0]), int(det.pixel[1])), 8, (0, 255, 0), 2)
+            cv2.putText(out, '%d px, %.0fx%.0f px' % (det.area_px, det.size_px[0], det.size_px[1]), (int(det.pixel[0]) + 10, int(det.pixel[1]) + 16), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 255, 0), 1)
+        return out
 
     def bright_near(self, bgr, xy, radius, z=0.0, v_min=150):
         """Count of bright pixels inside the circle of `radius` around base-frame xy on the plane z.
