@@ -655,6 +655,11 @@ class Expert(Node):
         tip_xy = block.xy - (block.width / 2 + self.grasp_margin) * along
         sag = max(0.0, tip_xy[0] - self.sag_from_x) * self.sag_per_m
         grasp_z = self.grasp_tip_z + sag
+        if not block.upright:
+            # a block on its side is 32 mm tall: with the jaw tips at the table the real moving jaw's
+            # closing arc passes over it and the jaws shut underneath (0 of 5, 3 Dec). The jaws catch
+            # things up to about 15 mm above the tip plane, so grip it with the tips 17 mm up
+            grasp_z = block.height - 0.015
         q_hover, err = self.kin.ik([*tip_xy, hover_z], pitch, roll, self.open_angle)
         if err > 0.003:
             raise Failure('hover pose unreachable (%.1f mm)' % (err * 1000))
@@ -747,7 +752,9 @@ class Expert(Node):
             # block, move the tip 15 mm outward and try again; closing on air after a table contact
             # means the block is not between the jaws, move 12 mm inward and try again. Three goes.
             for attempt in range(3):
-                q, z = self.descend(tip_xy, hover_z, grasp_z - 0.025, pitch, roll, self.open_angle)
+                # an upright block: go to the table and let the touch stop us. On its side: go to the
+                # grasp height (the touch guards stay on as a backstop)
+                q, z = self.descend(tip_xy, hover_z, grasp_z - (0.025 if block.upright else 0.0), pitch, roll, self.open_angle)
                 z_meas = self.tip_z_measured()
                 on_block = self.last_contact[0] is not None and z_meas > grasp_z + 0.010
                 if on_block and attempt < 2:
@@ -759,7 +766,7 @@ class Expert(Node):
                         raise Failure('retry hover pose unreachable (%.1f mm)' % (err * 1000))
                     self.move(q_hover, speed=speed)
                     continue
-                if self.last_contact[0] is not None:
+                if self.last_contact[0] is not None and block.upright:
                     # ease the push off by 4 mm. On the real arm the measured tip is at or below the
                     # command (the chain deflects under the push); when the tip stopped above the command
                     # it rests on something, and backing off from the measured height closed the jaws on
@@ -767,7 +774,7 @@ class Expert(Node):
                     z = (z if z_meas > z else z_meas) + 0.004
                     q, _ = self.kin.ik([*tip_xy, z], pitch, roll, self.open_angle, seed=q)
                     self.hold(q, 0.2)
-                else:
+                elif block.upright:
                     self.log.warning('grasp descent reached %.3f without a contact: closing there' % z)
                 q = self.set_gripper(q, GRIPPER_CLOSED, until_still=True)
                 grip = float(self.q[5])
@@ -993,6 +1000,12 @@ class Expert(Node):
             raise Failure('reset: no reachable spot in reset_area')
         self.move(q_above, speed=self.carry_speed, floor=-0.01)
         q, z = self.descend(xy, self.carry_z, -0.02, pitch, roll2, GRIPPER_CLOSED)
+        if self.last_contact[0] is not None and self.tip_z_measured() > 0.015:
+            # the block's bottom is 4 mm below the tip, so a touch this high is a load transient, not
+            # the table; released from there the block fell on its side (3 Dec). Carry on down.
+            self.log.info('put-down: contact at measured tip z %.3f is too high to be the table; continuing' % self.tip_z_measured())
+            self.hold(q, 0.3)
+            q, z = self.descend(xy, z, -0.02, pitch, roll2, GRIPPER_CLOSED)
         if self.last_contact[0] is not None:
             # ease the push off before opening: pressed into the table at full chain deflection and
             # then dragged sideways, the block ended on its side (3 Dec)
