@@ -734,7 +734,7 @@ class Expert(Node):
                 q_look, _, _ = self.look_pose(block.xy, z_look, pitch, roll, q_look, hgt=block.height)
                 self.move(q_look, speed=speed)
             sag = max(0.0, tip_xy[0] - self.sag_from_x) * self.sag_per_m
-            grasp_z = self.grasp_tip_z + sag
+            grasp_z = (self.grasp_tip_z + sag) if block.upright else (block.height - 0.015)
             hover_z = min(hover_z, max(self.servo_heights[-1], grasp_z + 0.03))   # no point climbing back above the last look
             q_hover, err = self.kin.ik([*tip_xy, hover_z], pitch, roll, self.open_angle, seed=q_look)
             if err > 0.003:
