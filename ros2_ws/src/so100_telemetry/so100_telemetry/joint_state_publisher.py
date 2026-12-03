@@ -235,6 +235,26 @@ class JointStatePublisher(Node):
             raise RuntimeError('Failed to set baud %d' % self.baud)
         self.get_logger().info(
             'Opened %s @ %d bps, reading IDs %s' % (self.port_name, self.baud, self.ids))
+        self.log_registers()
+
+    # Read-only look at the settings that decide how a servo moves (STS3215/3250 memory table).
+    # LeRobot writes P=16 and acceleration 254 when it configures an arm; the factory P is 32.
+    # Register 85 (maximum acceleration) caps the firmware's trapezoidal profile (register 41).
+    REGISTERS = [('max_torque', 16, 2), ('P', 21, 1), ('D', 22, 1), ('I', 23, 1), ('dead_cw', 26, 1),
+                 ('dead_ccw', 27, 1), ('accel', 41, 1), ('torque_limit', 48, 2), ('max_accel', 85, 1),
+                 ('voltage_0.1V', 62, 1), ('temp_C', 63, 1)]
+
+    def log_registers(self):
+        for sid in self.ids:
+            vals = []
+            for name, addr, size in self.REGISTERS:
+                try:
+                    read = self.packet.read2ByteTxRx if size == 2 else self.packet.read1ByteTxRx
+                    v, comm, err = read(self.port, sid, addr)
+                    vals.append('%s=%s' % (name, v if comm == COMM_SUCCESS else '?'))
+                except Exception:
+                    vals.append('%s=?' % name)
+            self.get_logger().info('servo %d: %s' % (sid, ' '.join(vals)))
 
     def publish_once(self):
         """Read and publish, surviving a USB drop-out.

@@ -66,6 +66,10 @@ class SimNode(Node):
         self.qadr = np.array([m.jnt_qposadr[j] for j in jids])
         self.vadr = np.array([m.jnt_dofadr[j] for j in jids])
         self.act = {n: mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_ACTUATOR, n) for n in JOINT_NAMES}
+        self.aids = np.array([self.act[n] for n in JOINT_NAMES])
+        # effort is published as a fraction of the actuator's force range, the shape of the real
+        # driver's load reading (Feetech load register / 1000), so the same contact logic works on both
+        self.force_max = np.array([m.actuator_forcerange[a][1] or 1.0 for a in self.aids])
         self.duplo_body = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, 'duplo')
         duplo_joint = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, 'duplo_joint')
         self.duplo_qadr = m.jnt_qposadr[duplo_joint]
@@ -150,6 +154,7 @@ class SimNode(Node):
         msg.name = JOINT_NAMES
         msg.position = self.data.qpos[self.qadr].tolist()
         msg.velocity = self.data.qvel[self.vadr].tolist()
+        msg.effort = (self.data.actuator_force[self.aids] / self.force_max).tolist()
         self.state_pub.publish(msg)
 
     def camera_info(self, cam, stamp):

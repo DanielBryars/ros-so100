@@ -34,6 +34,8 @@ from std_srvs.srv import SetBool, Trigger
 from so100_expert.kinematics import (JOINTS, JAW_TIP, GRIPPER_CLOSED, Kinematics, interpolate)
 from so100_expert.perception import (Camera, Perception, WristCamera, DUPLO_LENGTH, DUPLO_WIDTH, DUPLO_HEIGHT, DUPLO_STUD)
 
+LOAD_JOINTS = [1, 2, 3]   # shoulder_lift, elbow_flex, wrist_flex: the joints a vertical touch loads
+
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
 
 
@@ -77,6 +79,8 @@ class Expert(Node):
         self.grasp_margin = p('grasp_margin', 0.008).value  # gap between the fixed jaw tip point and the block face (3 mm put the jaw on the block's edge)
         self.closed_on_air = p('closed_on_air', 0.03).value # gripper angle below which nothing was grasped
         self.contact_guard = p('contact_guard', 0.006).value
+        self.load_guard = p('load_guard', 0.08).value       # contact when a shoulder/elbow/wrist load (fraction of full torque, joint_states effort) steps by this much; 0 disables
+        self.touch_test = p('touch_test', [0.0, 0.0]).value # non-zero (x, y): no episode, just descend onto the table there and report what each contact guard saw
         self.descent_step = p('descent_step', 0.004).value
         self.floor = p('floor', 0.015).value
         self.bowl_xy = p('bowl_xy', [0.0, 0.0]).value       # non-zero: use instead of detecting the bowl
@@ -105,6 +109,7 @@ class Expert(Node):
         self.wrist_cam_id = mujoco.mj_name2id(self.kin.m, mujoco.mjtObj.mjOBJ_CAMERA, 'wrist_cam')
         self.q = None
         self.effort = None
+        self.last_contact = (None, 0.0, 0.0, 0.0)
         self.image = None
         self.wrist_image = None
         self.create_subscription(JointState, self.state_topic, self._on_state, 1)
@@ -397,10 +402,31 @@ class Expert(Node):
         self.kin.set(self.q)
         return float(self.kin.point(JAW_TIP)[2])
 
+    def arm_load(self):
+        """Measured load (fraction of full torque) on shoulder_lift, elbow_flex, wrist_flex, or None."""
+        if self.effort is None or len(self.effort) < 4 or not np.all(np.isfinite(self.effort[LOAD_JOINTS])):
+            return None
+        return np.array(self.effort[LOAD_JOINTS], float)
+
+    def hold(self, q, seconds):
+        for _ in range(int(seconds * self.rate)):
+            self.send(q)
+            self.sleep(1.0 / self.rate)
+
     def descend(self, xy, z_from, z_to, pitch, roll, grip):
-        """Straight down with the fixed jaw tip, re-solving IK each step; stops early on contact."""
+        """Straight down with the fixed jaw tip, re-solving IK each step; stops early on contact.
+
+        Two contact guards run together. Load: a step in the measured load on the shoulder, elbow
+        or wrist relative to the load a few samples earlier (gravity load drifts slowly over a
+        descent; a touch makes the position loop push, and the Feetech load register is linear in
+        torque). Lag: the measured tip height falling behind the command. Either is confirmed by
+        holding the command still: a step that persists with nothing moving is a touch, one that
+        decays was the velocity cap. The load guard is the earlier of the two by design: the lag
+        guard needs the arm to stall by `contact_guard` first."""
         q, _ = self.kin.ik([xy[0], xy[1], z_from], pitch, roll, grip)
         lag0 = None
+        loads = []
+        peak = 0.0
         z = z_from
         while z > z_to + 1e-6:
             z = max(z_to, z - self.descent_step)
@@ -410,23 +436,58 @@ class Expert(Node):
             self.send(q)
             self.sleep(1.0 / self.rate)
             lag = self.tip_z_measured() - z
+            load = self.arm_load()
+            if load is not None:
+                loads.append(load)
+            base = np.median(loads[-10:-3], axis=0) if len(loads) >= 7 else None
+            dev = float(np.max(np.abs(loads[-1] - base))) if base is not None else 0.0
+            peak = max(peak, dev)
+            if self.load_guard > 0 and base is not None and dev > self.load_guard:
+                self.hold(q, 0.15)
+                load = self.arm_load()
+                dev2 = float(np.max(np.abs(load - base))) if load is not None else 0.0
+                if dev2 > self.load_guard:
+                    j = JOINTS[LOAD_JOINTS[int(np.argmax(np.abs(load - base)))]]
+                    self.log.info('contact at tip z %.3f (load step %.2f on %s after holding, %.2f -> %.2f; model lag %.1f mm): stopping descent' % (
+                        z, dev2, j, base[LOAD_JOINTS.index(JOINTS.index(j))], load[LOAD_JOINTS.index(JOINTS.index(j))], (self.tip_z_measured() - z) * 1000))
+                    self.last_contact = ('load', z, dev2, peak)
+                    return q, z
+                loads = []   # a transient: re-baseline
+                continue
             if lag0 is None or len(lag0) < 6:
                 lag0 = (lag0 or []) + [lag]
             elif lag - float(np.median(lag0)) > self.contact_guard:
                 # the arm is behind the command: a touch, or just the driver's velocity cap. Hold the
                 # command still and look again: a lag that persists with nothing moving is a touch.
-                for _ in range(int(0.4 * self.rate)):
-                    self.send(q)
-                    self.sleep(1.0 / self.rate)
+                self.hold(q, 0.4)
                 lag = self.tip_z_measured() - z
                 if lag - float(np.median(lag0)) > self.contact_guard:
-                    self.log.info('contact at tip z %.3f (model lag %.1f mm after holding): stopping descent' % (z, (lag - np.median(lag0)) * 1000))
+                    self.log.info('contact at tip z %.3f (model lag %.1f mm after holding; largest load step seen %.2f): stopping descent' % (z, (lag - np.median(lag0)) * 1000, peak))
+                    self.last_contact = ('lag', z, lag - float(np.median(lag0)), peak)
                     return q, z
                 lag0 = None   # it caught up: re-baseline and carry on
-        for _ in range(int(0.25 * self.rate)):
-            self.send(q)
-            self.sleep(1.0 / self.rate)
+        self.hold(q, 0.25)
+        self.last_contact = (None, z, 0.0, peak)
         return q, z
+
+    def touch_table(self, xy):
+        """Diagnostic: from home, hover 8 cm over (x, y) and descend onto the bare table until a contact
+        guard fires (or 3 cm below the model's table, which would mean neither did); then back up."""
+        hover_z, below = self.hover_z, -0.03
+        q_hover, err = self.kin.ik([xy[0], xy[1], hover_z], self.pitch_deg, 0.0, self.open_angle)
+        if err > 0.003:
+            raise Failure('touch test: hover pose unreachable (%.1f mm)' % (err * 1000))
+        self.move(self.home)
+        self.move(q_hover)
+        self.sleep(0.5)
+        load0 = self.arm_load()
+        self.log.info('touch test at (%.3f, %.3f): descending from %.3f; load at hover %s' % (xy[0], xy[1], hover_z, None if load0 is None else np.round(load0, 3).tolist()))
+        q, z = self.descend(xy, hover_z, below, self.pitch_deg, 0.0, self.open_angle)
+        which, z, size, peak = self.last_contact
+        self.log.info('touch test: %s at commanded tip z %.3f (measured tip z %.3f); largest free-descent load step %.2f; load now %s' % (
+            'no contact detected' if which is None else which + ' guard fired', z, self.tip_z_measured(), peak, np.round(self.arm_load(), 3).tolist() if self.arm_load() is not None else None))
+        self.move(q_hover, floor=-0.05)
+        self.move(self.home)
 
     def set_gripper(self, q, angle, seconds=0.6, until_still=False):
         """Command the gripper to `angle` while holding the arm at q. The driver moves the jaws at
@@ -654,6 +715,14 @@ class Expert(Node):
             self.record = False
         else:
             self.enable(True)
+        if any(self.touch_test):
+            try:
+                self.touch_table(np.array(self.touch_test, float))
+            except Failure as e:
+                self.log.warning('touch test FAILED: %s' % e)
+                self.move(self.home)
+            self.log.info('touch test done. Follower is holding at home.')
+            return
         if self.reset_cli is not None:      # sim: the block may still be in the container from a previous run
             try:
                 self.call(self.reset_cli, Trigger.Request())
