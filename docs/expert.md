@@ -19,10 +19,18 @@ tools/expert.sh real -p episodes:=20 -p record:=true -p variation:=0.5   # with 
 tools/expert.sh sim  -p episodes:=20 -p record:=true -p variation:=0.5   # with so100_sim sim.launch.py and tools/record.sh sim ... running
 ```
 
-Watch it: `/expert/overhead` and `/expert/wrist` are annotated bgr8 images (RViz Image display or
-`rqt_image_view`). The overhead shows the detections; the wrist view shows where the model expects
-the block (orange cross) and the blob it chose (green circle). `save_images:=<dir>` also writes
-them per stage (`epNNN_before`, `_look0/1`, `_grasp_wrist`, `_lift_*`, `_release_wrist`, `_after`).
+Watch it: `rviz2 -d $(ros2 pkg prefix so100_description)/share/so100_description/rviz/expert.rviz`
+shows six images. `/expert/overhead` and `/expert/wrist` are the annotated views (detections; where
+the model expects the block, orange cross, and the blob it chose, green circle).
+`/expert/overhead_mask` shows what the block detector sees: the block-colour mask (magenta), the
+bowl-colour mask (blue), the workspace (cyan), the bowl exclusion circle, and every block-colour
+component with its verdict (green chosen, orange passed, red rejected with the reason: outside,
+bowl, area, aspect) and its size in millimetres. `/expert/wrist_mask` shows the wrist detector's
+adaptive threshold mask (magenta kept, dark red removed by the silhouette prior), the search
+window, the predicted silhouette (orange) and the chosen blob. There is no learned model in the
+expert: this is HSV thresholds, connected components and the MuJoCo model. `save_images:=<dir>`
+also writes the views per stage (`epNNN_before`, `_look1..4`, `_lookN_mask`, `_grasp_wrist`,
+`_lift_*`, `_release_wrist`, `_after`, `resetNNN_*`).
 
 ## One episode
 
