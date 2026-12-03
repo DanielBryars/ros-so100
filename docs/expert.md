@@ -45,13 +45,16 @@ them per stage (`epNNN_before`, `_look0/1`, `_grasp_wrist`, `_lift_*`, `_release
    overhead estimate because both use the same model at the same measured joints. Repeated once
    after moving. A blob far smaller than a block at that distance is rejected; the blob nearest
    the expected pixel is taken, not the largest (a laptop screen at the table edge is bigger).
-4. **Descend** straight down with IK per 3 mm step; a lag between commanded and measured tip
-   height that persists while the command is held still is a touch (the driver's velocity cap
-   also produces lag, which is why the hold is needed).
+4. **Descend** straight down with IK per 4 mm step until the fixed jaw tip touches the table
+   (`grasp_to_table`), then back off 4 mm and close. Two contact guards (see below): the servo
+   load on the shoulder and elbow stepping away from the direction they hold gravity with (the
+   primary; fires within 2-3 steps of the touch), and the measured tip height falling behind the
+   command, confirmed by holding the command still (the backup).
 5. **Grasp**: close, wait until the jaws stop (the real driver limits them to 0.5 rad/s, so a
    full close takes about 2 s). Accept `closed_on_air` < angle < `grip_max`.
 6. **Lift** to `carry_z` (15 cm), **carry** to above the bowl, **place**: descend over the bowl
-   until the block touches (`place_z` or contact), open, withdraw upward, home.
+   until the block touches (`place_z` or contact), open, step `release_step` (12 mm) toward the
+   moving jaw so the block no longer leans on the fixed pad, withdraw upward, home.
 7. **Verify**: real, the bowl region gained a block's worth of bright pixels and the block is no
    longer where it was; sim, the block's true pose from `/sim/target_truth` is within
    `bowl_radius` of the bowl. Then `recorder save` or `discard`, and in sim `/sim/reset`. A start
@@ -80,6 +83,43 @@ pauses, so demonstrations are not identical.
 - The sim's `camera_info` topics collide with the real cameras' when both run; the sim expert takes
   intrinsics from the scene model (`camera_model:=scene`).
 
+## Contact from servo load (3 Dec 2026)
+
+The Feetech load register (published by the driver as `effort`, fraction of full torque; the sim
+publishes actuator force the same way) is the contact sensor. Real traces from the touch test
+(`touch_test:=[x, y]`, which descends onto the bare table and prints z_cmd, z_meas and the loads
+per sample) showed, at four poses from x 0.16 to 0.28:
+
+- The table is at the model's z 0.000-0.003 everywhere tried, so the chain is good in z; the
+  earlier impression of 1-2 cm of error came from the lag guard firing late while the arm pushed.
+- The chain is soft: 10 % of full torque deflects the tip 1-2 cm, so after a touch the measured
+  height keeps following the command down and the lag guard is late.
+- A touch ramps the shoulder_lift and elbow_flex loads by 0.015-0.05 per sample away from the
+  sign they hold gravity with, and the ramp keeps growing while the command advances.
+- Free descent: a stick-slip of 10-15 mm when the arm starts moving (the servos' lost motion), and
+  the shoulder's gravity load falling as the arm reaches down (up to 0.07 over 7 samples at
+  x 0.28). The elbow stays within 0.01 of flat in both, so a touch is: summed push > `load_guard`
+  (0.05) with the elbow's share > `load_guard_elbow` (0.02), on two consecutive samples.
+  Confirming by holding the command still does not work: with the goal stationary the elbow
+  load relaxes within a sample.
+- With that rule the guard fired in 4 of 4 touch tests with zero push seen in free descent, at
+  measured tip heights between -11 and +8 mm.
+- The sim's actuators are soft position servos, so its push on a touch is small and its elbow
+  does not push; `tools/expert.sh sim` sets `load_guard 0.04`, `load_guard_elbow 0`, and the lag
+  guard (which is sharp in the stiff sim) does most of the work there.
+
+The driver logs each servo's P/D/I gains, dead zones, acceleration (41), maximum acceleration
+(85), torque limit, voltage and temperature once when it opens the port, read-only (idea from
+Vato Labs' STS3215 system identification, vatolabs.com/sysid-report, which also found a 24-27 mm
+direction-dependent stopping point at P 16 against the factory 32).
+
+Sim diagnostics: `sim.launch.py block_yaw:=55` fixes the block's yaw on reset; the expert's
+`descent_images:=true` saves overhead and wrist frames at every descent step; the sim publishes
+the block's true yaw on `/sim/target_truth_yaw` and the expert logs it with the truth. These found
+the one failure left in the sim: every block grasped at yaw 45-70 deg (the extreme wrist roll,
+where the 10 deg pitch leans across the jaws) rode home after opening, because it still leaned on
+the fixed pad; the release step fixed it (yaw 55 and 62 on demand, then 8/8).
+
 ## Real arm, state on 3 Dec 2026
 
 Seven live attempts, five before switching to the sim and two after with the sim-found fixes. Open-loop, the pick position was 13-30 mm off
@@ -97,19 +137,17 @@ verified. First clean run with the two-height look. The place contact fired 22 m
 guard) at tip z 0.062, harmless with `place_z` 0.03 over the real bowl. The real gripper reads
 -0.015 closed on air and about 0.12-0.14 on the block, against -0.17 and 0.39 in the model.
 
-Possible next step from Vato Labs' STS3215 work (vatolabs.com/sysid-report): the Feetech load
-register is linear in held torque (~15 % duty per N m) and our driver already publishes it as
-`effort` in `/follower/joint_states`, so contact could be detected from a load step instead of
-the position-lag guard. Their other finding, a 24-27 mm direction-dependent stopping point at
-P gain 16 (factory 32), is the size of the chain error the second look corrects.
+Not yet run live after the load guard and the release step: the block is in the bowl. The
+driver's register log appears on its next start.
 
 ## Parameters (defaults in `expert_node.py`)
 
 Topics and services: `image_topic`, `wrist_topic`, `state_topic`, `command_topic`,
 `enable_service`, `target_topic`, `reset_service`, `truth_topic`; model: `scene`, `extrinsics`,
 `camera_info`, `wrist_info`, `camera_model` (info|scene); motion: `home`, `speed`, `carry_speed`,
-`hover_z`, `servo_z`, `carry_z`, `grasp_tip_z`, `grasp_margin`, `pitch_deg`, `open_angle`,
-`floor`, `descent_step`, `contact_guard`, `sag_per_m`, `sag_from_x`, `keep_roll`; bowl:
-`bowl_xy`, `bowl_radius`, `bowl_drop_z`, `bowl_pitch_deg`, `place_z`; checks: `closed_on_air`,
-`grip_max`, `servo_max`; run: `episodes`, `record`, `finish_recorder`, `variation`, `seed`,
-`save_images`, `dry_run`.
+`hover_z`, `servo_heights`, `carry_z`, `grasp_tip_z`, `grasp_to_table`, `grasp_margin`,
+`pitch_deg`, `open_angle`, `floor`, `descent_step`, `contact_guard`, `load_guard`,
+`load_guard_elbow`, `sag_per_m`, `sag_from_x`, `keep_roll`; bowl: `bowl_xy`, `bowl_radius`,
+`bowl_drop_z`, `bowl_pitch_deg`, `place_z`, `release_step`; checks: `closed_on_air`, `grip_max`,
+`servo_max`; run: `episodes`, `record`, `finish_recorder`, `variation`, `seed`, `save_images`,
+`dry_run`; diagnostics: `touch_test`, `touch_roll`, `descent_images`.
