@@ -165,8 +165,11 @@ variation:=0.5`. Ten of ten episodes recorded, 9080 frames at 30 fps, 27-33 s ea
 dropped and 100-200 late (>50 ms) frames per episode, `episode_scenes.json` filled with the block
 position per episode, both cameras at 640x480, state and action in radians. Daniel fixed the bowl
 down during the run; the expert re-detected it at once. A 20k-step ACT run on it started straight
-away (`tools/training/train_act.py`, ~50 min on the RTX 3080 Ti) as a smoke test; a 20-episode
-batch (`_v1`) followed.
+away (`tools/training/train_act.py`, ~50 min on the RTX 3080 Ti) as a smoke test. `_v1`: 19 of
+20 episodes recorded (16931 frames; one verify said the block was not in the bowl). Ten in-bowl
+reset grasps closed on air at the bowl's new spot before their retry got the block, so the in-bowl
+grasp now has the same touch-steered search as the table grasp (12 mm inward, then 12 mm outward of
+the first spot). `_v2` (20) followed.
 
 ## Contact from servo load (3 Dec 2026)
 
