@@ -96,6 +96,7 @@ class Expert(Node):
         self.carry_speed = p('carry_speed', 0.4).value      # rad/s while holding the block
         self.keep_roll = p('keep_roll', False).value        # keep the grasp roll through the carry (else roll to 0 over the bowl)
         self.bowl_pitch_deg = p('bowl_pitch_deg', 30.0).value
+        self.release_step = p('release_step', 0.012).value  # after opening, move this far toward the moving jaw before lifting (0 disables)
         self.bowl_radius = p('bowl_radius', 0.10).value
         self.episodes = p('episodes', 1).value
         self.record = p('record', False).value
@@ -710,7 +711,21 @@ class Expert(Node):
         self.sleep(0.3)
         self.log.info('released: gripper %.3f rad%s' % (float(self.q[5]), self.truth_note()))
         self.show(self.dbg_wrist, self.fresh_wrist_image(), 'ep%03d_release_wrist' % n)
-        q_up, _ = self.kin.ik([bowl.xy[0], bowl.xy[1], max(self.carry_z, self.bowl_drop_z)], self.bowl_pitch_deg, carry_roll, self.open_angle, seed=q_carry)
+        # step away from the block before lifting: a block grasped with the gripper leaning across
+        # the jaws (large wrist roll) still leans on the fixed pad after the moving jaw opens, and the
+        # pad's friction carried it home (sim: every block grasped at yaw 45-70 deg, 3 Dec)
+        up_xy = np.array(bowl.xy, float)
+        if self.release_step > 0:
+            self.kin.set(q_carry)
+            h = self.kin.jaw_heading()
+            up_xy = up_xy + self.release_step * np.array([math.cos(h), math.sin(h)])   # the moving jaw is on +heading
+            q_side, err = self.kin.ik([*up_xy, z_rel if self.place_z > 0 else self.bowl_drop_z], self.bowl_pitch_deg, carry_roll, self.open_angle, seed=q_carry)
+            if err < 0.005:
+                self.move(q_side, speed=speed, floor=-0.01)
+                self.log.info('stepped %.0f mm off the block%s' % (self.release_step * 1000, self.truth_note()))
+            else:
+                up_xy = np.array(bowl.xy, float)
+        q_up, _ = self.kin.ik([up_xy[0], up_xy[1], max(self.carry_z, self.bowl_drop_z)], self.bowl_pitch_deg, carry_roll, self.open_angle, seed=q_carry)
         self.move(q_up, speed=speed, floor=-0.01)
         self.move(self.home, speed=speed)
         self.sleep(0.3)
