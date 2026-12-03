@@ -169,7 +169,7 @@ away (`tools/training/train_act.py`, ~50 min on the RTX 3080 Ti) as a smoke test
 20 episodes recorded (16931 frames; one verify said the block was not in the bowl). Ten in-bowl
 reset grasps closed on air at the bowl's new spot before their retry got the block, so the in-bowl
 grasp now has the same touch-steered search as the table grasp (12 mm inward, then 12 mm outward of
-the first spot). `_v2` (20) followed.
+the first spot). `_v2`: 19 of 20 (17278 frames). Three datasets, 48 episodes, in one afternoon.
 
 ## Contact from servo load (3 Dec 2026)
 
