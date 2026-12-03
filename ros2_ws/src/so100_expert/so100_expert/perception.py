@@ -153,10 +153,13 @@ class Perception:
         u0, v0 = int(np.clip(expect_uv[0] - max_dist_px, 0, w - 1)), int(np.clip(expect_uv[1] - max_dist_px, 0, h - 1))
         u1, v1 = int(np.clip(expect_uv[0] + max_dist_px, 1, w)), int(np.clip(expect_uv[1] + max_dist_px, 1, h))
         roi_v = hsv[v0:v1, u0:u1, 2]
-        thresh = max(90.0, cv2.threshold(roi_v, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[0])
-        mask = ((hsv[:, :, 2] >= thresh) & (hsv[:, :, 1] <= 110)).astype(np.uint8) * 255
+        thresh = float(np.clip(cv2.threshold(roi_v, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[0], 90, 150))
+        # the camera's white balance tints the block green or blue under the bench lights, so the
+        # saturation bound is loose; the printed gripper is far more saturated still
+        mask = ((hsv[:, :, 2] >= thresh) & (hsv[:, :, 1] <= 170)).astype(np.uint8) * 255
         mask[:v0, :] = 0; mask[v1:, :] = 0; mask[:, :u0] = 0; mask[:, u1:] = 0
         mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((11, 11), np.uint8))   # studs and shading split the block
         n, lab, stats, cent = cv2.connectedComponentsWithStats(mask)
         best = None
         for i in range(1, n):
