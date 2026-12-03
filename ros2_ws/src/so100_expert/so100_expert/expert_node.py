@@ -102,7 +102,7 @@ class Expert(Node):
         self.robot_reset = p('robot_reset', False).value    # between episodes, pick the block out of the bowl and put it down at a random spot (not recorded)
         self.reset_area = p('reset_area', [0.17, 0.30, -0.05, 0.20]).value   # x0 x1 y0 y1 (m) for the random spot
         self.bowl_floor_z = p('bowl_floor_z', 0.01).value   # height of the bowl's floor the block rests on (the descent stops on contact anyway)
-        self.bowl_look = p('bowl_look', False).value        # wrist look before the in-bowl grasp: off, the bowl's shiny interior fooled it (3 Dec); the overhead estimate plus the touch retries did better
+        self.bowl_look = p('bowl_look', True).value         # wrist look before the in-bowl grasp. Off for a while on 3 Dec (the bowl's shiny interior passed as the block); back on with the silhouette prior, since the overhead estimate alone put the jaw on the block 2 of 5 times (the floor height is a guess and curved)
         self.bowl_radius = p('bowl_radius', 0.10).value
         self.episodes = p('episodes', 1).value
         self.record = p('record', False).value
