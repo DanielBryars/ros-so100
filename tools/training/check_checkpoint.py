@@ -30,7 +30,11 @@ def main():
     meta = load_metadata(args.checkpoint)
     policy, pre, post = load_act(args.checkpoint, args.device)
     repo = args.dataset or meta['dataset_repo_id'].split(',')[0]   # a multi-dataset run names them comma-separated
-    ds = LeRobotDataset(repo, root=meta.get('dataset_root') or None)
+    root = meta.get('dataset_root') if (meta.get('dataset_root') and not args.dataset) else None
+    if not root:   # local cache, never the hub
+        import os
+        root = str(Path(os.environ.get('HF_LEROBOT_HOME', Path.home() / '.cache' / 'huggingface' / 'lerobot')) / repo)
+    ds = LeRobotDataset(repo, root=root)
     print(f"checkpoint step {meta['step']} on {meta['dataset_repo_id']} ({len(ds)} frames), commit {meta['ros_so100_commit']}")
     print(f"units: {meta['units']}")
     print(f"state names: {meta['state_names']}")
