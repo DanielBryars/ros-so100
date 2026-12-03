@@ -50,6 +50,8 @@ def generate_launch_description():
                     'calibration_file': os.path.join(config_dir, name + '_so100.json'),
                     'urdf_file': urdf_path,
                     'commandable': commandable,
+                    'max_velocity': ParameterValue(LaunchConfiguration('max_velocity'), value_type=float),
+                    'max_lag': ParameterValue(LaunchConfiguration('max_lag'), value_type=float),
                 }],
             ),
             Node(
@@ -68,6 +70,10 @@ def generate_launch_description():
                               description='Read the arms and publish joint states + TF'),
         DeclareLaunchArgument('use_rviz', default_value='false',
                               description='Launch RViz2 on this machine'),
+        DeclareLaunchArgument('max_velocity', default_value='0.5',
+                              description='follower: setpoint speed cap, rad/s (the servos manage several; 1.5 tried 3 Dec 2026)'),
+        DeclareLaunchArgument('max_lag', default_value='0.2',
+                              description='follower: how far the setpoint may lead the measured position, rad'),
         DeclareLaunchArgument('drive', default_value='false',
                               description='Let the arms accept joint commands (torque still '
                                           'needs the /<arm>/enable service)'),

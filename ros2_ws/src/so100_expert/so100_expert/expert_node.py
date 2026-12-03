@@ -102,6 +102,7 @@ class Expert(Node):
         self.robot_reset = p('robot_reset', False).value    # between episodes, pick the block out of the bowl and put it down at a random spot (not recorded)
         self.reset_area = p('reset_area', [0.17, 0.30, -0.05, 0.20]).value   # x0 x1 y0 y1 (m) for the random spot
         self.bowl_floor_z = p('bowl_floor_z', 0.01).value   # height of the bowl's floor the block rests on (the descent stops on contact anyway)
+        self.bowl_pick_pitch_deg = p('bowl_pick_pitch_deg', 0.0).value   # gripper straight down for the in-bowl pick: the wrist camera bracket stays over the bowl's middle
         self.bowl_look = p('bowl_look', True).value         # wrist look before the in-bowl grasp. Off for a while on 3 Dec (the bowl's shiny interior passed as the block); back on with the silhouette prior, since the overhead estimate alone put the jaw on the block 2 of 5 times (the floor height is a guess and curved)
         self.bowl_radius = p('bowl_radius', 0.10).value
         self.episodes = p('episodes', 1).value
@@ -925,7 +926,7 @@ class Expert(Node):
         if det is None:
             raise Failure('reset: no block seen in the bowl')
         self.show(self.dbg_overhead, self.per.annotate(img, det, bowl), 'reset%03d_before' % n)
-        pitch = self.pitch_deg
+        pitch = self.bowl_pick_pitch_deg
         roll, h, along, tip_xy = self.grasp_plan(det.xy, det.yaw, pitch, z0, prefer_toward=bowl.xy)
         self.log.info('reset %d: block in the bowl at (%.3f, %.3f) yaw %.0f deg, %d px; roll %.2f%s' % (
             n, det.xy[0], det.xy[1], math.degrees(det.yaw), det.area_px, roll, self.truth_note()))

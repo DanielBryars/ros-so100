@@ -15,7 +15,7 @@ PY=${SO100_PYTHON:-$HOME/venvs/so100/bin/python}
 source /opt/ros/${ROS_DISTRO:-lyrical}/setup.bash
 source "$WS/install/setup.bash"
 case "$BACKEND" in
-  real) P=(-p image_topic:=/overhead_cam/image_raw -p state_topic:=/follower/joint_states
+  real) P=(-p speed:=1.0 -p carry_speed:=0.8 -p image_topic:=/overhead_cam/image_raw -p state_topic:=/follower/joint_states   # speeds need the driver's max_velocity raised (dual_arm.launch.py max_velocity:=1.5)
            -p command_topic:=/follower/joint_command -p enable_service:=/follower/enable) ;;
   sim)  P=(-p image_topic:=/overhead_cam/image_rect -p wrist_topic:=/wrist_cam/image_rect -p state_topic:=/joint_states
            -p command_topic:=/joint_command -p "enable_service:=''" -p "bowl_xy:=[0.217, -0.225]" -p bowl_radius:=0.05

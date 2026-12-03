@@ -147,7 +147,8 @@ class JointStatePublisher(Node):
         if self.commandable:
             self.create_subscription(JointState, 'joint_command', self.on_command, 1)
             self.create_service(SetBool, 'enable', self.on_enable)
-            self.get_logger().info('Commandable: torque is off until the enable service is called')
+            self.get_logger().info('Commandable: torque is off until the enable service is called; max_velocity %.2f rad/s, max_lag %.2f rad, torque_limit %d'
+                                   % (self.max_velocity, self.max_lag, int(self.torque_limit)))
 
     # ---- follower mode ----
 
