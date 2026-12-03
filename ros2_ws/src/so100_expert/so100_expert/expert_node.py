@@ -81,6 +81,7 @@ class Expert(Node):
         self.contact_guard = p('contact_guard', 0.006).value
         self.load_guard = p('load_guard', 0.08).value       # contact when a shoulder/elbow/wrist load (fraction of full torque, joint_states effort) steps by this much; 0 disables
         self.touch_test = p('touch_test', [0.0, 0.0]).value # non-zero (x, y): no episode, just descend onto the table there and report what each contact guard saw
+        self.touch_roll = p('touch_roll', 0.0).value        # wrist roll for the touch test (the grasp uses about 1.2 across a block along y)
         self.descent_step = p('descent_step', 0.004).value
         self.floor = p('floor', 0.015).value
         self.bowl_xy = p('bowl_xy', [0.0, 0.0]).value       # non-zero: use instead of detecting the bowl
@@ -428,6 +429,7 @@ class Expert(Node):
         loads = []
         peak = 0.0
         z = z_from
+        self.trace = []
         while z > z_to + 1e-6:
             z = max(z_to, z - self.descent_step)
             q, err = self.kin.ik([xy[0], xy[1], z], pitch, roll, grip, seed=q)
@@ -439,6 +441,7 @@ class Expert(Node):
             load = self.arm_load()
             if load is not None:
                 loads.append(load)
+                self.trace.append((z, self.tip_z_measured(), *load))
             base = np.median(loads[-10:-3], axis=0) if len(loads) >= 7 else None
             dev = float(np.max(np.abs(loads[-1] - base))) if base is not None else 0.0
             if self.load_guard > 0 and base is not None and dev > self.load_guard:
@@ -474,8 +477,8 @@ class Expert(Node):
     def touch_table(self, xy):
         """Diagnostic: from home, hover 8 cm over (x, y) and descend onto the bare table until a contact
         guard fires (or 3 cm below the model's table, which would mean neither did); then back up."""
-        hover_z, below = self.hover_z, -0.03
-        q_hover, err = self.kin.ik([xy[0], xy[1], hover_z], self.pitch_deg, 0.0, self.open_angle)
+        hover_z, below, roll = self.hover_z, -0.03, self.touch_roll
+        q_hover, err = self.kin.ik([xy[0], xy[1], hover_z], self.pitch_deg, roll, self.open_angle)
         if err > 0.003:
             raise Failure('touch test: hover pose unreachable (%.1f mm)' % (err * 1000))
         self.move(self.home)
@@ -483,8 +486,10 @@ class Expert(Node):
         self.sleep(0.5)
         load0 = self.arm_load()
         self.log.info('touch test at (%.3f, %.3f): descending from %.3f; load at hover %s' % (xy[0], xy[1], hover_z, None if load0 is None else np.round(load0, 3).tolist()))
-        q, z = self.descend(xy, hover_z, below, self.pitch_deg, 0.0, self.open_angle)
+        q, z = self.descend(xy, hover_z, below, self.pitch_deg, roll, self.open_angle)
         which, z, size, peak = self.last_contact
+        self.log.info('touch trace (z_cmd z_meas | load shoulder_lift elbow_flex wrist_flex):\n' + '\n'.join(
+            '  %+.3f %+.3f | %+.3f %+.3f %+.3f' % row for row in self.trace))
         self.log.info('touch test: %s at commanded tip z %.3f (measured tip z %.3f); largest free-descent load step %.2f; load now %s' % (
             'no contact detected' if which is None else which + ' guard fired', z, self.tip_z_measured(), peak, np.round(self.arm_load(), 3).tolist() if self.arm_load() is not None else None))
         self.move(q_hover, floor=-0.05)
