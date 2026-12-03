@@ -98,7 +98,8 @@ blocks is the bowl interior and is ignored). The descent stops on contact (`bowl
 the height the overhead estimate assumes), the jaws close, the arm lifts to `carry_z`, carries to
 the random spot, descends until the block touches the table, opens, steps off, goes home. After a
 failed episode the block is not in the bowl, so no reset is attempted (the sim falls back to its
-reset service). In the sim the reset takes the block's true pose, since its light-grey container
+reset service). A failed reset is retried once; if the block is still in the bowl after that the
+loop waits for a person (`episodes:=0 robot_reset:=true` also empties the bowl on demand). In the sim the reset takes the block's true pose, since its light-grey container
 defeats the brightness detector.
 
 Real, 3 Dec: reset-only run picked the block out and put it down; the full cycle (episode, reset,
@@ -130,6 +131,17 @@ between them: the touch does. A contact at block height means the jaw is on the 
 move the tip 15 mm outward (away from the moving jaw) and descend again. Closing on air after a
 table contact means the block is not between the jaws: move 12 mm inward and try again. Three
 goes, all inside the recorded episode (bad picks are acceptable in the demonstrations).
+
+## What the wrist look may and may not do (3 Dec, afternoon)
+
+With the tape patch gone the overhead estimate alone grasped 2 of 2, while the wrist looks were
+producing 4-7 cm "corrections": at 6 cm the lamp's reflection on the glossy table merged with the
+block into a 24000 px blob, and at 12 cm a half-shadowed block gave a partial blob that the
+silhouette fit extrapolated. So the wrist detector now only looks inside the predicted silhouette
+grown by 3 cm at the block's depth (the reflection is outside it), and a correction over `look_max`
+(15 mm) on the table is ignored: every larger one today was wrong, and the touch-steered grasp
+retries cover residual errors. Looks in the bowl keep the 4 cm limit (`servo_max`), the floor
+height there is a guess. In the sim both looks now agree with the truth to 2 mm.
 
 ## Contact from servo load (3 Dec 2026)
 
