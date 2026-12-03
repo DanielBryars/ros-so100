@@ -119,6 +119,7 @@ class Expert(Node):
         import mujoco
         self.wrist_cam_id = mujoco.mj_name2id(self.kin.m, mujoco.mjtObj.mjOBJ_CAMERA, 'wrist_cam')
         self.q = None
+        self.q_time = 0.0
         self.effort = None
         self.last_contact = (None, 0.0, 0.0, 0.0)
         self.image = None
@@ -166,6 +167,7 @@ class Expert(Node):
         d = dict(zip(m.name, m.position))
         if all(n in d and math.isfinite(d[n]) for n in JOINTS):
             self.q = np.array([d[n] for n in JOINTS])
+            self.q_time = time.time()
             self.effort = np.array(m.effort) if len(m.effort) == len(m.name) else None
 
     def _on_image(self, m):
@@ -378,10 +380,12 @@ class Expert(Node):
             raise Failure('recorder never started recording')
 
     # ---- motion -------------------------------------------------------------------------------
-    def move(self, target, speed=None, floor=None, settle=0.2, tol=0.05, watch=False, wait=1.0):
+    def move(self, target, speed=None, floor=None, settle=0.2, tol=0.05, watch=False, wait=1.0, retry=False):
         """Joint-space straight line, checked in the model before anything is sent."""
         floor = self.floor if floor is None else floor
         self.sleep(0.05)
+        if time.time() - self.q_time > 1.0:
+            raise Failure('no fresh joint states for %.1f s (driver serial link?)' % (time.time() - self.q_time))
         start = self.q.copy()
         target = np.asarray(target, float)
         # The gripper is never interpolated from its measured angle: while holding the block it reads
@@ -409,7 +413,15 @@ class Expert(Node):
         for _ in range(int(settle * self.rate)):
             self.send(target)
             self.sleep(1.0 / self.rate)
-        return float(np.abs(self.q[:5] - target[:5]).max())
+        err = float(np.abs(self.q[:5] - target[:5]).max())
+        if err > 0.15 and not retry:
+            # the arm did not go (a serial drop-out while the path was streamed left it where it was,
+            # 3 Dec): stream the path again from where it actually is
+            self.log.warning('move: arm is %.2f rad from the target after the move; sending it again' % err)
+            return self.move(target, speed, floor, settle, tol, watch, wait, retry=True)
+        if err > 0.15:
+            self.log.warning('move: arm still %.2f rad from the target' % err)
+        return err
 
     def tip_z_measured(self):
         self.kin.set(self.q)
@@ -547,6 +559,8 @@ class Expert(Node):
     def wait_for_scene(self):
         """Block on the table outside the bowl, and the bowl. Polls until both are seen."""
         last = 0
+        if not self.dry_run and self.q is not None and np.abs(self.q[:5] - self.home[:5]).max() > 0.1:
+            self.move(self.home)     # the arm would hide the block from the overhead camera
         while rclpy.ok():
             img = self.fresh_image()
             bowl = self.find_bowl(img)
