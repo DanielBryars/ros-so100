@@ -1056,16 +1056,18 @@ class Expert(Node):
 
     def run(self):
         self.log.info('scene %s' % self.scene)
-        if not self.truth_topic:
-            # real arm: a simulator on the same ROS graph publishes camera_info, images and joint states
-            # under names that collide with the real ones (4 Dec: a leftover sim skewed every estimate)
-            self.sleep(1.0)
-            sim = [n for n, _ in self.get_topic_names_and_types() if n.startswith('/sim/')]
-            if sim:
-                raise SystemExit('a simulator is running on this ROS graph (%s): stop it (~/claude-scratch/stop_sim.sh) before driving the real arm' % ', '.join(sim[:3]))
         while self.q is None:
             rclpy.spin_once(self, timeout_sec=0.1)
         self.fresh_image()
+        if not self.truth_topic:
+            # real arm: a simulator on the same ROS graph publishes camera_info, images and joint states
+            # under names that collide with the real ones (4 Dec: a leftover sim skewed every estimate).
+            # Checked after the first state and image, so discovery has had time to see it.
+            self.sleep(1.5)
+            sim = [n for n, _ in self.get_topic_names_and_types() if n.startswith('/sim/')]
+            sim += [n for n in self.get_node_names() if n == 'so100_sim']
+            if sim:
+                raise SystemExit('a simulator is running on this ROS graph (%s): stop it (~/claude-scratch/stop_sim.sh) before driving the real arm' % ', '.join(sim[:3]))
         if self.dry_run:
             self.record = False
         else:
