@@ -982,7 +982,11 @@ class Expert(Node):
         if float(self.q[5]) <= self.closed_on_air:
             raise Failure('reset: block lost during the lift')
         self.log.info('reset: picked the block out of the bowl (gripper %.3f rad)%s' % (float(self.q[5]), self.truth_note()))
-        # a random reachable spot and heading on the table, clear of the bowl
+        # a random reachable spot and heading on the table, clear of the bowl. The pick was straight
+        # down (camera bracket clear of the bowl wall); the put-down uses the normal grasp pitch,
+        # since straight down cannot reach most of the table at carry height (3 Dec: every put-down
+        # failed "no reachable spot" with the pick's pitch)
+        pitch = self.pitch_deg
         x0, x1, y0, y1 = self.reset_area
         for attempt in range(30):
             xy = np.array([self.rng.uniform(x0, x1), self.rng.uniform(y0, y1)])
@@ -998,6 +1002,7 @@ class Expert(Node):
                 continue
             break
         else:
+            self.set_gripper(q_lift, self.open_angle, 0.6)   # still over the bowl: let it fall back in, deliberately
             raise Failure('reset: no reachable spot in reset_area')
         self.move(q_above, speed=self.carry_speed, floor=-0.01)
         q, z = self.descend(xy, self.carry_z, -0.02, pitch, roll2, GRIPPER_CLOSED)
