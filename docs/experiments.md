@@ -152,3 +152,18 @@ camera_info publisher is logged as an error and ignored; the real expert refuses
 stops its simulator on exit (`trap stop_all EXIT`); `~/claude-scratch/stop_sim.sh` and
 `stop_eval.sh` stop everything by the right process names. Reset: straight-down pick falls back to
 the normal pitch when out of reach, and robot resets stop after three failures in a row.
+
+### E7 results (4 Dec 2026, 06:20, correct intrinsics, base screwed down)
+
+Driver cap 1.5 rad/s, expert speed 1.0 / carry 0.8, `~/claude-scratch/real_timed.sh fast3 4`:
+
+| episode | block (x, y, yaw) | result | hover to verified drop |
+|---|---|---|---|
+| 0 | (0.256, 0.118, 0°) | success | 13.8 s |
+| 1 | (0.299, 0.038, -60°) | success | 13.0 s |
+| 2 | (0.268, 0.094, 86°) | success | 13.5 s |
+| 3 | (0.212, 0.139, 27°) | success | 14.1 s |
+
+4/4 episodes, 4/4 robot resets on the first grasp (one fell back to the 10° pitch at the bowl's
+far side). Touch tests at the new cap: both fired cleanly, zero free-descent push. For comparison,
+recorded episodes at 0.5 rad/s were 27-33 s home to home.
