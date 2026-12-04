@@ -222,3 +222,9 @@ there. Building `_v0` took 211 s on the Windows machine (43 frames/s, a one-off)
 With the cache the GPU is the limit, so a faster card and mixed precision now pay. First attempt
 converted to float in the workers and was slower than video (7 MB per sample between processes).
 Neither batch 64 nor `--amp` has been validated closed loop yet.
+
+## E9. Sim expert dataset v2 (4 Dec 2026)
+
+`~/claude-scratch/sim_collect.sh danbhf/so100_sim_expert_v2 50` on the desktop (headless sim,
+block_pos_range 0.06, random yaw, expert speeds 0.8/0.6, variation 0.5, place mode, sim reset
+service). **50 of 50 episodes recorded, 36142 frames** (~24 s each).
