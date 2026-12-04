@@ -79,7 +79,7 @@ class CachedFrames(torch.utils.data.Dataset):
                 idx = np.where(ep == e)[0]
                 ends[idx] = idx[-1]
             cams = [c for c in meta['cameras'] if cameras is None or c.split('.')[-1] in cameras]
-            self.parts.append(dict(dir=d, n=meta['frames'], cams=cams, task=meta['task'], state=z['state'], action=z['action'], ends=ends, maps=None))
+            self.parts.append(dict(dir=d, n=meta['frames'], cams=cams, task=meta['task'], state=z['state'], action=z['action'], ends=ends, episode=ep, maps=None))
         self.offsets = np.cumsum([0] + [p['n'] for p in self.parts])
 
     def __len__(self):
@@ -93,7 +93,7 @@ class CachedFrames(torch.utils.data.Dataset):
             p['maps'] = {c: np.load(p['dir'] / (c.split('.')[-1] + '.npy'), mmap_mode='r') for c in p['cams']}
         # uint8 HWC straight from the map: the trainer moves it to the GPU and converts there (float
         # conversion and 7 MB per sample of inter-process copying in the workers cost more than decoding)
-        item = {c: torch.from_numpy(np.ascontiguousarray(p['maps'][c][j])) for c in p['cams']}
+        item = {c: torch.from_numpy(np.array(p['maps'][c][j])) for c in p['cams']}
         end = int(p['ends'][j])
         idx = np.minimum(np.arange(j, j + self.chunk), end)
         item['observation.state'] = torch.from_numpy(p['state'][j])

@@ -169,6 +169,28 @@ datasets on the `so100-train` volume, `modal run tools/training/modal_train.py -
 --steps 80000` trains (`--detach` to leave it; `modal app logs so100-train`), `python
 tools/training/modal_train.py download <run>` fetches the checkpoints into `outputs/train/`.
 
+## Watching a run: TensorBoard and the held-out loss
+
+`train_act.py` writes TensorBoard event files to `<output_dir>/tb` (`--no_tensorboard` to skip) and
+holds out every 10th episode of each dataset (`--val_every`, 0 trains on everything). Every
+`--val_freq` steps (2000) it scores `--val_samples` (512) held-out frames, the same ones each time,
+in eval mode with the latent at the prior mean, i.e. as the policy is deployed.
+
+    .venv-train/Scripts/tensorboard.exe --logdir outputs/train            # http://localhost:6006
+    ~/venvs/so100/bin/tensorboard --logdir outputs/train --bind_all       # desktop: http://192.168.1.73:6006
+
+| tag | meaning |
+|---|---|
+| `train/loss`, `train/l1`, `train/kl` | training loss (L1 + 10 x KL, normalised action units) and its parts, mean over `--log_freq` steps |
+| `train/grad_norm`, `train/lr` | gradient norm before clipping at 10; learning rate |
+| `val/l1` | held-out L1 with the training loss's formula (padded steps count as zero) |
+| `val/error_deg`, `val_joint_deg/<joint>` | held-out mean absolute action error in degrees over real (unpadded) steps, overall and per joint |
+| `perf/samples_per_s` | training throughput (validation time excluded) |
+
+The held-out episodes are listed in `training_metadata.json` (`val_episodes`). Normalisation
+statistics still include them. Runs before 4 Dec 2026 (T1, T2) trained on every episode and have
+only the printed log.
+
 ## First trained policy (3 Dec 2026, evening)
 
 `outputs/train/so100_real_expert_v0_plus3_20261203_171318/final` on the desktop: ACT, 80k steps,

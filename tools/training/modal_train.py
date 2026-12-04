@@ -35,7 +35,7 @@ image = (
     modal.Image.debian_slim(python_version='3.12')
     .apt_install('ffmpeg', 'libgl1', 'libglib2.0-0', 'git')
     .pip_install('torch==2.7.1', 'torchvision==0.22.1', index_url='https://download.pytorch.org/whl/cu128')   # lerobot 0.4.3 pins torch < 2.8; no torchcodec (its cu128 wheel wants NPP libs the image lacks), lerobot decodes with PyAV
-    .pip_install('lerobot==0.4.3', 'draccus==0.10.0', 'av', 'opencv-python-headless', 'numpy')
+    .pip_install('lerobot==0.4.3', 'draccus==0.10.0', 'av', 'opencv-python-headless', 'numpy', 'tensorboard')
     .env({'HF_LEROBOT_HOME': f'{REMOTE_ROOT}/lerobot', 'PYTHONUNBUFFERED': '1'})
     .add_local_dir(str(HERE), remote_path='/root/training')
 )

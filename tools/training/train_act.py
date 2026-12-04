@@ -52,8 +52,66 @@ def parse_args():
     p.add_argument('--seed', type=int, default=None)
     p.add_argument('--amp', action='store_true', help='bfloat16 autocast for the forward pass (about twice the speed when GPU-bound; validate the checkpoint)')
     p.add_argument('--frame_cache', default=None, help='directory built by frame_cache.py: read pre-decoded frames instead of decoding video')
+    p.add_argument('--val_every', type=int, default=10, help='hold out every Nth episode of each dataset for validation (0: train on everything)')
+    p.add_argument('--val_freq', type=int, default=2000, help='steps between validation passes')
+    p.add_argument('--val_samples', type=int, default=512, help='held-out frames per validation pass (evenly spaced, the same ones every time)')
+    p.add_argument('--no_tensorboard', action='store_true', help='do not write TensorBoard event files to <output_dir>/tb')
     p.add_argument('--resume', default=None, help='output dir (or checkpoint dir) to resume from')
     return p.parse_args()
+
+
+def episode_spans(repo_ids, metas, dataset, frame_cache):
+    """[(dataset number, episode, first global frame, last global frame + 1)] in the order the trainer indexes frames."""
+    spans, base = [], 0
+    for k, m in enumerate(metas):
+        if frame_cache:
+            ep = dataset.parts[k]['episode']
+            for e in np.unique(ep):
+                idx = np.where(ep == e)[0]
+                spans.append((k, int(e), base + int(idx[0]), base + int(idx[-1]) + 1))
+        else:
+            eps = m.episodes
+            for e, a, b in zip(eps['episode_index'], eps['dataset_from_index'], eps['dataset_to_index']):
+                spans.append((k, int(e), base + int(a), base + int(b)))
+        base += m.total_frames
+    return spans
+
+
+@torch.no_grad()
+def validate(policy, pre, loader, device, amp, action_std):
+    """Held-out action error as the policy is deployed: eval mode, latent at the prior mean.
+
+    Returns (l1 in the training loss's own units and formula, mean absolute error in degrees over
+    real (unpadded) actions, the same per joint)."""
+    from lerobot.utils.constants import ACTION, OBS_IMAGES
+    policy.eval()
+    tot, n, err, cnt = 0.0, 0, None, 0.0
+    for batch in loader:
+        batch = to_device(batch, device)
+        batch = pre(batch)
+        if batch['observation.state'].dim() == 3:
+            batch['observation.state'] = batch['observation.state'].squeeze(1)
+        b = dict(batch)
+        b[OBS_IMAGES] = [b[k] for k in policy.config.image_features]
+        with torch.autocast('cuda', dtype=torch.bfloat16, enabled=amp and device.type == 'cuda'):
+            hat, _ = policy.model(b)
+        valid = ~b['action_is_pad'].unsqueeze(-1)
+        e = (b[ACTION] - hat.float()).abs() * valid
+        tot += e.mean().item() * len(e); n += len(e)
+        s = e.sum(dim=(0, 1)).double().cpu()
+        err = s if err is None else err + s
+        cnt += valid.sum().item()
+    policy.train()
+    per_joint = np.degrees((err / max(cnt, 1)).numpy() * action_std)
+    return tot / max(n, 1), float(per_joint.mean()), per_joint
+
+
+def to_device(batch, device):
+    batch = {k: v.to(device, non_blocking=True) if isinstance(v, torch.Tensor) else v for k, v in batch.items()}
+    for k, v in batch.items():      # frame cache: uint8 [B, H, W, C] -> float [B, C, H, W] on the device
+        if isinstance(v, torch.Tensor) and v.dtype == torch.uint8 and v.dim() == 4:
+            batch[k] = v.permute(0, 3, 1, 2).float().div_(255.0)
+    return batch
 
 
 def git_commit():
@@ -144,7 +202,24 @@ def main():
         dataset = MultiLeRobotDataset(repo_ids, root=args.root, delta_timestamps=delta_timestamps)
     else:
         dataset = LeRobotDataset(args.dataset, root=args.root, delta_timestamps=delta_timestamps)
-    loader = torch.utils.data.DataLoader(dataset, batch_size=args.batch_size, shuffle=True, drop_last=True,
+    # hold out whole episodes (every Nth of each dataset); normalisation stats still cover all of them
+    spans = episode_spans(repo_ids, metas, dataset, args.frame_cache)
+    assert spans[-1][3] == len(dataset), (spans[-1], len(dataset))
+    held = [sp for sp in spans if args.val_every > 0 and sp[1] % args.val_every == args.val_every - 1]
+    val_loader, val_episodes = None, {}
+    train_set = dataset
+    if held:
+        held_frames = np.concatenate([np.arange(a, b) for _, _, a, b in held])
+        keep = np.ones(len(dataset), bool); keep[held_frames] = False
+        train_set = torch.utils.data.Subset(dataset, np.where(keep)[0].tolist())
+        pick = held_frames[np.linspace(0, len(held_frames) - 1, min(args.val_samples, len(held_frames))).astype(int)]
+        nw = 0 if args.frame_cache else min(2, args.num_workers)
+        val_loader = torch.utils.data.DataLoader(torch.utils.data.Subset(dataset, pick.tolist()), batch_size=args.batch_size,
+                                                 shuffle=False, num_workers=nw, persistent_workers=nw > 0)
+        for k, e, _, _ in held:
+            val_episodes.setdefault(repo_ids[k], []).append(e)
+        print(f'validation: {len(held)} held-out episodes {val_episodes}, {len(held_frames)} frames, {len(pick)} scored each pass; training on {len(train_set)} frames')
+    loader = torch.utils.data.DataLoader(train_set, batch_size=args.batch_size, shuffle=True, drop_last=True,
                                          num_workers=args.num_workers, pin_memory=device.type != 'cpu',
                                          persistent_workers=args.num_workers > 0)
 
@@ -178,24 +253,33 @@ def main():
         'state_names': state_names, 'action_names': meta.features['action'].get('names'),
         'action_dim': output_features['action'].shape[0], 'chunk_size': args.chunk_size,
         'model_type': 'act_resnet18', 'lr': args.lr, 'weight_decay': args.weight_decay, 'batch_size': args.batch_size,
-        'steps': args.steps, 'seed': args.seed,
+        'steps': args.steps, 'seed': args.seed, 'amp': args.amp, 'val_episodes': val_episodes, 'train_frames': len(train_set),
         'scene': SCENE, 'urdf': URDF, 'ros_so100_commit': git_commit(), 'lerobot_version': lerobot.__version__,
         'torch_version': torch.__version__, 'command': ' '.join(sys.argv), 'started': datetime.now().isoformat(timespec='seconds'),
     }
     (output_dir / 'training_metadata.json').write_text(json.dumps(metadata, indent=2))
     print(f'output {output_dir}  params {sum(p.numel() for p in policy.parameters()):,}  device {device}')
 
+    tb = None
+    if not args.no_tensorboard:
+        try:
+            from torch.utils.tensorboard import SummaryWriter
+            tb = SummaryWriter(str(output_dir / 'tb'), purge_step=start_step + 1 if args.resume else None)
+            tb.add_text('metadata', '```\n' + json.dumps(metadata, indent=2) + '\n```', start_step)
+            print(f'tensorboard: tensorboard --logdir {output_dir.parent}')
+        except ImportError:
+            print('tensorboard not installed (pip install tensorboard): no event files')
+    action_std = np.asarray(stats['action']['std'], np.float64)
+    joint_names = [str(n).split('.')[0] for n in (meta.features['action'].get('names') or range(len(action_std)))]
+
     it = iter(loader)
-    running, running_kl, n_running, t0 = 0.0, 0.0, 0, time.time()
+    running, running_kl, running_gn, n_running, t0 = 0.0, 0.0, 0.0, 0, time.time()
     for step in range(start_step + 1, args.steps + 1):
         try:
             batch = next(it)
         except StopIteration:
             it = iter(loader); batch = next(it)
-        batch = {k: v.to(device, non_blocking=True) if isinstance(v, torch.Tensor) else v for k, v in batch.items()}
-        for k, v in batch.items():      # frame cache: uint8 [B, H, W, C] -> float [B, C, H, W] on the device
-            if isinstance(v, torch.Tensor) and v.dtype == torch.uint8 and v.dim() == 4:
-                batch[k] = v.permute(0, 3, 1, 2).float().div_(255.0)
+        batch = to_device(batch, device)
         batch = pre(batch)
         if batch['observation.state'].dim() == 3:          # delta_timestamps [0.0] gives [B, 1, D]
             batch['observation.state'] = batch['observation.state'].squeeze(1)
@@ -203,9 +287,9 @@ def main():
             loss, out = policy.forward(batch)
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
-        torch.nn.utils.clip_grad_norm_(policy.parameters(), max_norm=10.0)
+        gn = torch.nn.utils.clip_grad_norm_(policy.parameters(), max_norm=10.0)
         optimizer.step(); scheduler.step()
-        running += loss.item(); running_kl += float(out.get('kld_loss', 0.0)); n_running += 1
+        running += loss.item(); running_kl += float(out.get('kld_loss', 0.0)); running_gn += float(gn); n_running += 1
 
         if step % args.log_freq == 0 or step == args.steps:
             avg = running / n_running
@@ -214,12 +298,31 @@ def main():
             eta = (args.steps - step) / rate / 60 if rate else 0
             print(f'step {step:6d}/{args.steps}  loss {avg:.4f}  kl {running_kl / n_running:.4f}  '
                   f'lr {scheduler.get_last_lr()[0]:.2e}  {rate:.1f} it/s  eta {eta:.0f} min', flush=True)
-            running, running_kl, n_running, t0 = 0.0, 0.0, 0, time.time()
+            if tb:
+                kl = running_kl / n_running
+                tb.add_scalar('train/loss', avg, step); tb.add_scalar('train/kl', kl, step)
+                tb.add_scalar('train/l1', avg - cfg.kl_weight * kl if cfg.use_vae else avg, step)
+                tb.add_scalar('train/grad_norm', running_gn / n_running, step)
+                tb.add_scalar('train/lr', scheduler.get_last_lr()[0], step)
+                tb.add_scalar('perf/steps_per_s', rate, step); tb.add_scalar('perf/samples_per_s', rate * args.batch_size, step)
+            running, running_kl, running_gn, n_running, t0 = 0.0, 0.0, 0.0, 0, time.time()
+        if val_loader is not None and (step % args.val_freq == 0 or step == args.steps):
+            tv = time.time()
+            v_l1, v_deg, v_joint = validate(policy, pre, val_loader, device, args.amp, action_std)
+            print(f'step {step:6d}  val l1 {v_l1:.4f}  {v_deg:.2f} deg mean  per joint {np.round(v_joint, 2).tolist()}  ({time.time() - tv:.0f} s)', flush=True)
+            if tb:
+                tb.add_scalar('val/l1', v_l1, step); tb.add_scalar('val/error_deg', v_deg, step)
+                for nme, v in zip(joint_names, v_joint):
+                    tb.add_scalar(f'val_joint_deg/{nme}', float(v), step)
+                tb.flush()
+            t0 += time.time() - tv      # keep validation time out of the it/s figure
         if step % args.save_freq == 0 and step < args.steps:
             d = save_checkpoint(f'checkpoint_{step:06d}', output_dir, policy, pre, post, optimizer, scheduler, step, best_loss, metadata)
             print(f'saved {d}', flush=True)
 
     d = save_checkpoint('final', output_dir, policy, pre, post, optimizer, scheduler, args.steps, best_loss, metadata)
+    if tb:
+        tb.close()
     print(f'done: best loss {best_loss:.4f}, final checkpoint {d}')
 
 
