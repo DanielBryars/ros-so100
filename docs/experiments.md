@@ -167,3 +167,23 @@ Driver cap 1.5 rad/s, expert speed 1.0 / carry 0.8, `~/claude-scratch/real_timed
 4/4 episodes, 4/4 robot resets on the first grasp (one fell back to the 10° pitch at the bowl's
 far side). Touch tests at the new cap: both fired cleanly, zero free-descent push. For comparison,
 recorded episodes at 0.5 rad/s were 27-33 s home to home.
+
+### E7 second step (4 Dec 2026, 06:45): driver cap 2.5 rad/s, expert speed 1.6 / carry 1.2
+
+`~/claude-scratch/speed_step.sh 2.5 1.6` (driver restart, touch tests: both fired cleanly at the
+table, largest free-descent push 0.01), then `real_timed.sh fast4 4 -p speed:=1.6 -p carry_speed:=1.2`:
+
+| episode | block (x, y, yaw) | result | hover to verified drop |
+|---|---|---|---|
+| 0 | (0.244, 0.176, -30°) | success | 10.9 s |
+| 1 | (0.204, 0.213, -10°) | success | 11.3 s |
+| 2 | (0.248, 0.090, 9°) | success | 11.0 s |
+| 3 | (0.279, 0.015, -30°) | success | 10.0 s |
+
+4/4 episodes, 4/4 resets on the first grasp. Going from 1.0 to 1.6 rad/s saved only ~3 s per
+episode: the fixed waits now dominate (settle 0.2 s and up to 1 s arrival wait per move, the
+4 mm/tick contact descent, gripper close-until-still, holds before closing, the verify image), so
+further speed should come from trimming those rather than raising the cap. The driver is left
+running at 2.5 rad/s; `dual_arm.launch.py` still defaults to 0.5 and `expert.sh real` to 1.0/0.8.
+The trained policy T2 was trained on 0.5 rad/s demonstrations, so it still moves at that pace;
+a fast policy needs fast demonstrations.
