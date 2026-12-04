@@ -41,9 +41,11 @@ image = (
 )
 
 GPU = os.environ.get('SO100_MODAL_GPU', 'A10G')
+CPU = float(os.environ.get('SO100_MODAL_CPU', '8'))      # dataloader cores: decoding is the bottleneck
+MEM = int(os.environ.get('SO100_MODAL_MEM', '16384'))  # MiB
 
 
-@app.function(image=image, gpu=GPU, cpu=8.0, memory=16384, volumes={REMOTE_ROOT: volume}, timeout=12 * 3600)   # video decode is the limit: give the workers cores
+@app.function(image=image, gpu=GPU, cpu=CPU, memory=MEM, volumes={REMOTE_ROOT: volume}, timeout=12 * 3600)   # video decode is the limit: give the workers cores
 def train(dataset: str, steps: int, batch_size: int, lr: float, chunk_size: int, workers: int, run: str, resume: str, extra: str):
     import shlex
     out = Path(REMOTE_ROOT) / 'outputs' / run

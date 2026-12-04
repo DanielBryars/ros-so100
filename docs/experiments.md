@@ -187,3 +187,19 @@ further speed should come from trimming those rather than raising the cap. The d
 running at 2.5 rad/s; `dual_arm.launch.py` still defaults to 0.5 and `expert.sh real` to 1.0/0.8.
 The trained policy T2 was trained on 0.5 rad/s demonstrations, so it still moves at that pace;
 a fast policy needs fast demonstrations.
+
+## E8. Training throughput (4 Dec 2026)
+
+The limit is CPU video decoding in the dataloader, not the GPU (the 5090 idles at ~1 % while
+training at 10 it/s). Samples per second, ACT on the 62-episode set:
+
+| machine | batch | workers | it/s | samples/s |
+|---|---|---|---|---|
+| desktop 3080 Ti | 8 | 4 | 6.8 | 54 |
+| Windows 5090 (PyAV) | 8 | 4-12 | 10-11 | ~85 |
+| Modal A10G, 8 cores | 8 | 4 | 5.2 | 42 |
+| Modal H100, 32 cores (`SO100_MODAL_GPU=H100 SO100_MODAL_CPU=32 SO100_MODAL_MEM=65536`, `--batch-size 64 --workers 30`) | 64 | 30 | 3.2 | 205 |
+
+At 205 samples/s the 640k samples of run T2 take ~52 min instead of 3.3 h. A batch-64 run is not
+the same optimisation as batch 8 (fewer, larger steps; learning rate likely needs raising), so the
+first such checkpoint must be validated closed loop against T2 before it is trusted.
