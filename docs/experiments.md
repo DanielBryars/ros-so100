@@ -133,3 +133,22 @@ pick with the gripper straight down (`bowl_pick_pitch_deg` 0). Daniel also screw
 down at about 22:45 (it had been shifting under load; the overhead registration of 30 Nov was
 made with the base where it then stood, so a small offset is possible from here on). Protocol:
 two touch tests at the new cap, then three episodes with robot resets, timed. Results below.
+
+### E7 incident: a leftover simulator skewed the real arm (4 Dec 2026, 05:48-06:05)
+
+`~/claude-scratch/sim_expert.sh` reused and deliberately left its simulator running between runs.
+The sim publishes `/overhead_cam/camera_info` and `/wrist_cam/camera_info` (same names as the real
+cameras) with idealised intrinsics (centre 320, 240, no distortion), and the expert took K and D
+from those topics, overwriting them with whichever message came last. During run `fast2` the wrist
+look "corrected" the in-bowl block by 28 mm on every attempt, the corrected straight-down hover was
+3 mm out of reach, and the reset retried every 20 s for 14 minutes until Daniel asked what was
+going on. Results of `fast2` are discarded. Unknown whether earlier real runs overlapped a running
+sim; the policy evaluation (E5, E6) does not use camera_info (the policy reads images only).
+
+Fixes (commits on 4 Dec): the real expert takes intrinsics from the calibration files
+(`use_camera_info` default false; values identical to the real camera_info); a second, disagreeing
+camera_info publisher is logged as an error and ignored; the real expert refuses to start while
+`/sim/*` topics or the `so100_sim` node are on the graph (tested: it refuses); every sim script
+stops its simulator on exit (`trap stop_all EXIT`); `~/claude-scratch/stop_sim.sh` and
+`stop_eval.sh` stop everything by the right process names. Reset: straight-down pick falls back to
+the normal pitch when out of reach, and robot resets stop after three failures in a row.
