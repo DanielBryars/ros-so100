@@ -111,7 +111,7 @@ class Expert(Node):
         self.save_images = p('save_images', '').value       # directory for annotated detection images
         self.seed = p('seed', 0).value
         self.dry_run = p('dry_run', False).value            # detect and plan, print, move nothing
-        self.use_camera_info = p('use_camera_info', True).value   # take K and D from <camera>/camera_info when published
+        self.use_camera_info = p('use_camera_info', False).value  # take K and D from <camera>/camera_info instead of the calibration files. Off by default: a sim left running publishes camera_info on the same topic names and its idealised intrinsics moved every estimate 2-3 cm (4 Dec)
         self.reset_service = p('reset_service', '').value   # sim: Trigger service that puts the block back (called after each episode)
         self.truth_topic = p('truth_topic', '').value       # sim: PointStamped with the block's true pose; verifies the drop instead of the image
 
@@ -126,6 +126,8 @@ class Expert(Node):
         self.effort = None
         self.last_contact = (None, 0.0, 0.0, 0.0)
         self.yaw_disagrees = False
+        self.info_k, self.info_conflict = {}, set()
+        self.reset_fails = 0
         self.reset_count = 100   # image tags for resets done from the scene wait
         self.image = None
         self.wrist_image = None
@@ -188,6 +190,13 @@ class Expert(Node):
     def _on_info(self, m, which):
         K = np.array(m.k, float).reshape(3, 3)
         D = np.array(m.d, float) if len(m.d) else np.zeros(5)
+        first = self.info_k.setdefault(which, K)
+        if np.abs(K - first).max() > 0.5:
+            if which not in self.info_conflict:
+                self.info_conflict.add(which)
+                self.log.error('%s camera_info: a second publisher disagrees (fx %.1f cx %.1f against fx %.1f cx %.1f): is a sim running? keeping the first'
+                               % (which, K[0, 0], K[0, 2], first[0, 0], first[0, 2]))
+            return
         if which == 'overhead':
             self.per.cam.K = K
         elif self.wcam is not None:
@@ -609,16 +618,20 @@ class Expert(Node):
             self.show(self.dbg_overhead, self.per.annotate(img, block, bowl))
             self.show(self.dbg_overhead_mask, self.per.debug_overhead(img, block, bowl, self.bowl_radius + 0.03))
             if block is not None and bowl is not None:
+                self.reset_fails = 0
                 return img, block, bowl
-            if block is None and bowl is not None and self.robot_reset and not self.dry_run and time.time() - last_reset > 20:
-                # nothing on the table: if the block is in the bowl, get it out ourselves
+            if block is None and bowl is not None and self.robot_reset and not self.dry_run and time.time() - last_reset > 20 and self.reset_fails < 3:
+                # nothing on the table: if the block is in the bowl, get it out ourselves (three goes, then
+                # leave it for a person rather than wear the arm out on an impossible pick)
                 last_reset = time.time()
                 try:
                     self.reset_block(self.reset_count)
                     self.reset_count += 1
+                    self.reset_fails = 0
                     continue
                 except Failure as e:
-                    self.log.info('waiting: %s' % e)
+                    self.reset_fails += 1
+                    self.log.info('waiting: %s%s' % (e, '; giving up on robot resets until the block is put on the table' if self.reset_fails >= 3 else ''))
                     self.move(self.home)
             if time.time() - last > 5:
                 self.log.info('waiting: block %s, bowl %s' % ('seen' if block else 'not seen', 'seen' if bowl else 'not seen'))
@@ -943,6 +956,13 @@ class Expert(Node):
                     block_xy = seen
         hover_z = z0 + DUPLO_HEIGHT + 0.06
         q_hover, err = self.kin.ik([*tip_xy, hover_z], pitch, roll, self.open_angle)
+        if err > 0.003 and pitch != self.pitch_deg:
+            # straight down is out of reach at the far side of the bowl: use the normal pitch there
+            pitch = self.pitch_deg
+            roll, h, along, tip_xy2 = self.grasp_plan(block_xy, det.yaw, pitch, z0, prefer_toward=bowl.xy)
+            tip_xy = tip_xy2
+            q_hover, err = self.kin.ik([*tip_xy, hover_z], pitch, roll, self.open_angle)
+            self.log.info('reset: straight down unreachable here; picking at %.0f deg' % pitch)
         if err > 0.003:
             raise Failure('reset: hover pose unreachable (%.1f mm)' % (err * 1000))
         self.move(q_hover, speed=speed)
@@ -1036,6 +1056,13 @@ class Expert(Node):
 
     def run(self):
         self.log.info('scene %s' % self.scene)
+        if not self.truth_topic:
+            # real arm: a simulator on the same ROS graph publishes camera_info, images and joint states
+            # under names that collide with the real ones (4 Dec: a leftover sim skewed every estimate)
+            self.sleep(1.0)
+            sim = [n for n, _ in self.get_topic_names_and_types() if n.startswith('/sim/')]
+            if sim:
+                raise SystemExit('a simulator is running on this ROS graph (%s): stop it (~/claude-scratch/stop_sim.sh) before driving the real arm' % ', '.join(sim[:3]))
         while self.q is None:
             rclpy.spin_once(self, timeout_sec=0.1)
         self.fresh_image()
