@@ -89,11 +89,25 @@ class CachedFrames(torch.utils.data.Dataset):
         k = int(np.searchsorted(self.offsets, i, side='right') - 1)
         p = self.parts[k]
         j = i - int(self.offsets[k])
-        if p['maps'] is None:      # opened per worker process
-            p['maps'] = {c: np.load(p['dir'] / (c.split('.')[-1] + '.npy'), mmap_mode='r') for c in p['cams']}
-        # uint8 HWC straight from the map: the trainer moves it to the GPU and converts there (float
-        # conversion and 7 MB per sample of inter-process copying in the workers cost more than decoding)
-        item = {c: torch.from_numpy(np.array(p['maps'][c][j])) for c in p['cams']}
+        if p['maps'] is None:      # opened per worker process: (file, data offset, frame shape) per camera
+            p['maps'] = {}
+            for c in p['cams']:
+                f = p['dir'] / (c.split('.')[-1] + '.npy')
+                m = np.load(f, mmap_mode='r')
+                p['maps'][c] = (open(f, 'rb', buffering=0), m.offset, m.shape[1:])
+                del m
+        # uint8 HWC by plain file reads: the trainer moves it to the GPU and converts there (float
+        # conversion and 7 MB per sample of inter-process copying in the workers cost more than
+        # decoding). Not a memory map: random reads over a map as large as the machine's RAM grow
+        # every worker's working set until the system runs short (4 Dec 2026, 63 GB cache, 63 GB RAM).
+        item = {}
+        for c in p['cams']:
+            f, off, shape = p['maps'][c]
+            a = np.empty(shape, np.uint8)
+            f.seek(off + j * a.nbytes)
+            if f.readinto(a) != a.nbytes:
+                raise IOError(f'short read of frame {j} from {f.name}')
+            item[c] = torch.from_numpy(a)
         end = int(p['ends'][j])
         idx = np.minimum(np.arange(j, j + self.chunk), end)
         item['observation.state'] = torch.from_numpy(p['state'][j])
