@@ -203,3 +203,22 @@ training at 10 it/s). Samples per second, ACT on the 62-episode set:
 At 205 samples/s the 640k samples of run T2 take ~52 min instead of 3.3 h. A batch-64 run is not
 the same optimisation as batch 8 (fewer, larger steps; learning rate likely needs raising), so the
 first such checkpoint must be validated closed loop against T2 before it is trusted.
+
+### E8b. Pre-decoded frames (4 Dec 2026)
+
+`tools/training/frame_cache.py build <repos> --cache <dir>` decodes every frame once into raw uint8
+memory-mapped arrays (1.84 MB per frame for the two cameras: 17 GB for `_v0`, ~103 GB for all four
+real sets); `train_act.py --frame_cache <dir>` reads them, ships uint8 to the GPU and converts
+there. Building `_v0` took 211 s on the Windows machine (43 frames/s, a one-off). On the 5090 with
+`_v0`:
+
+| input | batch | amp | it/s | samples/s | GPU |
+|---|---|---|---|---|---|
+| video (PyAV) | 8 | no | 10-11 | ~85 | ~1 % (decode-bound) |
+| frame cache | 8 | no | 13 | 104 | |
+| frame cache | 64 | no | 2.3 | 147 | 97 %, 31 GB (GPU-bound) |
+| frame cache | 64 | `--amp` (bfloat16) | 3.7 | 237 | |
+
+With the cache the GPU is the limit, so a faster card and mixed precision now pay. First attempt
+converted to float in the workers and was slower than video (7 MB per sample between processes).
+Neither batch 64 nor `--amp` has been validated closed loop yet.

@@ -50,6 +50,8 @@ def parse_args():
     p.add_argument('--device', default='cuda' if torch.cuda.is_available() else 'cpu')
     p.add_argument('--num_workers', type=int, default=4)
     p.add_argument('--seed', type=int, default=None)
+    p.add_argument('--amp', action='store_true', help='bfloat16 autocast for the forward pass (about twice the speed when GPU-bound; validate the checkpoint)')
+    p.add_argument('--frame_cache', default=None, help='directory built by frame_cache.py: read pre-decoded frames instead of decoding video')
     p.add_argument('--resume', default=None, help='output dir (or checkpoint dir) to resume from')
     return p.parse_args()
 
@@ -133,7 +135,11 @@ def main():
 
     delta_timestamps = {'action': [i / meta.fps for i in range(args.chunk_size)]}
     delta_timestamps.update({k: [0.0] for k in input_features})
-    if len(repo_ids) > 1:
+    if args.frame_cache:
+        from frame_cache import CachedFrames
+        dataset = CachedFrames(repo_ids, args.frame_cache, args.chunk_size, set(cameras))
+        print(f'frame cache {args.frame_cache}: {len(dataset)} frames')
+    elif len(repo_ids) > 1:
         from lerobot.datasets.lerobot_dataset import MultiLeRobotDataset
         dataset = MultiLeRobotDataset(repo_ids, root=args.root, delta_timestamps=delta_timestamps)
     else:
@@ -187,10 +193,14 @@ def main():
         except StopIteration:
             it = iter(loader); batch = next(it)
         batch = {k: v.to(device, non_blocking=True) if isinstance(v, torch.Tensor) else v for k, v in batch.items()}
+        for k, v in batch.items():      # frame cache: uint8 [B, H, W, C] -> float [B, C, H, W] on the device
+            if isinstance(v, torch.Tensor) and v.dtype == torch.uint8 and v.dim() == 4:
+                batch[k] = v.permute(0, 3, 1, 2).float().div_(255.0)
         batch = pre(batch)
         if batch['observation.state'].dim() == 3:          # delta_timestamps [0.0] gives [B, 1, D]
             batch['observation.state'] = batch['observation.state'].squeeze(1)
-        loss, out = policy.forward(batch)
+        with torch.autocast('cuda', dtype=torch.bfloat16, enabled=args.amp and device.type == 'cuda'):
+            loss, out = policy.forward(batch)
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(policy.parameters(), max_norm=10.0)

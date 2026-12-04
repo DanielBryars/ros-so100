@@ -72,3 +72,4 @@ MUJOCO_LOG.TXT
 # Training runs (tools/training/train_act.py)
 outputs/
 .venv-train/
+frame_cache/
