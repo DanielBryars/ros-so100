@@ -335,3 +335,24 @@ bowl but on its rim or too high (y -0.285/-0.288, z 0.041/0.065), one was carrie
 air (z 0.141), three were left on the table (one never touched, which was trial 1; trial 1 of an
 earlier 3-trial try, 1 of 3, was untouched too). The scripted expert scored 50 of 50 on this task
 when it recorded the data.
+
+### E11b. The speed cap explains T2's regression; T4 still fails (6 Dec 2026, evening)
+
+Driver restarted at `max_velocity:=0.5` (the cap all real data was recorded at), nothing else
+changed, same `policy_eval.sh`:
+
+| checkpoint | cap | result | notes |
+|---|---|---|---|
+| T2 (batch 8, 80k steps) | 2.5 rad/s | 0 of 2 valid | E11 |
+| T2 | 0.5 rad/s | **2 of 2 valid** (1 invalid: reset closed on air, block stayed in the bowl) | blocks at (0.185, 0.126, -55 deg), (0.22, 0.138, -34 deg) |
+| T4 (Modal, batch 64, amp, 20k steps) | 2.5 rad/s | 0 of 5 | E11 |
+| T4 | 0.5 rad/s | **0 of 4 valid** (1 invalid) | blocks at (0.279, 0.137), (0.239, 0.128), (0.188, 0.169), (0.121, 0.201) |
+
+So a policy trained on 0.5 rad/s demonstrations does not survive a 2.5 rad/s driver cap (small
+samples: 0/2 against 2/2 here, 3/3 on 3 Dec at 0.5): running faster needs demonstrations recorded
+fast. And T4 is worse than T2 under the same conditions. From T4's trial-3 log the gripper reads
+-0.153 rad from tick 600 on (shut on nothing; T2 holding a block reads 0.14) and the arm stays
+near the block for the remaining 20 s without going to the bowl: it misses the grasp and does not
+recover. The block is hidden under the arm in the "after" frame, which is why the table reads
+empty. Which of T4's differences from T2 matters (batch 64, mixed precision, lr 2e-5, fewer
+gradient steps, 4 episodes held out) is not separated.
