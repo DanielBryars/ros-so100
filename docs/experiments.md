@@ -356,3 +356,42 @@ near the block for the remaining 20 s without going to the bowl: it misses the g
 recover. The block is hidden under the arm in the "after" frame, which is why the table reads
 empty. Which of T4's differences from T2 matters (batch 64, mixed precision, lr 2e-5, fewer
 gradient steps, 4 episodes held out) is not separated.
+
+## E12. T5: the batch-8 recipe from the frame cache on Modal (6 Dec 2026, night)
+
+Question: does the fast data path alone (pre-decoded frames, H100) reproduce T2? Same recipe as T2
+(batch 8, lr 1e-5, 80k steps, no mixed precision) except that episode 9 of each set is held out
+(58 of 62 episodes trained on) and frames come from the cache.
+
+    SO100_MODAL_GPU=H100 SO100_MODAL_CPU=32 SO100_MODAL_MEM=65536 modal run --detach tools/training/modal_train.py \
+      --dataset <the four so100_real_expert sets> --steps 80000 --batch-size 8 --lr 1e-5 --workers 16 \
+      --run real_v0123_b8_T5 --cache --extra "--val_freq 4000"
+
+Decode 546 s, then 16.4-17.9 it/s (~140 samples/s): about 80 min of training against 3.3 h on the
+3080 Ti. At batch 8 the H100 runs fewer samples per second than at batch 64 with amp (~400).
+
+| step | train loss | kl | held-out l1 | held-out error (deg, mean) |
+|---|---|---|---|---|
+| 8000 | 0.157 | 0.0071 | 0.184 | 4.96 |
+| 20000 | 0.066 | 0.0011 | 0.158 | 4.16 |
+| 40000 | 0.040 | 0.0002 | 0.141 | 3.66 |
+| 60000 | 0.031 | 0.0001 | 0.137 | 3.57 |
+| 80000 | 0.028 | 0.0001 | 0.138 | 3.59 |
+
+**Training loss reproduces T2** (0.0280 against 0.0284, and the same values at 20k/40k/60k). The
+held-out error flattens from ~30k steps at 3.6 deg while the training loss keeps falling, and it is
+only a little better than T4's 3.88 deg although T4's training loss was three times higher.
+Checkpoint `outputs/train/real_v0123_b8_T5/final` (Windows, desktop, Modal volume).
+
+**Real arm at 0.5 rad/s, `policy_eval.sh`: inconclusive.**
+
+- First 5 trials: **0 of 5**, but all at one spot, (0.121, 0.215) yaw 82 deg, where T4's last trial
+  had left the block. That is outside the area the data covers (reset_area x 0.17-0.30,
+  y -0.05-0.20), the block never moved, and no other checkpoint was tried there. The scripted
+  expert then picked it from that spot at the first attempt.
+- After the expert had put the block in the bowl, 6 more trials: trial 1, block at (0.28, -0.01)
+  yaw -53 deg, **success**. The next reset closed on air and left the block on the table against
+  the bowl's rim, inside the 13 cm zone the block detector ignores around the bowl, so trials 2-6
+  were invalid (no block seen anywhere).
+
+So 1 of 1 valid in-area trials: not enough to say T5 matches T2 on the arm.
