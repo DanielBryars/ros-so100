@@ -302,3 +302,36 @@ Checkpoint: `outputs/train/real_v0123_b64_amp_T4/final` (Windows, desktop, Modal
 **Real-arm evaluation: not yet run.** After the desktop's reboot the camera devices belong to the
 login screen's user (danb is not in the `video` group), so the camera nodes cannot open them until
 someone logs in at the desktop.
+
+## E11. Closed-loop checks of T3 (sim) and T4 (real), and a regression of T2 (6 Dec 2026)
+
+Setup after the desktop's reboot: driver restarted at `max_velocity:=2.5`; cameras restarted with
+`~/claude-scratch/start_cameras.sh` (the RealSense's by-id name pointed at the depth node after the
+reboot, so the colour node, `/dev/video4`, is now picked by USB interface number). The base was
+screwed down on 4 Dec, after all four real datasets and E5/E6. Bowl at (0.263, -0.200) by the
+overhead detector, as on 3 Dec.
+
+**Real arm, `tools/policy_eval.sh <ckpt> 5` (expert reset, 1200 ticks, overhead scoring).** The
+reset found no block in the bowl each time, so the block stayed where the last trial (or Daniel)
+left it.
+
+| checkpoint | trials | result | block positions (x, y) |
+|---|---|---|---|
+| T4 `real_v0123_b64_amp_T4/final` (fast path) | 5 valid | **0 of 5** | (0.15, 0.227) (0.11, 0.182) (0.215, 0.129) (0.19, 0.16) (0.225, 0.166) |
+| T2 `so100_real_expert_v0_plus3_20261203_171318/final` (3 of 3 on 3 Dec) | 2 valid, 2 invalid, stopped during the 5th at Daniel's request | **0 of 2** | (0.221, 0.201) (0.194, 0.11) |
+
+Daniel, watching: "even if it picks it up, it doesn't take it to the bowl". In three of T4's
+trials and one of T2's the block was gone from the table afterwards but not in the bowl. **T2
+failing too means today's failure is not explained by the fast training alone**: something differs
+from 3 Dec. Not yet separated: the follower speed cap (2.5 rad/s now; 0.5 when the data was
+recorded and when T2 scored), the base having been screwed down, the cameras restarted on a
+different device node after a reboot (exposure/white balance), and block positions (3 Dec successes
+were at x 0.28-0.31, y 0.00-0.12).
+
+**Sim, T3 `sim_v2_b64_amp_T3/final`, `~/claude-scratch/sim_eval.sh <ckpt> 10`** (real cameras
+stopped; `tools/policy_eval_sim.py`: home, `/sim/reset` with block_pos_range 0.06, 900 ticks,
+success = block centre inside the bowl walls and z < 0.04 m): **4 of 10**. Two more ended at the
+bowl but on its rim or too high (y -0.285/-0.288, z 0.041/0.065), one was carried and left in the
+air (z 0.141), three were left on the table (one never touched, which was trial 1; trial 1 of an
+earlier 3-trial try, 1 of 3, was untouched too). The scripted expert scored 50 of 50 on this task
+when it recorded the data.
