@@ -23,6 +23,13 @@ def load_act_config(checkpoint_dir):
     kind = d.pop('type', 'act')
     if kind != 'act':
         raise ValueError(f'{checkpoint_dir} holds a {kind!r} policy, not act')
+    # a checkpoint written by a different lerobot build can carry fields this one lacks (Modal's
+    # PyPI 0.4.3 writes `use_peft`, the desktop's git checkout does not know it): drop those
+    import dataclasses
+    known = {f.name for f in dataclasses.fields(ACTConfig)}
+    dropped = {k: d.pop(k) for k in list(d) if k not in known}
+    if dropped:
+        print(f'act_io: ignoring config fields this lerobot does not have: {dropped}')
     with draccus.config_type('json'):
         return draccus.decode(ACTConfig, d)
 

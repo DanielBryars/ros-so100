@@ -228,3 +228,50 @@ Neither batch 64 nor `--amp` has been validated closed loop yet.
 `~/claude-scratch/sim_collect.sh danbhf/so100_sim_expert_v2 50` on the desktop (headless sim,
 block_pos_range 0.06, random yaw, expert speeds 0.8/0.6, variation 0.5, place mode, sim reset
 service). **50 of 50 episodes recorded, 36142 frames** (~24 s each).
+
+## E10. Fast training path: Modal H100, frame cache, batch 64, mixed precision (4-6 Dec 2026)
+
+Trainer changes first (4 Dec): TensorBoard event files in `<run>/tb`, and a held-out loss (every
+10th episode of each dataset kept out of training; 512 held-out frames scored every `--val_freq`
+steps in eval mode, latent at the prior mean; reported in the loss's units and in degrees per
+joint). See `docs/recording.md`, "Watching a run".
+
+**T3a, local 5090, killed.** `danbhf/so100_sim_expert_v2` from the frame cache (63 GB on F:, built
+in 830 s), batch 64, `--amp`, **lr 5e-5**, 15k steps planned, 3.5 it/s (224 samples/s). Stopped at
+step 2400 when the machine ran critically low on memory (63 GB RAM, 63 GB memory-mapped cache read
+at random by 8 workers; cause not confirmed). No checkpoint. Training loss rose from 0.64 (step
+1000) to 0.79 (step 2400); held-out error 22.8 deg at 1000, 18.6 deg at 2000. Curves kept as
+`outputs/train/sim_v2_b64_amp_lr5e-5_local_killed` on the Windows machine. Afterwards the cache
+reader was changed from a memory map to plain file reads (identical frames, checked).
+
+**T3, Modal H100, completed (6 Dec).** Same data, batch 64, `--amp`, **lr 1e-5**, 15k steps
+(960k samples, ~29 epochs of the 32553 training frames; episodes 9, 19, 29, 39, 49 held out).
+
+    SO100_MODAL_GPU=H100 SO100_MODAL_CPU=32 SO100_MODAL_MEM=65536 modal run --detach tools/training/modal_train.py \
+      --dataset danbhf/so100_sim_expert_v2 --steps 15000 --batch-size 64 --lr 1e-5 --workers 28 \
+      --run sim_v2_b64_amp_T3 --cache --extra "--amp --val_freq 1000"
+
+`--cache` decodes the videos to the container's local disk first: 272 s for 36142 frames. Training
+then ran at 6.1-6.4 it/s (**~400 samples/s**, against 205 decode-bound on the same card in E8 and
+224 on the 5090), 40 min for the run. A first launch failed in 13 s: the rebuilt image had a
+loadable torchcodec, which lerobot prefers and which failed on these videos ("Could not push packet
+to decoder: Invalid data"); the image now uninstalls it and decodes with PyAV.
+
+| step | train loss | kl | held-out l1 | held-out error (deg, mean) |
+|---|---|---|---|---|
+| 1000 | | | 0.186 | 5.63 |
+| 5000 | 0.142 | 0.0050 | 0.123 | 3.89 |
+| 10000 | 0.096 | 0.0030 | 0.108 | 3.46 |
+| 15000 | 0.090 | 0.0030 | 0.104 | 3.31 |
+
+Final per joint (deg): pan 4.8, lift 3.65, elbow 4.22, wrist flex 2.22, roll 2.77, gripper 2.21.
+Both curves were still falling slowly at the end and the KL had not collapsed (0.003 against
+0.0001 for T2), so this run is less converged than T2 (loss 0.028 after 640k samples at batch 8).
+Checkpoint: `outputs/train/sim_v2_b64_amp_T3/final` (Windows and desktop; also on the Modal
+volume). It loads on the desktop after `act_io` learned to drop config fields the desktop's
+lerobot lacks (`use_peft`, written by the PyPI build on Modal).
+
+**Closed-loop sim evaluation: not yet run.** `tools/policy_eval_sim.py` (home, `/sim/reset`,
+policy for 900 ticks, score against `/sim/target_truth`) is written but untested: after the
+desktop's reboot on 6 Dec nobody is logged in at its screen, and the sim renders through that
+session's display (EGL off-screen rendering does not initialise on this machine).
