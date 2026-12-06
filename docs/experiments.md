@@ -275,3 +275,30 @@ lerobot lacks (`use_peft`, written by the PyPI build on Modal).
 policy for 900 ticks, score against `/sim/target_truth`) is written but untested: after the
 desktop's reboot on 6 Dec nobody is logged in at its screen, and the sim renders through that
 session's display (EGL off-screen rendering does not initialise on this machine).
+
+### E10b. T4: the four real datasets on the fast path (6 Dec 2026)
+
+Same command as T3 with `--dataset` the four `so100_real_expert_v0..v3` sets, `--steps 20000`,
+**`--lr 2e-5`**, run `real_v0123_b64_amp_T4` (1.28M samples; episode 9 of each set held out, 3906
+frames; 52307 training frames). Decoding to the container's disk took 497 s for 56213 frames,
+training 53 min at 6.1-6.3 it/s (~400 samples/s).
+
+| step | train loss | kl | held-out l1 | held-out error (deg, mean) |
+|---|---|---|---|---|
+| 1000 | | | 0.200 | 5.18 |
+| 5000 | 0.080 | 0.0030 | 0.172 | 4.44 |
+| 10000 | 0.078 | 0.0043 | 0.155 | 4.02 |
+| 15000 | 0.087 | 0.0058 | 0.150 | 3.90 |
+| 20000 | 0.091 | 0.0065 | 0.150 | 3.88 |
+
+Final per joint (deg): pan 1.32, lift 4.4, elbow 5.43, wrist flex 2.63, roll 5.6, gripper 3.92.
+Two things to note. The training loss stopped falling after ~5000 steps and then **rose** (best
+0.0746) while the learning rate decayed, with the KL term rising with it (0.003 to 0.0065); cause
+not investigated (mixed precision and the larger batch are the two changes from T2). And the final
+training loss, 0.091, is three times T2's 0.028 (batch 8, no amp, lr 1e-5, 640k samples, all
+episodes). Held-out error still improved slightly to the end. T2 has no held-out figure to compare.
+Checkpoint: `outputs/train/real_v0123_b64_amp_T4/final` (Windows, desktop, Modal volume).
+
+**Real-arm evaluation: not yet run.** After the desktop's reboot the camera devices belong to the
+login screen's user (danb is not in the `video` group), so the camera nodes cannot open them until
+someone logs in at the desktop.
