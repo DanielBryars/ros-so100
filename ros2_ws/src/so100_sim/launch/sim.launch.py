@@ -23,7 +23,9 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('vr', default_value='false'),
         DeclareLaunchArgument('teleop', default_value='false'),
-        DeclareLaunchArgument('floor', default_value='black'),
+        DeclareLaunchArgument('floor', default_value='mat', description='black | mat (the real bench mat) | scene'),
+        DeclareLaunchArgument('block_area', default_value='[0.17, 0.30, -0.05, 0.20]',
+                              description='[x min, x max, y min, y max] (m) the block resets inside, the real expert\'s reset area; all zero: scene position +- block_pos_range'),
         DeclareLaunchArgument('python', default_value=default_python),
         DeclareLaunchArgument('block_pos_range', default_value='0.02',
                               description='half-width (m) of the random XY offset applied to the block on reset'),
@@ -36,6 +38,7 @@ def generate_launch_description():
                  '-p', ['vr:=', LaunchConfiguration('vr')],
                  '-p', ['floor:=', LaunchConfiguration('floor')],
                  '-p', ['block_pos_range:=', LaunchConfiguration('block_pos_range')],
+                 '-p', ['block_area:=', LaunchConfiguration('block_area')],
                  '-p', ['block_yaw:=', LaunchConfiguration('block_yaw')],
                  '-p', ['block_side:=', LaunchConfiguration('block_side')]],
             output='screen'),

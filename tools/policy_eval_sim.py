@@ -2,11 +2,11 @@
 
     <venv python> tools/policy_eval_sim.py <trials> [out.csv] [--steps 900]
 
-Needs the sim running (ros2 launch so100_sim sim.launch.py teleop:=false block_pos_range:=0.06) and
+Needs the sim running (ros2 launch so100_sim sim.launch.py teleop:=false ) and
 the policy node idle (tools/policy.sh sim <checkpoint> -p autostart:=false -p max_steps:=900).
 Per trial: arm to the expert's home pose, /sim/reset (block to a random spot and heading),
 /policy/start, wait for the policy to go idle, then read /sim/target_truth. Success: the block's
-centre is inside the bowl's walls and resting low (z < 0.04 m).
+centre is inside the bowl's rim and below its top (z < 0.06 m).
 """
 import csv
 import sys
@@ -23,8 +23,8 @@ from std_srvs.srv import Trigger
 
 JOINTS = ['shoulder_pan', 'shoulder_lift', 'elbow_flex', 'wrist_flex', 'wrist_roll', 'gripper']
 HOME = np.array([0.0, -1.6, 0.2, 1.25, 0.0, 0.5])      # the expert's home pose
-BOWL = np.array([0.217, -0.225])                        # scenes/so100_with_wrist_cam.xml
-BOWL_HALF = 0.057                                       # inside the walls
+BOWL = np.array([0.263, -0.175])                        # scenes/so100_with_wrist_cam.xml
+BOWL_R = 0.075                                          # inside the rim (80 mm)
 
 
 class Eval(Node):
@@ -82,7 +82,7 @@ def main():
         timed_out = not e.status.startswith('idle')
         e.spin(1.0)
         b1 = e.truth.copy()
-        ok = int(bool(np.all(np.abs(b1[:2] - BOWL) < BOWL_HALF) and b1[2] < 0.04))
+        ok = int(bool(np.linalg.norm(b1[:2] - BOWL) < BOWL_R and b1[2] < 0.06))
         moved = float(np.linalg.norm(b1[:2] - b0[:2]))
         rows.append([t, round(b0[0], 3), round(b0[1], 3), round(b1[0], 3), round(b1[1], 3), round(b1[2], 3), round(moved, 3), int(home), int(timed_out), ok])
         print('trial %d: block %.3f,%.3f -> %.3f,%.3f z %.3f  moved %.3f  %s%s%s' % (t, b0[0], b0[1], b1[0], b1[1], b1[2], moved,

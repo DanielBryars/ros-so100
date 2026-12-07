@@ -50,6 +50,7 @@ class SimNode(Node):
         self.width = self.declare_parameter('image_width', 640).value
         self.height = self.declare_parameter('image_height', 480).value
         self.block_pos_range = self.declare_parameter('block_pos_range', 0.02).value
+        self.block_area = list(self.declare_parameter('block_area', [0.0, 0.0, 0.0, 0.0]).value)   # [x min, x max, y min, y max] (m): the block resets uniformly inside it; all zero: scene position +- block_pos_range
         from rcl_interfaces.msg import ParameterDescriptor
         self.block_yaw = float(self.declare_parameter('block_yaw', 1000.0, ParameterDescriptor(dynamic_typing=True)).value)   # degrees; < 1000 fixes the yaw on reset (diagnostics)
         self.block_side = self.declare_parameter('block_side', False).value   # lay the block on a long side on reset (19 mm across, 32 mm tall)
@@ -126,8 +127,12 @@ class SimNode(Node):
         a, v = self.duplo_qadr, self.duplo_vadr
         self.data.qpos[a:a + 7] = self.qpos0[a:a + 7]
         self.data.qvel[v:v + 6] = 0.0
-        r = self.block_pos_range
-        self.data.qpos[a:a + 2] += np.random.uniform(-r, r, size=2)
+        if any(self.block_area):
+            x0, x1, y0, y1 = self.block_area
+            self.data.qpos[a:a + 2] = [np.random.uniform(x0, x1), np.random.uniform(y0, y1)]
+        else:
+            r = self.block_pos_range
+            self.data.qpos[a:a + 2] += np.random.uniform(-r, r, size=2)
         yaw = np.random.uniform(-math.pi, math.pi) if self.block_yaw >= 1000 else math.radians(self.block_yaw)
         cz, sz = math.cos(yaw / 2), math.sin(yaw / 2)
         if self.block_side:

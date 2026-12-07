@@ -63,7 +63,11 @@ so101_with_wrist_cam.xml on 30 Nov 2026.
     <texture type="skybox" builtin="gradient" rgb1="0.3 0.5 0.7" rgb2="0 0 0" width="512" height="3072" />
     <texture type="2d" name="groundplane" builtin="checker" mark="edge" rgb1="0.2 0.3 0.4" rgb2="0.1 0.2 0.3" markrgb="0.8 0.8 0.8" width="300" height="300" />
     <material name="groundplane" texture="groundplane" texuniform="true" texrepeat="5 5" reflectance="0.2" />
-    <material name="duplo_white" rgba="0.95 0.95 0.95 1" />
+    <material name="duplo_white" rgba="0.72 0.71 0.55 1" />   <!-- the real block is cream, not white -->
+    <material name="bowl_blue" rgba="0.12 0.31 0.45 1" specular="0.3" shininess="0.5"/>
+    <material name="bowl_blue_floor" rgba="0.24 0.35 0.40 1" specular="0.3" shininess="0.5"/>
+    <material name="bench_wood" rgba="0.62 0.50 0.33 1"/>
+    <material name="bench_floor" rgba="0.40 0.385 0.365 1"/>
 
     <!-- SO-100 meshes (ros2_ws/src/so100_description/meshes, see SOURCE.md there) -->
     <mesh name="Base" file="Base.stl"/>
@@ -95,6 +99,10 @@ so101_with_wrist_cam.xml on 30 Nov 2026.
     <!-- Scene elements -->
     <light pos="0 0 3.5" dir="0 0 -1" directional="true" />
     <geom name="floor" size="0 0 0.05" pos="0 0 0" type="plane" material="groundplane" contype="1" conaffinity="3"/>
+    <!-- Looks only (no contacts): in the real overhead image the black mat ends in a wooden edge
+         at about x = -0.023..-0.046 m (placed by matching the rendered image) with a grey floor beyond it (rows 67-84 of the 640x480 image). -->
+    <geom name="bench_edge" type="box" size="0.0115 1.0 0.0005" pos="-0.0345 0 0.0005" material="bench_wood" contype="0" conaffinity="0"/>
+    <geom name="bench_beyond" type="box" size="0.5 1.0 0.0005" pos="-0.546 0 0.0005" material="bench_floor" contype="0" conaffinity="0"/>
 
     <!-- Overhead camera: Intel RealSense D435 colour stream at 640x480. Pose measured on 30 Nov 2026
          (tools/calibration/register_overhead.py, silhouettes + board, cross-checked by jaw-tip touches;
@@ -106,28 +114,58 @@ so101_with_wrist_cam.xml on 30 Nov 2026.
          Sees workspace layout + depth (unlike the flat top-down overhead). -->
     <camera name="iso_cam" pos="0.52 -0.42 0.42" xyaxes="0.8000 0.6000 0.0000 -0.3690 0.4920 0.7885" fovy="52"/>
 
-    <!-- Bowl/container for pick and place target -->
-    <!-- Position: moved 10cm right (-Y) -->
-    <!-- Square container with thin walls, 12cm x 12cm x 3cm deep -->
-    <body name="bowl" pos="0.217 -0.225 0.0">
-      <!-- Base (thin plate) -->
-      <geom name="bowl_base" type="box" size="0.06 0.06 0.002" pos="0 0 0.002" rgba="0.85 0.85 0.8 1"
+    <!-- Bowl: the real one is a round blue plastic bowl stuck to the mat. The overhead detector reads (0.263, -0.200) for it; placed here at y -0.175 so that the rendered overhead image matches the real one (overhead
+         detector, 3-6 Dec 2026). Size estimated from the overhead image, not measured: flat floor
+         84 mm across, rim 160 mm across, 50 mm tall. 20 flat wall segments. -->
+    <body name="bowl" pos="0.263 -0.175 0.0">
+      <geom name="bowl_base" type="cylinder" size="0.044 0.002" pos="0 0 0.002" material="bowl_blue_floor"
         contype="1" conaffinity="3" friction="0.5 0.5 0.01"/>
-      <!-- Walls (4 sides) -->
-      <geom name="bowl_wall_px" type="box" size="0.003 0.06 0.015" pos="0.06 0 0.017" rgba="0.85 0.85 0.8 1"
+      <geom name="bowl_wall_00" type="box" size="0.0015 0.0131 0.0298" pos="0.06100 0.00000 0.02700" quat="0.941000 -0.000000 0.338407 0.000000" material="bowl_blue"
         contype="1" conaffinity="3" friction="0.3 0.3 0.01"/>
-      <geom name="bowl_wall_nx" type="box" size="0.003 0.06 0.015" pos="-0.06 0 0.017" rgba="0.85 0.85 0.8 1"
+      <geom name="bowl_wall_01" type="box" size="0.0015 0.0131 0.0298" pos="0.05801 0.01885 0.02700" quat="0.929415 -0.052938 0.334240 0.147205" material="bowl_blue"
         contype="1" conaffinity="3" friction="0.3 0.3 0.01"/>
-      <geom name="bowl_wall_py" type="box" size="0.06 0.003 0.015" pos="0 0.06 0.017" rgba="0.85 0.85 0.8 1"
+      <geom name="bowl_wall_02" type="box" size="0.0015 0.0131 0.0298" pos="0.04935 0.03585 0.02700" quat="0.894944 -0.104573 0.321844 0.290785" material="bowl_blue"
         contype="1" conaffinity="3" friction="0.3 0.3 0.01"/>
-      <geom name="bowl_wall_ny" type="box" size="0.06 0.003 0.015" pos="0 -0.06 0.017" rgba="0.85 0.85 0.8 1"
-        contype="1" conaffinity="3" friction="0.3 0.3 0.01" mass="0.1"/>
+      <geom name="bowl_wall_03" type="box" size="0.0015 0.0131 0.0298" pos="0.03585 0.04935 0.02700" quat="0.838437 -0.153633 0.301523 0.427205" material="bowl_blue"
+        contype="1" conaffinity="3" friction="0.3 0.3 0.01"/>
+      <geom name="bowl_wall_04" type="box" size="0.0015 0.0131 0.0298" pos="0.01885 0.05801 0.02700" quat="0.761285 -0.198910 0.273777 0.553106" material="bowl_blue"
+        contype="1" conaffinity="3" friction="0.3 0.3 0.01"/>
+      <geom name="bowl_wall_05" type="box" size="0.0015 0.0131 0.0298" pos="0.00000 0.06100 0.02700" quat="0.665387 -0.239290 0.239290 0.665387" material="bowl_blue"
+        contype="1" conaffinity="3" friction="0.3 0.3 0.01"/>
+      <geom name="bowl_wall_06" type="box" size="0.0015 0.0131 0.0298" pos="-0.01885 0.05801 0.02700" quat="0.553106 -0.273777 0.198910 0.761285" material="bowl_blue"
+        contype="1" conaffinity="3" friction="0.3 0.3 0.01"/>
+      <geom name="bowl_wall_07" type="box" size="0.0015 0.0131 0.0298" pos="-0.03585 0.04935 0.02700" quat="0.427205 -0.301523 0.153633 0.838437" material="bowl_blue"
+        contype="1" conaffinity="3" friction="0.3 0.3 0.01"/>
+      <geom name="bowl_wall_08" type="box" size="0.0015 0.0131 0.0298" pos="-0.04935 0.03585 0.02700" quat="0.290785 -0.321844 0.104573 0.894944" material="bowl_blue"
+        contype="1" conaffinity="3" friction="0.3 0.3 0.01"/>
+      <geom name="bowl_wall_09" type="box" size="0.0015 0.0131 0.0298" pos="-0.05801 0.01885 0.02700" quat="0.147205 -0.334240 0.052938 0.929415" material="bowl_blue"
+        contype="1" conaffinity="3" friction="0.3 0.3 0.01"/>
+      <geom name="bowl_wall_10" type="box" size="0.0015 0.0131 0.0298" pos="-0.06100 0.00000 0.02700" quat="0.000000 -0.338407 0.000000 0.941000" material="bowl_blue"
+        contype="1" conaffinity="3" friction="0.3 0.3 0.01"/>
+      <geom name="bowl_wall_11" type="box" size="0.0015 0.0131 0.0298" pos="-0.05801 -0.01885 0.02700" quat="-0.147205 -0.334240 -0.052938 0.929415" material="bowl_blue"
+        contype="1" conaffinity="3" friction="0.3 0.3 0.01"/>
+      <geom name="bowl_wall_12" type="box" size="0.0015 0.0131 0.0298" pos="-0.04935 -0.03585 0.02700" quat="-0.290785 -0.321844 -0.104573 0.894944" material="bowl_blue"
+        contype="1" conaffinity="3" friction="0.3 0.3 0.01"/>
+      <geom name="bowl_wall_13" type="box" size="0.0015 0.0131 0.0298" pos="-0.03585 -0.04935 0.02700" quat="-0.427205 -0.301523 -0.153633 0.838437" material="bowl_blue"
+        contype="1" conaffinity="3" friction="0.3 0.3 0.01"/>
+      <geom name="bowl_wall_14" type="box" size="0.0015 0.0131 0.0298" pos="-0.01885 -0.05801 0.02700" quat="-0.553106 -0.273777 -0.198910 0.761285" material="bowl_blue"
+        contype="1" conaffinity="3" friction="0.3 0.3 0.01"/>
+      <geom name="bowl_wall_15" type="box" size="0.0015 0.0131 0.0298" pos="-0.00000 -0.06100 0.02700" quat="-0.665387 -0.239290 -0.239290 0.665387" material="bowl_blue"
+        contype="1" conaffinity="3" friction="0.3 0.3 0.01"/>
+      <geom name="bowl_wall_16" type="box" size="0.0015 0.0131 0.0298" pos="0.01885 -0.05801 0.02700" quat="-0.761285 -0.198910 -0.273777 0.553106" material="bowl_blue"
+        contype="1" conaffinity="3" friction="0.3 0.3 0.01"/>
+      <geom name="bowl_wall_17" type="box" size="0.0015 0.0131 0.0298" pos="0.03585 -0.04935 0.02700" quat="-0.838437 -0.153633 -0.301523 0.427205" material="bowl_blue"
+        contype="1" conaffinity="3" friction="0.3 0.3 0.01"/>
+      <geom name="bowl_wall_18" type="box" size="0.0015 0.0131 0.0298" pos="0.04935 -0.03585 0.02700" quat="-0.894944 -0.104573 -0.321844 0.290785" material="bowl_blue"
+        contype="1" conaffinity="3" friction="0.3 0.3 0.01"/>
+      <geom name="bowl_wall_19" type="box" size="0.0015 0.0131 0.0298" pos="0.05801 -0.01885 0.02700" quat="-0.929415 -0.052938 -0.334240 0.147205" material="bowl_blue"
+        contype="1" conaffinity="3" friction="0.3 0.3 0.01"/>
     </body>
 
     <!-- White Duplo 2x4 brick for pick and place task -->
     <!-- Duplo 2x4: 64mm x 32mm x 19.2mm body + 4.5mm studs -->
     <!-- Position: moved 10cm left (+Y) -->
-    <body name="duplo" pos="0.217 0.225 0.0096">
+    <body name="duplo" pos="0.235 0.075 0.0096">
       <freejoint name="duplo_joint"/>
       <!-- Main brick body - high friction for gripping -->
       <geom name="duplo_body" type="box" size="0.032 0.016 0.0096" material="duplo_white" mass="0.03"
@@ -274,10 +312,6 @@ so101_with_wrist_cam.xml on 30 Nov 2026.
     <pair geom1="floor" geom2="moving_pad" friction="0.3 0.3 0.001 0.0001 0.0001"/>
     <!-- Low friction between Duplo and bowl (so it slides in naturally) -->
     <pair geom1="bowl_base" geom2="duplo_body" friction="0.3 0.3 0.005 0.0001 0.0001"/>
-    <pair geom1="bowl_wall_px" geom2="duplo_body" friction="0.3 0.3 0.005 0.0001 0.0001"/>
-    <pair geom1="bowl_wall_nx" geom2="duplo_body" friction="0.3 0.3 0.005 0.0001 0.0001"/>
-    <pair geom1="bowl_wall_py" geom2="duplo_body" friction="0.3 0.3 0.005 0.0001 0.0001"/>
-    <pair geom1="bowl_wall_ny" geom2="duplo_body" friction="0.3 0.3 0.005 0.0001 0.0001"/>
   </contact>
 
   <actuator>

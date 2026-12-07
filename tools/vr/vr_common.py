@@ -74,7 +74,8 @@ def matte_black_floor(model, geom_name="floor"):
 def load_scene(name=DEFAULT_SCENE, settle_steps=100, floor="black"):
     """Load a MuJoCo scene (by file name in scenes/, or a path) and let it settle. Returns (model, data).
 
-    floor="black" replaces the reflective checker ground with matte black; "scene" keeps
+    floor="black" replaces the reflective checker ground with matte black, "mat" with the dark grey
+    of the real bench mat; "scene" keeps
     whatever the XML defines.
     """
     path = Path(name)
@@ -84,6 +85,11 @@ def load_scene(name=DEFAULT_SCENE, settle_steps=100, floor="black"):
     model = mujoco.MjModel.from_xml_path(str(path))
     if floor == "black":
         matte_black_floor(model)
+    elif floor == "mat":      # the real bench's black mat: matte, dark grey rather than pure black
+        matte_black_floor(model)
+        gid = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
+        if gid >= 0 and model.geom_matid[gid] >= 0:
+            model.mat_rgba[model.geom_matid[gid]] = [0.11, 0.095, 0.09, 1.0]
     data = mujoco.MjData(model)
     for _ in range(settle_steps):
         mujoco.mj_step(model, data)
