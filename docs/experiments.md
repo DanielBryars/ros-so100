@@ -443,3 +443,25 @@ pop` applied an old stash ("pre-pull copies 30 Nov") and left conflict markers i
 including both arm calibration JSONs. `git reset --hard HEAD` restored them (the tree had been
 clean), the stray untracked `so101_description` directory was removed, the stash was kept. The
 driver was not restarted in between.
+
+## E14. T6: ACT on the corrected sim dataset, scored in the sim (7 Dec 2026)
+
+Run `sim_v4_b8_T6` on Modal (H100, frame cache): `danbhf/so100_sim_expert_v4`, 90 episodes
+trained, 10 held out, batch 8, lr 1e-5, 80,000 steps, no mixed precision, ~21 it/s.
+
+| step | 4k | 20k | 40k | 56k | 80k |
+|---|---|---|---|---|---|
+| held-out L1 | 0.1665 | 0.1006 | 0.0885 | 0.0787 | 0.0785 |
+
+Final training loss 0.0376 (KL 0.0001). Held-out error at the end 2.28 deg mean per joint
+(pan 1.75, lift 2.84, elbow 3.02, wrist flex 1.64, wrist roll 3.33, gripper 1.07); flat from
+about step 56k.
+
+Closed loop in the sim (`~/claude-scratch/sim_eval.sh outputs/train/sim_v4_b8_T6/final 20 T6`,
+900 ticks per trial, scored against `/sim/target_truth`, block uniform over the reset area):
+**16 of 20**. All four failures are missed grasps that pushed the block 4-8 cm (start positions
+(0.231, 0.192), (0.188, 0.181), (0.291, 0.022), (0.267, 0.090)); no trial picked the block up and
+then failed to deliver it. Two of the four are at the far-left edge of the area (y > 0.18).
+CSV: `~/claude-scratch/sim_eval_T6.csv` on the desktop.
+
+For comparison T3 (sim v2, old scene, batch 64 amp, 15k steps) scored 4 of 10 (E11).
