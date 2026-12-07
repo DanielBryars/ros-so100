@@ -395,3 +395,51 @@ Checkpoint `outputs/train/real_v0123_b8_T5/final` (Windows, desktop, Modal volum
   were invalid (no block seen anywhere).
 
 So 1 of 1 valid in-area trials: not enough to say T5 matches T2 on the arm.
+
+## E13. Sim scene brought closer to the real bench; sim datasets v3 and v4 (7 Dec 2026)
+
+Why: T3 (sim) and the real policies were trained on different tasks. In `so100_sim_expert_v2` the
+block started at y 0.16-0.28 m (real: about 0.0-0.2), the bowl was a white square tray at
+(0.217, -0.225) on a pure black floor, and the block was white. Review images of the data:
+`outputs/data_review/` on the Windows machine (contact sheets, videos, `coverage.png`,
+`sim_vs_real.png`).
+
+Scene changes (`scenes/so100_with_wrist_cam.xml`, commits 09f5c3f and fb664d6):
+
+- Round blue bowl of 20 flat wall segments, floor 84 mm across, rim 160 mm, 50 mm tall (sizes
+  estimated from the overhead image, not measured), at (0.263, -0.175): the position at which the
+  rendered overhead image matches the real one. The real overhead detector reads (0.263, -0.200)
+  for the real bowl.
+- Block material cream (still renders near white under the scene's lights); block resets uniformly
+  inside the real expert's reset area, x 0.17-0.30, y -0.05-0.20 (`block_area` on the sim node and
+  launch file; the old `block_pos_range` applies when it is all zero).
+- Floor `mat` (dark grey, matte) as the launch default; a wooden bench edge and grey floor behind
+  the arm, looks only.
+- Sim expert: bowl from `bowl_xy` (0.263, -0.175), radius 0.08; drops from 0.10 m with the gripper
+  vertical (`bowl_pitch_deg:=0`, no `place_z`). Dropping at the real 30 deg pitch left the block on
+  the jaw (0 of 5); lowering it into the round bowl wedged it on the sloped wall (3 of 6).
+- Friction of the block, its studs and both finger pads 100 -> 2 (torsional 10 -> 0.05, rolling
+  0.1 -> 0.001). With 100 the block wedged in the open jaws and rode home.
+
+Transport: since the desktop's reboot on 6 Dec the default Fast DDS transports deliver the sim's
+640x480 images at 2-7 Hz with gaps of seconds (the sim loop runs at 88 Hz and publishes every
+third frame; `~/claude-scratch/img_rate.py`). `FASTDDS_BUILTIN_TRANSPORTS=LARGE_DATA` restores
+~29 Hz with no gap over 50 ms; it is now exported by the sim scripts in `~/claude-scratch`.
+`SHM` and `UDPv4` alone were as bad as the default. Cause not found. Not checked: what the
+recorder and policy node receive from the real cameras.
+
+| dataset | attempts | saved | frames | dropped | note |
+|---|---|---|---|---|---|
+| first try of `so100_sim_expert_v3` | 4 | (discarded) | | 33-57 % | default transport |
+| `danbhf/so100_sim_expert_v3` | 100 | 78 | 41210 | 5.3 % | friction 100: all 22 failures left the block in the gripper (213-220 mm from the bowl at home), mostly at block yaw 0-53 deg. Superseded. |
+| `danbhf/so100_sim_expert_v4` | 100 | **100** | 53282 | 5.4 % | friction 2. Episodes ~17.6 s. |
+
+A Modal run on v3 (`sim_v3_b8_T6`) was stopped at step 12500 of 80000 when v3 was superseded.
+T6 proper: `sim_v4_b8_T6`, the T5 recipe (batch 8, lr 1e-5, 80k steps, frame cache, every 10th
+episode held out) on v4.
+
+Mistake to remember: on the desktop a `git stash` with nothing to stash followed by `git stash
+pop` applied an old stash ("pre-pull copies 30 Nov") and left conflict markers in six files,
+including both arm calibration JSONs. `git reset --hard HEAD` restored them (the tree had been
+clean), the stray untracked `so101_description` directory was removed, the stash was kept. The
+driver was not restarted in between.
