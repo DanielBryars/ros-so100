@@ -58,6 +58,7 @@ class AutoEpisode(Node):
         self.still_level = int(d('still_level', 18))          # grey levels that count as a change
         self.settle_s = float(d('settle_s', 0.7))             # s at rest that end an episode
         self.min_episode_s = float(d('min_episode_s', 3.0))
+        self.rearm_s = float(d('rearm_s', 1.0))               # s after an episode before the scene is looked at again
         self.max_episode_s = float(d('max_episode_s', 90.0))
         self.check = bool(d('check', True))
         self.sounds = bool(d('sounds', True))
@@ -238,7 +239,7 @@ class AutoEpisode(Node):
         if self.sim and self.sim_reset and self.reset_cli.service_is_ready():
             self.reset_cli.call_async(Trigger.Request())
         self.still_since = None
-        self.last_look = time.monotonic() + 1.0      # let the scene (and a sim reset) settle before looking again
+        self.last_look = time.monotonic() + self.rearm_s - 0.5      # let the scene (and a sim reset) settle before looking again
         self.go('WAIT', ('saved' if ok else 'discarded: ' + why))
 
 
