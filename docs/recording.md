@@ -198,3 +198,27 @@ batch 8, on the four real expert datasets (62 episodes, 56213 frames), 3.3 h on 
 best loss 0.0284. `check_checkpoint.py` on recorded frames: 0.02-0.07 rad from the recorded
 actions, including the closed gripper during the carry. Dry run on the live cameras from home:
 "open to 0.64, lower the shoulder", as the episodes start. Not yet run closed loop on the real arm.
+
+## Hands-free recording (auto episodes)
+
+`tools/record_auto.sh real|sim [repo_id]` starts the recorder and `auto_episode_node`, which cuts
+continuous teleoperation into episodes so nobody touches a keyboard:
+
+1. Leave the leader at its rest pose while the script starts (the pose is learned from the first
+   2 s it holds still; or pass `-p "rest_pose:=[...]"`).
+2. Put the block on the table and take the hand out of the overhead camera's view. After 1 s of a
+   still image with a block on the table a short sound says "ready".
+3. Pick and place with the leader, then bring it back to rest. The episode starts 1 s before the
+   leader left the rest pose (recorder `preroll_s`) and ends after 0.7 s back at rest.
+4. Block in the bowl: saved, a chime and the spoken episode count. Otherwise discarded with the
+   error sound (also for episodes under 3 s or over 90 s). Ctrl-C closes the dataset.
+
+Real: block and bowl come from the expert's overhead detector, so a block left within 13 cm of
+the bowl's centre is not seen and the node never says "ready". Sim: ground truth, and the block is
+re-placed by `/sim/reset` after each episode. Parameters: `rest_tol`, `still_s`, `still_frac`,
+`settle_s`, `min_episode_s`, `max_episode_s`, `rearm_s`, `check:=false` (save everything),
+`sounds:=false`. State is on `/auto_episode/status`.
+
+Tested 7 Dec 2026 in the sim with the scripted expert as the operator (3 of 3 picks saved, its
+wrist-look excursions discarded). Not yet tested on the real arm or with a person on the leader:
+the stillness threshold and the sounds are untried there.
