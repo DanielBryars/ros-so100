@@ -69,6 +69,11 @@ class Recorder(Node):
         self.resume = bool(self.declare_parameter('resume', False).value)
         self.image_writer_threads = int(self.declare_parameter('image_writer_threads', 4).value)
         self.max_episode_s = float(self.declare_parameter('max_episode_s', 0.0).value)
+        # Seconds of frames kept while idle and put at the head of the next episode: lets a caller
+        # start the episode when the arm first moves and still have the stationary lead-in
+        # (auto_episode_node). 0: off.
+        self.preroll_s = float(self.declare_parameter('preroll_s', 0.0).value)
+        self.pre = []
 
         self.cameras = {}
         for spec in self.camera_specs:
@@ -173,24 +178,31 @@ class Recorder(Node):
             if self.pending_start:
                 self.pending_start = False
                 self._report(*self.start())
-        if not self.recording:
+        if not self.recording and not (self.preroll_s > 0 and self.dataset is not None):
             return
         snap, why = self.inputs()
         if snap is None:
+            if not self.recording:
+                return
             self.episode_dropped += 1
             if self.episode_dropped in (1, 10, 100) or self.episode_dropped % 300 == 0:
                 self.get_logger().warning('frame dropped: %s (%d so far this episode)' % (why, self.episode_dropped))
             return
-        if why > self.late_after:
+        if why > self.late_after and self.recording:
             self.episode_late += 1
         q_state = ordered_positions(snap['state'][0]); q_action = ordered_positions(snap['action'][0])
         if q_state is None or q_action is None:
-            self.episode_dropped += 1
+            self.episode_dropped += int(self.recording)
             return
         frame = {'observation.state': q_state.astype(np.float32),
                  'action': q_action.astype(np.float32), 'task': self.task}
         for key in self.cameras:
             frame['observation.images.' + key] = self.to_rgb(snap[key][0])
+        if not self.recording:      # idle: keep the last preroll_s (everything, while a start waits for the encoder)
+            self.pre.append(frame)
+            if not self.pending_start:
+                del self.pre[:-max(1, int(self.preroll_s * self.fps))]
+            return
         self.dataset.add_frame(frame)
         self.episode_frames += 1
         if self.max_episode_s and time.monotonic() - self.episode_t0 > self.max_episode_s:
@@ -226,11 +238,18 @@ class Recorder(Node):
         if self.dataset is None:
             self.open_dataset(snap)       # takes a second or two: done here, not inside the 30 Hz tick
         self.recording, self.episode_frames, self.episode_dropped, self.episode_late = True, 0, 0, 0
+        for f in self.pre:
+            self.dataset.add_frame(f)
+        self.episode_frames = len(self.pre)
+        self.pre = []
         self.episode_t0 = time.monotonic()
         return True, 'recording episode %d' % self.saved
 
     def save(self):
         if not self.recording:
+            if self.pending_start:      # the episode ended before the previous one finished encoding
+                self.pending_start = False; self.pre = []
+                return False, 'episode lost: the previous one was still encoding'
             return False, 'not recording'
         self.recording = False
         if self.dataset is None or self.episode_frames < self.fps:
@@ -259,6 +278,9 @@ class Recorder(Node):
 
     def discard(self):
         if not self.recording:
+            if self.pending_start:
+                self.pending_start = False; self.pre = []
+                return True, 'discarded (start was still pending)'
             return False, 'not recording'
         self.recording = False
         if self.dataset is not None:

@@ -26,6 +26,7 @@ setup(
             # (tools/record.sh does), not through this entry point.
             'recorder_node = so100_lerobot.recorder_node:main',
             'policy_node = so100_lerobot.policy_node:main',
+            'auto_episode_node = so100_lerobot.auto_episode_node:main',
         ],
     },
 )
