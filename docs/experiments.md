@@ -529,6 +529,43 @@ Checkpoint: `outputs/train/real_teleop_v0_b8_T7/final` (Windows and desktop), Hu
 rest pose, with the driver cap at 1.5 rad/s as recorded and `FASTDDS_BUILTIN_TRANSPORTS=LARGE_DATA`
 exported for the policy node (`tools/policy.sh` does not set it).
 
+**T7 on the real arm (8 Dec 2026): 7 of 8.** `tools/policy_eval_teleop.sh` (new): start from the
+leader's rest pose (teleop relay on between trials, off while the policy drives), 450 ticks (15 s),
+driver cap 1.5 rad/s, every node on `LARGE_DATA`, overhead scoring as in `policy_eval.sh`.
+
+| reset | trial | block (x, y, yaw deg) | result |
+|---|---|---|---|
+| by hand (Daniel) | 1 | 0.272, 0.136, 25 | success |
+| by hand | 2 | 0.238, 0.185, 22 | success |
+| expert | 1 | 0.286, 0.046, -35 | success |
+| expert | 2 | 0.318, -0.015, -62 | fail: block left on the table, moved ~7 mm |
+| expert | 3 | 0.311, -0.012, -56 (same block, not reset) | success |
+| expert | 4 | 0.315, 0.024, 5 (put on the table by hand) | success |
+| expert | 5 | 0.205, 0.175, 23 | success |
+| expert | 6 | 0.264, 0.148, 59 | success |
+
+The run was set for 10 expert-reset trials and stopped after 6: the expert's reset failed twice
+(after trial 3 "block lost during the lift", after trial 6 three grasps closed on air with the block
+lying on its side in the bowl) and the second time nobody was at the bench. An earlier first start
+is not counted: a bug in the script passed the block coordinates to the policy node, which did not
+start. The failed position is inside the demonstrations (block starts in v0_clean, from the first
+frames: episodes 19, 26, 23 at (0.289, -0.013), (0.326, -0.007), (0.319, -0.051); whole set
+x 0.10-0.37, y -0.16-0.26, script `~/claude-scratch/blockpos.py`), and the retry from the same spot
+succeeded. No trial with the block at y < -0.02 (5 demonstrations have y < -0.05). CSVs:
+`~/claude-scratch/teleop_eval_T7_20261208_180944`, `teleop_eval_T7auto_*` on the desktop.
+
+So 45 teleoperated episodes with the batch-8 recipe give a policy that works on the real arm at
+the recorded speed, with the held-out error at 11 deg (for comparison on expert data, E11/E12: T2
+2 of 2 valid and T5 1 of 1 valid in-area at 0.5 rad/s, T4 0 of 4). Eight trials, block always at y > -0.02: not
+yet a success rate.
+
+**T7 in the sim: 0 of 10.** `~/claude-scratch/sim_eval_rest.sh` (`sim_eval.sh` with 450 ticks and
+`policy_eval_sim.py --home 0,-1.6,1.58,1.2,1.6,-0.17`, new option), real cameras stopped for it.
+The policy ran every trial and the arm moved out over the table (e.g. step 300 state
+[-0.21, -0.56, 0.23, 1.45, 1.38, -0.17]) but never touched the block (moved 0.000 m in all ten).
+A policy trained only on real images does not transfer to the sim's rendering as it is. CSV
+`~/claude-scratch/sim_eval_T7.csv`.
+
 Hub (8 Dec 2026): all eleven datasets above and in E13 (`danbhf/so100_real_expert_v0..v3`,
 `so100_real_teleop_v0`, `so100_real_teleop_v0_clean`, `so100_sim_expert_v0..v4`) and the final
 checkpoints of T1-T6 (`danbhf/so100_act_T<n>_<run>`, without the optimizer state) are on the
