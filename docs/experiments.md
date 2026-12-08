@@ -603,3 +603,92 @@ Hub (8 Dec 2026): all eleven datasets above and in E13 (`danbhf/so100_real_exper
 checkpoints of T1-T6 (`danbhf/so100_act_T<n>_<run>`, without the optimizer state) are on the
 Hugging Face Hub as private repos, pushed by `~/claude-scratch/push_hf.py` on the desktop. Not
 pushed: the smoke-test and shakedown datasets.
+
+## E16. Why a policy trained on the real arm fails in the sim (8 Dec 2026, evening)
+
+T7 works on the real arm (7 of 8, E15) and never touches the block in the sim (0 of 13). Daniel:
+"if the policy trained on the real works in the real but doesn't work in the sim then we've got some
+fundamentals wrong". Everything below runs offline on the Windows machine with MuJoCo 4.1.0 from PyPI
+(`uv pip install mujoco scipy` into `.venv-train`), no ROS, on `so100_real_teleop_v0_clean` (49
+episodes) and `real_teleop_v0_b8_T7/final`. New tools: `tools/sim_replay.py`, `sim_gap.py`,
+`sim_look.py`, `sim_look_fit.py`, `sim_plate.py`, `sim_policy_eval.py`; one-off scripts in
+`tools/analysis/`. Nothing in the scene, the sim node or the drivers was changed.
+
+**What the policy was trained on.** `action` is `/follower/joint_command`, the demanded pose (the
+leader's joints through the teleop relay, before the driver's speed cap); `observation.state` is
+`/follower/joint_states`, the follower's measured joints.
+
+**1. Dynamics and geometry: replaying the real commands in the sim (`sim_replay.py`).** Arm set to the
+episode's first measured state, block where the overhead detector sees it in the first frame, the
+recorded actions applied at 30 Hz, scored like `policy_eval_sim.py`.
+
+| replay | block in the bowl | lifted above 3 cm | mean abs(sim - real state), deg, 6 joints |
+|---|---|---|---|
+| scene as it is (commands applied directly) | 26 of 49 | 37 | 1.9, 3.6, 3.2, 1.7, 1.3, 5.1 |
+| with the real driver's setpoint limits (`--max-velocity 1.5 --max-lag 0.2`) | 30 of 49 | 37 | 1.5, 2.8, 2.5, 1.7, 1.1, 4.7 |
+
+- The real follower trails the demand by up to 0.37 rad in fast moves (episode 2, shoulder lift,
+  frame 60) because the driver moves its setpoint at 1.5 rad/s and keeps it within 0.2 rad of the
+  measured joint; the sim's actuators (kp 17.8, no speed limit) follow the demand within a few
+  hundredths of a rad. In episode 2 the gripper closes 5-8 frames earlier in the sim than on the bench.
+- Gripper height (`tools/analysis/gripper_geometry.py`): with the sim arm at the *measured* real joint
+  angles at the frame the real gripper closed on the block, the lowest corner of the sim's jaw pads is
+  11.9 mm above the mat on average (sd 4.7), rising with reach: 2.8 mm at 0.10 m, 16.3 mm at 0.35 m
+  (linear fit over the 49 grasps, r = 0.59). The block is 19.2 mm tall, so at the far grasps the sim
+  jaws would hold only its top few millimetres: the real arm is lower there than the model says, by
+  roughly 13 mm over 0.25 m of reach (the expert's `sag_per_m` 0.10 is the same effect). Of the 12
+  replays that never lift the block, 8 are at a reach of 0.27 m or more; in those 12 the pad centre
+  is 40.6 mm up at the grasp frame, against 30.0 mm in the successes (uncapped replay).
+- Gripper opening: the real gripper reads 0.135 rad (sd 0.007) while holding the 32 mm block; the
+  sim's pad faces are 21.8 mm apart at that angle and the sim holds the block at about 0.31 rad. The
+  sim jaws are rigid; the real ones (and the servo, at torque limit 400) give.
+
+So replaying the operator's exact commands succeeds in about 60 % of the episodes: the sim's physics
+and geometry are roughly right but not good enough to be sure a correct policy would succeed.
+
+**2. Vision: the larger problem (`sim_gap.py`).** For 351 frames of 8 episodes (9, 19, 29, 39, 0, 5,
+14, 26; every 6th frame) the sim arm is set to the recorded state and both cameras are rendered (the
+block rides with the gripper between the real grasp and release); T7's first predicted action from sim
+images is compared with its prediction from the real images, real state in both. Mean absolute
+difference over the 6 joints; for scale, T7's prediction from real images is 3.55 deg from the recorded
+action.
+
+| sim rendering ("look", `sim_look.py`) | both cameras sim | overhead only | wrist only |
+|---|---|---|---|
+| scene as so100_sim renders it | 23.7 | 18.2 | 13.9 |
+| headlight diffuse off (`headlight=0.15,0.0`) | 27.7 | 23.0 | 5.9 |
+| + wrist tone fitted to the real frames (`sim_look_fit.py`) | 31.6 | 23.0 | 4.9 |
+| + overhead tone fitted (gain, tint, gamma, vignette, lift) | 22.0 | 17.9 | 4.9 |
+| + real photo of the empty bench as the overhead background (`sim_plate.py`), arm tone | 18.1 | 11.0 | 4.9 |
+| same, arm material colour 0.60, 0.80, 0.38, no cast shadows, headlight ambient 0.3 | 17.4 | 11.5 | 4.7 |
+
+- Wrist camera: the real one runs at fixed exposure 100, gain 2 (`cameras.launch.py`, locked on
+  18 Nov) and its image is nearly black apart from the block (mean RGB 15, 23, 7); MuJoCo's headlight
+  sits on whichever camera is rendering and lights the mat and jaws in front of it (mean 58, 63, 48).
+  Switching the headlight's diffuse part off removes most of the wrist gap.
+- Overhead camera: tone alone does nothing (17.9 against 18.2). Compositing real and sim pixels by
+  region (`tools/analysis/overhead_region_ablation.py`, 266 frames): real image with the sim's bowl
+  1.9, with the sim's block 2.8, with the sim's arm 6.3, with the sim's background 8.8; sim image with
+  the real background 7.2, with the real arm 9.4. The bowl and block renders are fine; the plain mat
+  (no cloth, cables, bench clutter or lamp fall-off) and the arm's appearance are what move the policy.
+
+**3. Closed loop (`sim_policy_eval.py`, offline; mirrors `policy_node.py`; driver limits 1.5 rad/s and
+0.2 rad; rest-pose start, 450 ticks; 20 random block poses in the expert's reset area, seed 0).**
+Check of the tool: T6 `sim_v4_b8_T6` from the expert's home, 900 ticks, no driver limits: 14 of 20
+(16 of 20 in the ROS sim, E14).
+
+| look | in the bowl | lifted | touched |
+|---|---|---|---|
+| scene as it is | 0 of 20 | 0 | 0 |
+| headlight diffuse off + wrist tone | 0 of 20 | 1 | 1 |
+| + overhead bench photo, arm colour, no shadows | 1 of 20 | 14 | 17 |
+
+With the images closer to the bench the policy finds, grasps and lifts the block in 14 of 20 trials;
+it then loses it or does not let go (trial 1: block knocked onto its side and left on the mat, arm
+goes to the bowl without it; trial 2: block held crooked over the bowl, gripper never opens). Those
+are the gripper-height and gripper-opening differences of section 1, plus the look that is left.
+
+**Not done:** no change to the scene or sim node (to be decided with Daniel); the droop and the
+gripper give are inferred from the recorded data, not measured on the arm; the offline tools are not
+wired into the ROS sim. Outputs (ignored by git): `outputs/replay/`, `outputs/gap/` on Windows,
+including the bench photo `outputs/gap/plate_overhead.png`.
