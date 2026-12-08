@@ -520,7 +520,7 @@ where T6 did (0.0376) but the held-out error is flat at ~11 deg from the first c
 (11.4), against 3.6 deg for T5 (real expert) and 2.3 deg for T6 (sim expert). Not investigated
 further than this: the demonstrations differ from each other in a way the scripted expert's do
 not. Wrist roll is the clearest case: in 30 of 49 episodes it stays above 1.2 rad, in the rest it
-swings down to between 0.9 and -0.2 rad, and two of the four held-out episodes (9, 19) are of the
+swings down to between 1.1 and -0.2 rad, and two of the four held-out episodes (9, 19) are of the
 second kind (minimum -0.12 and 0.01). Open-loop error on four human episodes therefore says little
 about whether the policy works; that needs the arm. Not yet run closed loop.
 
