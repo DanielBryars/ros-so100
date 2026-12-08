@@ -1,6 +1,9 @@
 """Scored closed-loop evaluation of a checkpoint in the sim, against ground truth.
 
-    <venv python> tools/policy_eval_sim.py <trials> [out.csv] [--steps 900]
+    <venv python> tools/policy_eval_sim.py <trials> [out.csv] [--steps 900] [--home q1,..,q6]
+
+--home: start pose in rad instead of the expert's home, e.g. the leader's folded rest pose
+0,-1.6,1.58,1.2,1.6,-0.17 for a policy trained on teleoperated episodes.
 
 Needs the sim running (ros2 launch so100_sim sim.launch.py teleop:=false ) and
 the policy node idle (tools/policy.sh sim <checkpoint> -p autostart:=false -p max_steps:=900).
@@ -69,6 +72,8 @@ class Eval(Node):
 def main():
     n = int(sys.argv[1]); out = sys.argv[2] if len(sys.argv) > 2 and not sys.argv[2].startswith('--') else None
     steps = int(sys.argv[sys.argv.index('--steps') + 1]) if '--steps' in sys.argv else 900
+    if '--home' in sys.argv:
+        HOME[:] = [float(v) for v in sys.argv[sys.argv.index('--home') + 1].split(',')]
     rclpy.init(); e = Eval(); rows = []
     e.spin(2.0)
     for t in range(1, n + 1):
