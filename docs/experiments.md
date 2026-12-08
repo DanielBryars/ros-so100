@@ -570,6 +570,34 @@ or goes down. So the reach partly transfers from real images to the sim's render
 does not. CSV
 `~/claude-scratch/sim_eval_T7.csv`.
 
+**Why T7 fails in the sim: first evidence (8 Dec 2026).** Policy log, step 1, same rest-pose state:
+on the real arm the first predicted action is the rest pose (e.g. [-0.02, -1.70, 1.66, 1.26, 1.56,
+-0.17]); in the sim it is a mid-reach pose with the gripper open (e.g. [-0.28, -0.39, 0.28, 1.40,
+0.86, 0.63]). At step 300 the sim arm is half unfolded (shoulder lift -0.6 to -1.0, elbow 0.2 to
+0.8; a real grasp has lift +0.1 to +0.5, elbow -0.4 to -0.7) with the gripper closed, so the earlier
+"stays above the block" is true only in plan view; whether the gripper opened in between was not
+logged.
+
+Offline camera swap (`~/claude-scratch/swap.py`, sim frames from `simgrab.sh`): the first action
+T7 predicts at the rest pose for 4 real episode starts (33, 25, 46, 26) paired with 4 sim resets,
+state fixed to the real one. Mean over the 4 pairs, joints 2, 3, 6 (shoulder lift, elbow, gripper;
+rest = -1.6, 1.58, -0.17):
+
+| overhead | wrist | lift | elbow | gripper | max abs(action - state), per pair |
+|---|---|---|---|---|---|
+| real | real | -1.66 | 1.59 | -0.16 | 0.05-0.07 |
+| sim | real | -1.35 | 1.23 | -0.02 | 0.21-0.50 |
+| real | sim | -0.76 | 0.63 | 0.28 | 0.67-1.11 |
+| sim | sim | -0.44 | 0.27 | 0.47 | 1.15-1.45 |
+
+Using the sim's state instead of the real one changes nothing (same numbers to 0.01). So the state
+is not the cause, the wrist image accounts for most of the error and the overhead image for the
+rest. At the rest pose the real wrist camera is nearly black (mean RGB 0.03, 0.05, 0.005: the
+folded gripper is close to the cloth and shades it) and the sim's is bright (0.18, 0.20, 0.13: flat
+lit floor, both jaws clearly visible). Pair saved as `outputs/T7_real_vs_sim_rest_pose.png` on
+Windows (not in git). Not tested yet: later phases of the episode, and whether geometry/dynamics
+would also fail (replaying a real episode's actions in the sim).
+
 Hub (8 Dec 2026): all eleven datasets above and in E13 (`danbhf/so100_real_expert_v0..v3`,
 `so100_real_teleop_v0`, `so100_real_teleop_v0_clean`, `so100_sim_expert_v0..v4`) and the final
 checkpoints of T1-T6 (`danbhf/so100_act_T<n>_<run>`, without the optimizer state) are on the
