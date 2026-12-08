@@ -563,7 +563,11 @@ yet a success rate.
 `policy_eval_sim.py --home 0,-1.6,1.58,1.2,1.6,-0.17`, new option), real cameras stopped for it.
 The policy ran every trial and the arm moved out over the table (e.g. step 300 state
 [-0.21, -0.56, 0.23, 1.45, 1.38, -0.17]) but never touched the block (moved 0.000 m in all ten).
-A policy trained only on real images does not transfer to the sim's rendering as it is. CSV
+Three more trials with overhead frames saved every 1.5 s (0 of 3, `~/claude-scratch/strip_T7`):
+the arm unfolds and goes to the block's side of the table, in the first of them to within a few
+centimetres of the block, and stays above it with the gripper closed; it never opens the gripper
+or goes down. So the reach partly transfers from real images to the sim's rendering and the grasp
+does not. CSV
 `~/claude-scratch/sim_eval_T7.csv`.
 
 Hub (8 Dec 2026): all eleven datasets above and in E13 (`danbhf/so100_real_expert_v0..v3`,
