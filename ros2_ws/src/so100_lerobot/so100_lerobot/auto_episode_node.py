@@ -59,7 +59,10 @@ class AutoEpisode(Node):
         self.still_level = int(d('still_level', 18))          # grey levels that count as a change
         self.settle_s = float(d('settle_s', 0.7))             # s at rest that end an episode
         self.min_episode_s = float(d('min_episode_s', 3.0))
-        self.move_tol = float(d('move_tol', 0.04))            # rad the command must move from its armed value to start an episode
+        self.move_tol = float(d('move_tol', 0.015))            # rad the command must move from its armed value to start an episode
+        self.target = int(d('target', 0))                     # episodes wanted: counts are spoken "3 of 50"; 0: just the count
+        self.hint_s = float(d('hint_s', 5.0))                 # s stuck in WAIT before the reason is spoken
+        self.why_since = 0.0; self.hinted = False
         self.rearm_s = float(d('rearm_s', 1.0))               # s after an episode before the scene is looked at again
         self.max_episode_s = float(d('max_episode_s', 90.0))
         self.check = bool(d('check', True))
@@ -119,17 +122,18 @@ class AutoEpisode(Node):
         self.small = (g, now)
 
     # ---- helpers --------------------------------------------------------------------------------
-    def cue(self, sound=None, say=None):
-        """Play a sound, then speak `say`: a pre-rendered <cue_dir>/<say>.wav (tools/render_cues.py) or spd-say."""
+    def cue(self, sound=None, *say):
+        """Play a sound, then speak each of `say`: a pre-rendered <cue_dir>/<phrase>.wav (tools/render_cues.py) or spd-say."""
         if not self.sounds:
             return
         env = dict(os.environ); env.setdefault('XDG_RUNTIME_DIR', '/run/user/%d' % os.getuid())
         cmds = []
         if sound:
             cmds.append(['pw-play', SOUNDS + sound + '.oga'])
-        if say:
-            wav = self.cue_dir / (say + '.wav')
-            cmds.append(['pw-play', str(wav)] if wav.exists() else ['spd-say', '-w', say])
+        for phrase in say:
+            if phrase:
+                wav = self.cue_dir / (phrase + '.wav')
+                cmds.append(['pw-play', str(wav)] if wav.exists() else ['spd-say', '-w', phrase])
 
         def play():
             for c in cmds:
@@ -167,8 +171,18 @@ class AutoEpisode(Node):
         inb = self.per.find_block_in_bowl(img, bowl.xy, 0.10, 0.02 + self.duplo_h) if bowl else None
         return blk is not None, (inb.area_px if inb else 0)
 
+    def hint(self, why, say):
+        """Note why WAIT is not arming; say it once if it has lasted `hint_s`."""
+        now = time.monotonic()
+        if why != self.why:
+            self.why, self.why_since, self.hinted = why, now, False
+        elif not self.hinted and now - self.why_since > self.hint_s:
+            self.hinted = True
+            self.cue(None, say)
+
     def go(self, state, why=''):
         self.state, self.t_state, self.why = state, time.monotonic(), why
+        self.why_since, self.hinted = self.t_state, False
         self.get_logger().info('%s%s' % (state, (': ' + why) if why else ''))
 
     def report(self):
@@ -196,14 +210,14 @@ class AutoEpisode(Node):
 
         if self.state == 'WAIT':
             if not (at_rest and still):
-                self.why = 'leader not at rest' if not at_rest else 'overhead image changing'
+                self.hint('leader not at rest' if not at_rest else 'overhead image changing', 'rest the leader' if not at_rest else 'keep clear')
                 return
             if now - self.last_look < 0.5:
                 return
             self.last_look = now
             on_table, in_bowl = self.look()
             if not on_table:
-                self.why = 'no block on the table'
+                self.hint('no block on the table', 'no block')
                 return
             self.in_bowl0 = in_bowl
             self.q_armed = self.q.copy()
@@ -212,7 +226,11 @@ class AutoEpisode(Node):
         elif self.state == 'ARMED':
             # the follower shows in the overhead image as soon as the leader moves, long before it is
             # out of rest_tol: a commanded move starts the episode, a changing image without one is a hand
-            if not at_rest or np.abs(self.q - self.q_armed).max() > self.move_tol:
+            # (8 Dec: with the test the other way round, the first twitch of the follower disarmed it
+            # and whole demonstrations went by unrecorded.) The leader at rest reads the same encoder
+            # ticks (1.5 mrad each), so a few ticks of change with a changing image is the arm too.
+            moved = np.abs(self.q - self.q_armed).max()
+            if not at_rest or moved > self.move_tol or (not still and moved > 0.3 * self.move_tol):
                 self.call('start', lambda ok, msg: None if ok else self.failed_start(msg))
                 self.go('RECORDING')
             elif not still:
@@ -240,7 +258,8 @@ class AutoEpisode(Node):
             def saved(success, msg):
                 if success:
                     self.saved += 1
-                    self.cue('complete', str(self.saved))
+                    self.cue('complete', ('%d of %d' % (self.saved, self.target)) if self.target else str(self.saved),
+                             'all done' if self.saved == self.target else None)
                 else:
                     self.discarded += 1
                     self.cue('dialog-error')
@@ -249,7 +268,7 @@ class AutoEpisode(Node):
         else:
             self.discarded += 1
             self.call('discard')
-            self.cue('dialog-error')
+            self.cue('dialog-error', 'discarded')
         if self.sim and self.sim_reset and self.reset_cli.service_is_ready():
             self.reset_cli.call_async(Trigger.Request())
         self.still_since = None
