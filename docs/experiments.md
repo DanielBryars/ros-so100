@@ -507,6 +507,28 @@ have been a held-out episode (every 10th). The wrap itself is not fixed.
 T7: `real_teleop_v0_b8_T7` on Modal, the T5/T6 recipe (batch 8, lr 1e-5, 80k steps, frame cache,
 every 10th episode held out) on `so100_real_teleop_v0_clean`.
 
+T7 result (8 Dec 2026, H100, ~16 it/s, 85 min): 45 episodes trained (11,905 frames), episodes 9,
+19, 29, 39 held out.
+
+| step | 10k | 20k | 40k | 60k | 80k |
+|---|---|---|---|---|---|
+| train loss | 0.1492 | 0.0858 | 0.0526 | 0.0401 | 0.0370 |
+| held-out error (deg, mean) | 11.3 (12k) | 11.3 | 10.9 (44k) | 10.9 | 11.0 |
+
+Held-out per joint at 80k: [7.8, 9.1, 8.9, 9.7, 22.8, 7.5] deg (l1 0.3125). The training loss ends
+where T6 did (0.0376) but the held-out error is flat at ~11 deg from the first check at 4k steps
+(11.4), against 3.6 deg for T5 (real expert) and 2.3 deg for T6 (sim expert). Not investigated
+further than this: the demonstrations differ from each other in a way the scripted expert's do
+not. Wrist roll is the clearest case: in 30 of 49 episodes it stays above 1.2 rad, in the rest it
+swings down to between 0.9 and -0.2 rad, and two of the four held-out episodes (9, 19) are of the
+second kind (minimum -0.12 and 0.01). Open-loop error on four human episodes therefore says little
+about whether the policy works; that needs the arm. Not yet run closed loop.
+
+Checkpoint: `outputs/train/real_teleop_v0_b8_T7/final` (Windows and desktop), Hub
+`danbhf/so100_act_T7_real_teleop_v0_b8_T7` (private). A real-arm run has to start from the folded
+rest pose, with the driver cap at 1.5 rad/s as recorded and `FASTDDS_BUILTIN_TRANSPORTS=LARGE_DATA`
+exported for the policy node (`tools/policy.sh` does not set it).
+
 Hub (8 Dec 2026): all eleven datasets above and in E13 (`danbhf/so100_real_expert_v0..v3`,
 `so100_real_teleop_v0`, `so100_real_teleop_v0_clean`, `so100_sim_expert_v0..v4`) and the final
 checkpoints of T1-T6 (`danbhf/so100_act_T<n>_<run>`, without the optimizer state) are on the
