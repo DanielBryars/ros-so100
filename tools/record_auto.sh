@@ -25,6 +25,6 @@ finish() {
 }
 trap finish INT TERM EXIT
 echo "recorder log: $LOG"
-python3 -u -m so100_lerobot.auto_episode_node --ros-args -p sim:=$([ "$BACKEND" = sim ] && echo true || echo false) "$@" &
+"${SO100_PYTHON:-$HOME/venvs/so100/bin/python}" -u -m so100_lerobot.auto_episode_node --ros-args -p sim:=$([ "$BACKEND" = sim ] && echo true || echo false) "$@" &
 AUTO=$!
 wait $AUTO

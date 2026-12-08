@@ -20,7 +20,7 @@ Rest pose: `rest_pose` (six radians) or, if empty, the first pose the leader hol
 after launch: leave the leader at rest while this starts. Real: block and bowl come from the
 expert's overhead detector. Sim: from /sim/target_truth, and the block is re-placed with
 /sim/reset after every episode. `check:=false` saves every episode without looking.
-Runs under the system python (cv2, numpy, rclpy); no lerobot needed.
+Runs under the venv python like the recorder (the detector needs scipy).
 """
 import os
 import subprocess
