@@ -13,19 +13,20 @@ from pathlib import Path
 
 from piper import PiperVoice
 
-PHRASES = ['discarded', 'rest the leader', 'keep clear', 'no block', 'all done', 'ready']
+PHRASES = ['go', 'recording', 'wait', 'discarded', 'not in the bowl', 'reset the block', 'rest the leader', 'hands clear',
+           'i cannot see the block', 'all done', 'recorder error']
 
 voice = PiperVoice.load(sys.argv[1])
 out = Path(sys.argv[2] if len(sys.argv) > 2 else Path.home() / '.cache' / 'so100_cues')
 out.mkdir(parents=True, exist_ok=True)
 n_max = int(sys.argv[3] if len(sys.argv) > 3 else 300)
 target = int(sys.argv[4]) if len(sys.argv) > 4 else 0
-texts = PHRASES + [str(n) for n in range(1, n_max + 1)] + ['%d of %d' % (n, target) for n in range(1, target + 1)]
+texts = PHRASES + ['saved %d' % n for n in range(1, n_max + 1)] + ['saved %d of %d' % (n, target) for n in range(1, target + 1)]
 done = 0
 for t in texts:
     f = out / (t + '.wav')
     if not f.exists():
         with wave.open(str(f), 'wb') as w:
-            voice.synthesize_wav(t + '.', w)
+            voice.synthesize_wav(t.replace('saved ', 'saved, ').capitalize() + '.', w)
         done += 1
 print('rendered %d new cues into %s' % (done, out))

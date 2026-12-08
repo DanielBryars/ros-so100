@@ -6,11 +6,14 @@ from its rest pose to pick the block up and drop it in the bowl, bring the leade
 This node watches the commanded pose and the overhead camera and drives the recorder's services:
 
     WAIT       until the leader is at rest, the overhead image has been still for `still_s` (the
-               hand is out of view) and a block lies on the table           -> sound "ready"
-    ARMED      the leader starts to move                                    -> /recorder/start
+               hand is out of view) and a block lies on the table           -> says "go"
+    ARMED      the leader starts to move (`move_tol`)                       -> /recorder/start, "recording"
                (the recorder's `preroll_s` buffer puts the second before the move into the episode)
     RECORDING  the leader is back at rest and steady for `settle_s`         -> check, then
-               /recorder/save (block in the bowl; says the episode count) or /recorder/discard
+               /recorder/save ("saved 3 of 50, reset the block") or /recorder/discard ("not in the
+               bowl, discarded, reset the block")
+    Stuck in WAIT for `hint_s` it says why: "rest the leader", "hands clear", "I cannot see the block".
+    Everything is spoken (pre-rendered by tools/render_cues.py, else spd-say); no beeps.
 
     tools/record_auto.sh real [repo_id]      # dual_arm drive, cameras and teleop_real running
     tools/record_auto.sh sim  [repo_id]      # sim.launch.py teleop:=true running
@@ -215,18 +218,18 @@ class AutoEpisode(Node):
 
         if self.state == 'WAIT':
             if not (at_rest and still):
-                self.hint('leader not at rest' if not at_rest else 'overhead image changing', 'rest the leader' if not at_rest else 'keep clear')
+                self.hint('leader not at rest' if not at_rest else 'overhead image changing', 'rest the leader' if not at_rest else 'hands clear')
                 return
             if now - self.last_look < 0.5:
                 return
             self.last_look = now
             on_table, in_bowl = self.look()
             if not on_table:
-                self.hint('no block on the table', 'no block')
+                self.hint('no block on the table', 'i cannot see the block')
                 return
             self.in_bowl0 = in_bowl
             self.q_armed = self.q.copy()
-            self.cue('message-new-instant')
+            self.cue(None, 'go')
             self.go('ARMED', 'waiting for the leader to move')
         elif self.state == 'ARMED':
             # the follower shows in the overhead image as soon as the leader moves, long before it is
@@ -246,12 +249,14 @@ class AutoEpisode(Node):
                 self.call('start', lambda ok, msg: None if ok else self.failed_start(msg))
                 self.get_logger().info('start: moved %.3f rad, at_rest %s, trace (t, moved, image) %s' % (moved, at_rest, list(self.trace)[-12:]))
                 self.suspect = None
+                self.cue(None, 'recording')
                 self.go('RECORDING')
             elif not self.sim and self.changed > self.armed_frac and self.suspect is None:
                 self.suspect = now
             elif self.suspect is not None and now - self.suspect > self.suspect_s:
                 self.suspect = None
                 self.get_logger().info('disarm trace (t, moved, image) %s' % list(self.trace)[-25:])
+                self.cue(None, 'wait')
                 self.go('WAIT', 'overhead image changed while armed and the leader did not move')
         elif self.state == 'RECORDING':
             age = now - self.t_state
@@ -272,7 +277,7 @@ class AutoEpisode(Node):
 
     def failed_start(self, msg):
         self.get_logger().warning('recorder did not start: ' + msg)
-        self.cue('dialog-error')
+        self.cue(None, 'recorder error')
         if self.state == 'RECORDING':
             self.go('WAIT', 'recorder did not start')
 
@@ -281,17 +286,17 @@ class AutoEpisode(Node):
             def saved(success, msg):
                 if success:
                     self.saved += 1
-                    self.cue('complete', ('%d of %d' % (self.saved, self.target)) if self.target else str(self.saved),
-                             'all done' if self.saved == self.target else None)
+                    self.cue(None, ('saved %d of %d' % (self.saved, self.target)) if self.target else 'saved %d' % self.saved,
+                             'all done' if self.saved == self.target else 'reset the block')
                 else:
                     self.discarded += 1
-                    self.cue('dialog-error')
+                    self.cue(None, 'discarded', 'reset the block')
                 self.get_logger().info('recorder: ' + msg)
             self.call('save', saved)
         else:
             self.discarded += 1
             self.call('discard')
-            self.cue('dialog-error', 'discarded')
+            self.cue(None, 'not in the bowl' if why.startswith('block') else None, 'discarded', 'reset the block')
         if self.sim and self.sim_reset and self.reset_cli.service_is_ready():
             self.reset_cli.call_async(Trigger.Request())
         self.still_since = None
