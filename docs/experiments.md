@@ -506,3 +506,9 @@ have been a held-out episode (every 10th). The wrap itself is not fixed.
 
 T7: `real_teleop_v0_b8_T7` on Modal, the T5/T6 recipe (batch 8, lr 1e-5, 80k steps, frame cache,
 every 10th episode held out) on `so100_real_teleop_v0_clean`.
+
+Hub (8 Dec 2026): all eleven datasets above and in E13 (`danbhf/so100_real_expert_v0..v3`,
+`so100_real_teleop_v0`, `so100_real_teleop_v0_clean`, `so100_sim_expert_v0..v4`) and the final
+checkpoints of T1-T6 (`danbhf/so100_act_T<n>_<run>`, without the optimizer state) are on the
+Hugging Face Hub as private repos, pushed by `~/claude-scratch/push_hf.py` on the desktop. Not
+pushed: the smoke-test and shakedown datasets.
