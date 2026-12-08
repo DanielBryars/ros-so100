@@ -19,7 +19,8 @@ REC=$!
 finish() {
   trap - INT TERM EXIT
   kill "$AUTO" 2>/dev/null
-  timeout 120 ros2 service call /recorder/finish std_srvs/srv/Trigger > /dev/null 2>&1
+  # only if the recorder is still there: a call left waiting would finish the next recorder to appear (8 Dec)
+  kill -0 "$REC" 2>/dev/null && timeout 60 ros2 service call /recorder/finish std_srvs/srv/Trigger > /dev/null 2>&1
   grep -E "finished|saved episode" "$LOG" | tail -3
   kill "$REC" 2>/dev/null; pkill -f "so100_lerobot.recorder_node" 2>/dev/null
 }
