@@ -683,6 +683,20 @@ Check of the tool: T6 `sim_v4_b8_T6` from the expert's home, 900 ticks, no drive
 | headlight diffuse off + wrist tone | 0 of 20 | 1 | 1 |
 | + overhead bench photo, arm colour, no shadows | 1 of 20 | 14 | 17 |
 
+Same settings, block at the 49 places where the demonstrations had it (`--starts`, detector on each
+episode's first frame):
+
+| look | in the bowl | lifted | touched |
+|---|---|---|---|
+| overhead bench photo, arm colour, no shadows, headlight 0.3/0, wrist tone fitted | 12 of 49 | 42 | 45 |
+| same without the wrist tone (wrist image as rendered, headlight diffuse off) | 20 of 49 | 27 | 35 |
+
+The fitted wrist tone (gain 1.08, vignette 0.95, lift -0.09: very dark towards the edges) helps the
+grasp (42 lifted against 27) and hurts what follows (12 in the bowl against 20); not looked into
+further, one guess is that it hides the bowl from the wrist camera during the carry. From
+demonstrated block positions the policy does much better than from random ones in the expert's reset
+area (1 of 20 above, same look as the first row).
+
 With the images closer to the bench the policy finds, grasps and lifts the block in 14 of 20 trials;
 it then loses it or does not let go (trial 1: block knocked onto its side and left on the mat, arm
 goes to the bowl without it; trial 2: block held crooked over the bowl, gripper never opens). Those
