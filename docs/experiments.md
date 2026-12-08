@@ -465,3 +465,44 @@ then failed to deliver it. Two of the four are at the far-left edge of the area 
 CSV: `~/claude-scratch/sim_eval_T6.csv` on the desktop.
 
 For comparison T3 (sim v2, old scene, batch 64 amp, 15k steps) scored 4 of 10 (E11).
+
+## E15. Hands-free teleoperated recording; real dataset `so100_real_teleop_v0` (8 Dec 2026)
+
+Tooling: `tools/record_auto.sh` (recorder with a 1 s pre-roll + `auto_episode_node`), see
+docs/recording.md. Daniel on the real leader, resetting the block by hand, no keyboard: the node
+arms when the leader is at rest, the overhead image has been still for 1 s and a block is on the
+table; an episode starts when the leader moves and ends 0.7 s after it is back at rest; saved if
+the overhead detector finds the block in the bowl. Spoken cues (Piper voice en_GB-alba, rendered
+once by `tools/render_cues.py`): "go", "recording", "saved N of M, reset the block", ...
+
+What went wrong on the way (all in the arming logic, all on the real arm only):
+- The follower's first twitch changed the overhead image past the stillness threshold before the
+  command had left the rest tolerance, so the node disarmed and whole demonstrations went by
+  unrecorded. Now: while armed, a move of 15 mrad starts the episode, and only a large image
+  change (2 % of pixels) with the leader still unmoved 1 s later disarms.
+- An episode ended the instant it started because the leader was still inside the rest
+  tolerance. Now it must leave rest before it can end.
+- The leader settles up to 0.3 rad differently between rests: `rest_tol` 0.15 -> 0.45.
+- A `/recorder/finish` call left waiting by a previous run of the script closed the next recorder.
+
+Transport, real cameras: with the default Fast DDS transports a subscriber got the two camera
+topics at 18-23 Hz with stamp gaps up to 434 ms (cameras publishing at 30 Hz), and the five
+shakedown episodes lost 3-14 % of frames with about a third late. With
+`FASTDDS_BUILTIN_TRANSPORTS=LARGE_DATA` on every node (cameras, drivers, relay, recorder): no gap
+over 34 ms, and the run below has 0 dropped and 0 late frames in all 50 episodes. A LARGE_DATA
+node does not see default-transport nodes, so everything must be started with it (the scripts in
+`~/claude-scratch` now export it). The real expert datasets v0-v3 were recorded before the
+6 Dec reboot; whether they have the same fault has not been checked.
+
+| dataset | episodes | frames | note |
+|---|---|---|---|
+| `danbhf/so100_real_teleop_shakedown` | 5 | 1238 | tooling test, default transport, 7-33 frames dropped per episode. Not for training. |
+| `danbhf/so100_real_teleop_v0` | 50 | 13448 | 50 of 50 saved, none discarded, 0 dropped, 0 late. Follower cap 1.5 rad/s. Episodes 7.7-10.4 s. Block spread over the area right of and in front of the arm, varied heading. Start/end pose: the leader's folded rest pose (about [0, -1.6, 1.58, 1.2, 1.6, -0.17]), not the expert's home. |
+| `danbhf/so100_real_teleop_v0_clean` | 49 | 12989 | v0 without episode 39 (lerobot `delete_episodes`; videos re-encoded once more). |
+
+Episode 39 of v0 (the 40th): the leader's wrist roll crossed its wrap-around, the command jumped
+by 2 pi and the follower's wrist oscillated; 459 frames against ~260 for the others. It would also
+have been a held-out episode (every 10th). The wrap itself is not fixed.
+
+T7: `real_teleop_v0_b8_T7` on Modal, the T5/T6 recipe (batch 8, lr 1e-5, 80k steps, frame cache,
+every 10th episode held out) on `so100_real_teleop_v0_clean`.
