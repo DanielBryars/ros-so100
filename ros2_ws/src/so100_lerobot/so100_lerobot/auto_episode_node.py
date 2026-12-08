@@ -65,6 +65,8 @@ class AutoEpisode(Node):
         self.why_since = 0.0; self.hinted = False
         self.armed_frac = float(d('armed_frac', 0.02))        # while armed: image change that means a hand, with the leader untouched
         self.false_start_s = float(d('false_start_s', 6.0))   # s for the leader to get clear of rest after a start
+        self.suspect_s = float(d('suspect_s', 1.0)); self.suspect = None
+        self.trace = deque(maxlen=60)
         self.left_rest = False
         self.rearm_s = float(d('rearm_s', 1.0))               # s after an episode before the scene is looked at again
         self.max_episode_s = float(d('max_episode_s', 90.0))
@@ -235,13 +237,22 @@ class AutoEpisode(Node):
             # Second lesson, same day: the arm fills the middle of the image, and a twitch of the
             # resting leader (a tick or two) already changes more pixels than still_frac. So while
             # armed only a large change with the leader untouched counts as a hand (armed_frac).
+            # Third: the image can change before the command is seen to move, so a large change only
+            # disarms if the leader has still not moved `suspect_s` later.
             moved = np.abs(self.q - self.q_armed).max()
+            self.trace.append((round(now - self.t_state, 2), round(float(moved), 4), round(self.changed, 4)))
             if not at_rest or moved > self.move_tol:
                 self.left_rest = False
                 self.call('start', lambda ok, msg: None if ok else self.failed_start(msg))
+                self.get_logger().info('start: moved %.3f rad, at_rest %s, trace (t, moved, image) %s' % (moved, at_rest, list(self.trace)[-12:]))
+                self.suspect = None
                 self.go('RECORDING')
-            elif not self.sim and self.changed > self.armed_frac:
-                self.go('WAIT', 'overhead image changed while armed (%.3f)' % self.changed)
+            elif not self.sim and self.changed > self.armed_frac and self.suspect is None:
+                self.suspect = now
+            elif self.suspect is not None and now - self.suspect > self.suspect_s:
+                self.suspect = None
+                self.get_logger().info('disarm trace (t, moved, image) %s' % list(self.trace)[-25:])
+                self.go('WAIT', 'overhead image changed while armed and the leader did not move')
         elif self.state == 'RECORDING':
             age = now - self.t_state
             self.left_rest = self.left_rest or not at_rest
