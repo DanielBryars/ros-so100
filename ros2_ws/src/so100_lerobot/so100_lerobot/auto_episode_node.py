@@ -7,7 +7,7 @@ This node watches the commanded pose and the overhead camera and drives the reco
 
     WAIT       until the leader is at rest, the overhead image has been still for `still_s` (the
                hand is out of view) and a block lies on the table           -> sound "ready"
-    ARMED      the leader leaves the rest pose                              -> /recorder/start
+    ARMED      the leader starts to move                                    -> /recorder/start
                (the recorder's `preroll_s` buffer puts the second before the move into the episode)
     RECORDING  the leader is back at rest and steady for `settle_s`         -> check, then
                /recorder/save (block in the bowl; says the episode count) or /recorder/discard
@@ -58,6 +58,7 @@ class AutoEpisode(Node):
         self.still_level = int(d('still_level', 18))          # grey levels that count as a change
         self.settle_s = float(d('settle_s', 0.7))             # s at rest that end an episode
         self.min_episode_s = float(d('min_episode_s', 3.0))
+        self.move_tol = float(d('move_tol', 0.04))            # rad the command must move from its armed value to start an episode
         self.rearm_s = float(d('rearm_s', 1.0))               # s after an episode before the scene is looked at again
         self.max_episode_s = float(d('max_episode_s', 90.0))
         self.check = bool(d('check', True))
@@ -195,10 +196,13 @@ class AutoEpisode(Node):
                 self.why = 'no block on the table'
                 return
             self.in_bowl0 = in_bowl
+            self.q_armed = self.q.copy()
             self.cue('message-new-instant')
             self.go('ARMED', 'waiting for the leader to move')
         elif self.state == 'ARMED':
-            if not at_rest:
+            # the follower shows in the overhead image as soon as the leader moves, long before it is
+            # out of rest_tol: a commanded move starts the episode, a changing image without one is a hand
+            if not at_rest or np.abs(self.q - self.q_armed).max() > self.move_tol:
                 self.call('start', lambda ok, msg: None if ok else self.failed_start(msg))
                 self.go('RECORDING')
             elif not still:
