@@ -53,7 +53,7 @@ class AutoEpisode(Node):
         self.image_topic = d('image_topic', '/overhead_cam/image_rect' if self.sim else '/overhead_cam/image_raw')
         rest = list(d('rest_pose', [float('nan')]))
         self.rest = np.array(rest, float) if len(rest) == 6 else None
-        self.rest_tol = float(d('rest_tol', 0.15))            # rad, largest joint error that still counts as "at rest"
+        self.rest_tol = float(d('rest_tol', 0.45))            # rad, largest joint error that still counts as "at rest"
         self.still_s = float(d('still_s', 1.0))               # s of unchanged overhead image before arming
         self.still_frac = float(d('still_frac', 0.004))       # fraction of pixels allowed to change between samples
         self.still_level = int(d('still_level', 18))          # grey levels that count as a change
@@ -63,6 +63,9 @@ class AutoEpisode(Node):
         self.target = int(d('target', 0))                     # episodes wanted: counts are spoken "3 of 50"; 0: just the count
         self.hint_s = float(d('hint_s', 5.0))                 # s stuck in WAIT before the reason is spoken
         self.why_since = 0.0; self.hinted = False
+        self.armed_frac = float(d('armed_frac', 0.02))        # while armed: image change that means a hand, with the leader untouched
+        self.false_start_s = float(d('false_start_s', 6.0))   # s for the leader to get clear of rest after a start
+        self.left_rest = False
         self.rearm_s = float(d('rearm_s', 1.0))               # s after an episode before the scene is looked at again
         self.max_episode_s = float(d('max_episode_s', 90.0))
         self.check = bool(d('check', True))
@@ -229,15 +232,24 @@ class AutoEpisode(Node):
             # (8 Dec: with the test the other way round, the first twitch of the follower disarmed it
             # and whole demonstrations went by unrecorded.) The leader at rest reads the same encoder
             # ticks (1.5 mrad each), so a few ticks of change with a changing image is the arm too.
+            # Second lesson, same day: the arm fills the middle of the image, and a twitch of the
+            # resting leader (a tick or two) already changes more pixels than still_frac. So while
+            # armed only a large change with the leader untouched counts as a hand (armed_frac).
             moved = np.abs(self.q - self.q_armed).max()
-            if not at_rest or moved > self.move_tol or (not still and moved > 0.3 * self.move_tol):
+            if not at_rest or moved > self.move_tol:
+                self.left_rest = False
                 self.call('start', lambda ok, msg: None if ok else self.failed_start(msg))
                 self.go('RECORDING')
-            elif not still:
-                self.go('WAIT', 'overhead image changed while armed')
+            elif not self.sim and self.changed > self.armed_frac:
+                self.go('WAIT', 'overhead image changed while armed (%.3f)' % self.changed)
         elif self.state == 'RECORDING':
             age = now - self.t_state
-            if age > self.max_episode_s:
+            self.left_rest = self.left_rest or not at_rest
+            if not self.left_rest:      # started on a small movement: an episode only once the leader is clear of rest
+                if age > self.false_start_s:
+                    self.call('discard')
+                    self.go('WAIT', 'false start: the leader never left rest')
+            elif age > self.max_episode_s:
                 self.finish(False, 'longer than %.0f s' % self.max_episode_s)
             elif at_rest and now - self.rest_since >= self.settle_s:
                 if age < self.min_episode_s:
