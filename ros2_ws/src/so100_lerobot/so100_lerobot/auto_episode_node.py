@@ -25,6 +25,7 @@ Runs under the venv python like the recorder (the detector needs scipy).
 import os
 import subprocess
 import sys
+import threading
 import time
 from collections import deque
 from pathlib import Path
@@ -63,6 +64,7 @@ class AutoEpisode(Node):
         self.max_episode_s = float(d('max_episode_s', 90.0))
         self.check = bool(d('check', True))
         self.sounds = bool(d('sounds', True))
+        self.cue_dir = Path(d('cue_dir', str(Path.home() / '.cache' / 'so100_cues')))   # spoken counts, tools/render_cues.py
         self.sim_reset = bool(d('sim_reset', True))
         self.bowl_xy = np.array(d('bowl_xy', [0.263, -0.175]), float)   # sim only
         self.bowl_r = float(d('bowl_radius', 0.075))
@@ -118,16 +120,24 @@ class AutoEpisode(Node):
 
     # ---- helpers --------------------------------------------------------------------------------
     def cue(self, sound=None, say=None):
+        """Play a sound, then speak `say`: a pre-rendered <cue_dir>/<say>.wav (tools/render_cues.py) or spd-say."""
         if not self.sounds:
             return
         env = dict(os.environ); env.setdefault('XDG_RUNTIME_DIR', '/run/user/%d' % os.getuid())
-        try:
-            if sound:
-                subprocess.Popen(['pw-play', SOUNDS + sound + '.oga'], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            if say:
-                subprocess.Popen(['spd-say', say], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except OSError:
-            pass
+        cmds = []
+        if sound:
+            cmds.append(['pw-play', SOUNDS + sound + '.oga'])
+        if say:
+            wav = self.cue_dir / (say + '.wav')
+            cmds.append(['pw-play', str(wav)] if wav.exists() else ['spd-say', '-w', say])
+
+        def play():
+            for c in cmds:
+                try:
+                    subprocess.call(c, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                except OSError:
+                    pass
+        threading.Thread(target=play, daemon=True).start()
 
     def call(self, name, then=None):
         cli = self.rec[name]
