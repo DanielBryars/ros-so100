@@ -26,7 +26,7 @@ from std_srvs.srv import Trigger
 
 JOINTS = ['shoulder_pan', 'shoulder_lift', 'elbow_flex', 'wrist_flex', 'wrist_roll', 'gripper']
 HOME = np.array([0.0, -1.6, 0.2, 1.25, 0.0, 0.5])      # the expert's home pose
-BOWL = np.array([0.263, -0.175])                        # scenes/so100_with_wrist_cam.xml
+BOWL = np.array([0.263, -0.1675])                        # scenes/so100_with_wrist_cam.xml
 BOWL_R = 0.075                                          # inside the rim (80 mm)
 
 

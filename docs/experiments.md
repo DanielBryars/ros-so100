@@ -1203,7 +1203,7 @@ tip height and the corner of the load agree within 3 mm. Analysis: `sweep_points
 Found while testing E19's candidate joint offsets against overhead frames: the model's outline, drawn
 through the scene's overhead camera, sits to one side of the real arm at every height, base included.
 Lift, elbow and wrist cannot move anything sideways with the pan at zero, so this is the camera, not the
-arm. Nothing has been installed or changed in the scene yet: that waits for Daniel.
+arm. The corrected pose was installed the same day (below).
 
 **The error.** `tools/calibration/register_overhead.py` (30 Nov) renders the model's silhouette with the
 camera's real intrinsics and gave MuJoCo the principal point as cx - w/2, cy - h/2. MuJoCo's offset has
@@ -1262,6 +1262,13 @@ equally good, which is why the mismatch never showed it. Candidate file, not ins
   most of the gap between sim and real, and the sim's arm to be one of the two regions that move the
   policy, and put that down to the arm's appearance; an arm drawn 7 to 10 px to the side is a second
   candidate for it, not tested.
+- E16's offline tools (`sim_gap.py`, `sim_replay.py`, `sim_look_materials.py`, `sim_plate.py`) take the
+  block's place from a real frame with the real intrinsics and draw it through the scene's camera. The
+  pose error cancels in that; the principal point does not: the sim block stood 9.0 px to the -y side
+  of the real block, while the sim arm stood 7 to 10 px to the +y side of the real arm. In those
+  pictures gripper and block were 16 to 19 px, about 2 cm, from their real places relative to each
+  other. That bears on E16's question (why a policy trained on the real arm fails in the sim) and is
+  to be re-run on the corrected scene.
 - The bowl in the scene stands at y -0.175, chosen so that the rendered picture matched the real one; a
   real thing at that pixel is at y -0.168. The detector's reading of the real bowl, (0.263, -0.200),
   becomes (0.262, -0.183).
@@ -1273,9 +1280,37 @@ equally good, which is why the mismatch never showed it. Candidate file, not ins
 on the optical axis and stops if it is not drawn at (cx, cy) (`check_principal_sign`; 329.05, 240.12 for
 329.03, 240.18).
 
-**To decide (Daniel).** Install the corrected pose in `config/overhead_cam_extrinsics.yaml` and in the
-scene's camera together (the sim expert reads the pose from the yaml and the picture from the scene, so
-they must agree), give the scene's camera the real principal point (`principalpixel`, with MuJoCo's
-sign) with the sim's `camera_info` and the expert's scene intrinsics to match, and move the scene's
-bowl to where the corrected camera puts the real one. Sim data recorded before that has the old
-picture geometry.
+**Installed (9 Dec 2026; Daniel: "Yes please let's do it").**
+- `config/overhead_cam_extrinsics.yaml`: translation 0.28626, -0.01061, 0.74162; rotation_xyzw 0.693012,
+  0.716332, -0.057808, -0.057118 (the corrected solve above).
+- The scene's overhead camera: the same pose, and the factory intrinsics in place of a bare fovy
+  (`resolution`, `focalpixel="616.338 616.316"`, `principalpixel="-9.03 -0.18"` in MuJoCo's sign,
+  nominal `sensorsize`). MuJoCo 3.17 and 4.1 both draw the optical axis at (329.05, 240.12) for it.
+- `so100_expert.perception.scene_camera_matrix()` gives the camera matrix of a scene camera. The sim
+  node's `camera_info` and the expert's `camera_model:=scene` use it; both assumed a centred optical
+  axis before. The sim's overhead `camera_info` is now the real camera's.
+- The scene's bowl: from (0.263, -0.175) to (0.263, -0.1675), where the filled outline of its blue in the
+  render overlaps the real bowl's best in three reference frames (0.96, against 0.89 where it stood;
+  `outputs/touch_20261209/bowl_fit.py`). The same position in `auto_episode_node.py`, `tools/expert.sh`,
+  `policy_eval_sim.py`, `sim_gap.py`, `sim_replay.py`. The real bowl's outline is about 3 % wider than
+  the scene's; the scene's size was left alone.
+- New check, `tools/calibration/check_scene_camera.py`: scene pose against the extrinsics file, scene
+  intrinsics against the calibration, and 27 balls at known points rendered through the scene camera
+  against `Camera.project()`. Installed scene: 0.000 mm, 0.0000 deg, intrinsics equal, 0.12 px. The
+  scene as it was: 16.2 mm, 0.21 deg, cx 320.0, 5.3 to 10.8 px.
+
+**After the install.**
+- Today's hover frames through the scene as it stands: lower arm +0.6 px, upper arm -0.1, base -1.5.
+- A block at 40 random places in the reset area, found by the detector in the sim's overhead picture:
+  -0.2 mm in x and -1.0 mm in y from where it is (sd 0.2, 0.3), with the scene's intrinsics and with the
+  real ones alike. Before, the sim expert's own chain was as good (-1.1 mm), but the detector with the
+  real intrinsics on a sim picture, as `sim_policy_eval.py` scores with, read 11.4 mm out in y.
+
+**Not done.**
+- Sim data recorded before today has the old picture geometry; so has the bench photo behind the sim's
+  overhead picture (`scenes/looks/bench_overhead.png`), in the sense that it was masked with the old
+  silhouette. Both to be made again.
+- A pick on the real arm, to see the wrist look's correction fall by the 17 mm.
+- The wrist camera in the scene is still a bare fovy: its real principal point is 20 px from the centre
+  and its lens has barrel distortion. Not touched; the expert on the real arm uses the calibrated
+  intrinsics for it in any case.

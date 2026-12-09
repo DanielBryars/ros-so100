@@ -77,7 +77,7 @@ class AutoEpisode(Node):
         self.sounds = bool(d('sounds', True))
         self.cue_dir = Path(d('cue_dir', str(Path.home() / '.cache' / 'so100_cues')))   # spoken counts, tools/render_cues.py
         self.sim_reset = bool(d('sim_reset', True))
-        self.bowl_xy = np.array(d('bowl_xy', [0.263, -0.175]), float)   # sim only
+        self.bowl_xy = np.array(d('bowl_xy', [0.263, -0.1675]), float)   # sim only
         self.bowl_r = float(d('bowl_radius', 0.075))
         self.min_gain_px = int(d('min_gain_px', 300))         # real: growth of the block-sized blob in the bowl
 

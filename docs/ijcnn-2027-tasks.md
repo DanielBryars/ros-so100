@@ -49,7 +49,8 @@ the common sim/real contract so camera geometry is identical in both.
 - [x] Measure real overhead extrinsics vs robot base (board + FK) → scene XML camera pose.
       *30 Nov: silhouettes + board + touches agree; scene updated. Wrist camera hand-eye too.*
 - [ ] Build MuJoCo cameras from rectified K (`resolution`, `focalpixel`, `principalpixel`)
-      so sim and real images share geometry.
+      so sim and real images share geometry. *Overhead: 9 Dec 2026 (experiments E21; MuJoCo's
+      principal-point sign is the opposite of OpenCV's). Wrist: still fovy only.*
 - [ ] One policy node that subscribes to the contract and doesn't know sim from real.
 
 ## Phase 2 — Vanilla ACT, sim → real (weeks 3–5)

@@ -29,7 +29,7 @@ from sim_replay import Sim, CAMERAS, FPS, to_bgr, sheet  # noqa: E402
 from sim_look import Look  # noqa: E402
 from so100_expert.perception import Perception, Camera  # noqa: E402
 
-BOWL = np.array([0.263, -0.175])
+BOWL = np.array([0.263, -0.1675])
 
 
 def grasp_release(a, s):

@@ -22,7 +22,7 @@ camera terms (prefix overhead. or wrist.), applied to the rendered image in this
                       over it, and the camera terms above then apply to those pixels alone. tools/sim_plate.py
                       makes one from recorded episodes. A relative path is looked for from the working
                       directory, then from the repository root. The photo includes the bowl where it stood
-                      on the bench (0.263, -0.175): the sim's bowl is not drawn, so do not move it.
+                      on the bench (the scene's bowl position): the sim's bowl is not drawn, so do not move it.
 """
 import os
 import re

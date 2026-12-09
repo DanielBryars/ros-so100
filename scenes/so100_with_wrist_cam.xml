@@ -104,20 +104,32 @@ so101_with_wrist_cam.xml on 30 Nov 2026.
     <geom name="bench_edge" type="box" size="0.0115 1.0 0.0005" pos="-0.0345 0 0.0005" material="bench_wood" contype="0" conaffinity="0"/>
     <geom name="bench_beyond" type="box" size="0.5 1.0 0.0005" pos="-0.546 0 0.0005" material="bench_floor" contype="0" conaffinity="0"/>
 
-    <!-- Overhead camera: Intel RealSense D435 colour stream at 640x480. Pose measured on 30 Nov 2026
-         (tools/calibration/register_overhead.py, silhouettes + board, cross-checked by jaw-tip touches;
-         ros2_ws/src/so100_telemetry/config/overhead_cam_extrinsics.yaml): 0.742 m above the base frame,
-         optical axis 9.3 deg from vertical leaning back towards the base. fovy from the factory intrinsics
-         (fy 616.3 px over 480 rows = 42.55 deg), verified with a tape measure on 30 Nov 2026. -->
-    <camera name="overhead_cam" pos="0.28603 -0.02679 0.74159" quat="0.691886 0.056404 0.058257 0.717439" fovy="42.55"/>
+    <!-- Overhead camera: Intel RealSense D435 colour stream at 640x480. Pose from the eight views of
+         30 Nov 2026 (tools/calibration/register_overhead.py, silhouettes + board), solved again on
+         9 Dec 2026 after a sign error in that script was found (docs/experiments.md E21); it is the pose in
+         ros2_ws/src/so100_telemetry/config/overhead_cam_extrinsics.yaml and the two must stay equal
+         (tools/calibration/check_scene_camera.py checks it): 0.742 m above the base frame, optical axis
+         9.3 deg from vertical leaning back towards the base.
+         Intrinsics are the factory ones (config/overhead_cam.yaml: fx 616.338, fy 616.316, cx 329.03,
+         cy 240.18; focal length verified with a tape measure on 30 Nov 2026), so that a sim picture has
+         the real picture's geometry. MuJoCo's principalpixel is positive towards image left and up, the
+         opposite of cx - 320, cy - 240: hence -9.03 -0.18. sensorsize is nominal (6 um pixels); only its
+         ratio to the focal length matters. fovy follows from these (42.55 deg). -->
+    <camera name="overhead_cam" pos="0.28626 -0.01061 0.74162" quat="0.693012 0.057118 0.057808 0.716332"
+            resolution="640 480" focalpixel="616.338 616.316" principalpixel="-9.03 -0.18" sensorsize="0.00384 0.00288"/>
     <!-- Isometric camera (~38 deg elevation, angled view) for the camera-view ablation.
          Sees workspace layout + depth (unlike the flat top-down overhead). -->
     <camera name="iso_cam" pos="0.52 -0.42 0.42" xyaxes="0.8000 0.6000 0.0000 -0.3690 0.4920 0.7885" fovy="52"/>
 
-    <!-- Bowl: the real one is a round blue plastic bowl stuck to the mat. The overhead detector reads (0.263, -0.200) for it; placed here at y -0.175 so that the rendered overhead image matches the real one (overhead
-         detector, 3-6 Dec 2026). Size estimated from the overhead image, not measured: flat floor
-         84 mm across, rim 160 mm across, 50 mm tall. 20 flat wall segments. -->
-    <body name="bowl" pos="0.263 -0.175 0.0">
+    <!-- Bowl: the real one is a round blue plastic bowl stuck to the mat. Placed where the rendered
+         overhead picture matches the real one: the filled outline of the blue region in three reference
+         frames of 9 Dec 2026 (outputs/touch_20261209/ref, bowl_fit.py), overlap 0.96, good to 0.5 mm.
+         Until 9 Dec 2026 it stood at y -0.175, fitted through the camera pose that was 16 mm out
+         (docs/experiments.md E21). The detector's reading of the real bowl is further out, (0.263, -0.181)
+         with a block lying in it: it takes the centroid of the blue it sees, walls included, at mat height.
+         Size estimated from the overhead image, not measured: flat floor 84 mm across, rim 160 mm
+         across, 50 mm tall (the real rim looks about 3 % wider). 20 flat wall segments. -->
+    <body name="bowl" pos="0.263 -0.1675 0.0">
       <geom name="bowl_base" type="cylinder" size="0.044 0.002" pos="0 0 0.002" material="bowl_blue_floor"
         contype="1" conaffinity="3" friction="0.5 0.5 0.01"/>
       <geom name="bowl_wall_00" type="box" size="0.0015 0.0131 0.0298" pos="0.06100 0.00000 0.02700" quat="0.941000 -0.000000 0.338407 0.000000" material="bowl_blue"

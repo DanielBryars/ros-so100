@@ -11,6 +11,7 @@
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>std_srvs</exec_depend>
   <exec_depend>so100_telemetry</exec_depend>
+  <exec_depend>so100_expert</exec_depend>
 
   <export>
     <build_type>ament_python</build_type>

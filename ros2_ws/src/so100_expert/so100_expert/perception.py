@@ -22,6 +22,23 @@ DEFAULT_K = np.array([[616.338, 0.0, 329.03], [0.0, 616.316, 240.18], [0.0, 0.0,
 DUPLO_LENGTH, DUPLO_WIDTH, DUPLO_HEIGHT, DUPLO_STUD = 0.0638, 0.0318, 0.0192, 0.0045
 
 
+def scene_camera_matrix(model, cam_id, width, height):
+    """The 3x3 camera matrix (OpenCV convention, pixels) of a MuJoCo camera rendered at width x height.
+
+    A camera given by focal length and principal point (sensorsize > 0) keeps them; one given by fovy
+    alone has square pixels and its optical axis at the image centre. MuJoCo's principal-point offset
+    is positive towards image left and up, the opposite of cx - w/2 and cy - h/2
+    (docs/experiments.md E21; tools/calibration/check_scene_camera.py renders against this)."""
+    sw, sh = (float(v) for v in model.cam_sensorsize[cam_id])
+    if sw > 0 and sh > 0:
+        fx, fy, px, py = (float(v) for v in model.cam_intrinsic[cam_id])
+        return np.array([[fx / sw * width, 0.0, width / 2 - px / sw * width],
+                         [0.0, fy / sh * height, height / 2 - py / sh * height],
+                         [0.0, 0.0, 1.0]])
+    f = (height / 2) / math.tan(math.radians(float(model.cam_fovy[cam_id])) / 2)
+    return np.array([[f, 0.0, width / 2], [0.0, f, height / 2], [0.0, 0.0, 1.0]])
+
+
 class Camera:
     """Pinhole camera registered to the robot base (OpenCV axes: z forward, y down)."""
 

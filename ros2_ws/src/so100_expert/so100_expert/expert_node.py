@@ -33,7 +33,7 @@ from std_srvs.srv import SetBool, Trigger
 from std_msgs.msg import Float64
 
 from so100_expert.kinematics import (JOINTS, JAW_TIP, GRIPPER_CLOSED, Kinematics, interpolate)
-from so100_expert.perception import (Camera, Perception, WristCamera, DUPLO_LENGTH, DUPLO_WIDTH, DUPLO_HEIGHT, DUPLO_STUD)
+from so100_expert.perception import (Camera, Perception, WristCamera, scene_camera_matrix, DUPLO_LENGTH, DUPLO_WIDTH, DUPLO_HEIGHT, DUPLO_STUD)
 
 ROLL_MAX = 2.7           # wrist_roll range in the model is +-2.79
 LOAD_JOINTS = [1, 2, 3]   # shoulder_lift, elbow_flex, wrist_flex: the joints a vertical touch loads
@@ -142,13 +142,12 @@ class Expert(Node):
             self.use_camera_info = False
             for which, cam_name in (('overhead', 'overhead_cam'), ('wrist', 'wrist_cam')):
                 cid = mujoco.mj_name2id(self.kin.m, mujoco.mjtObj.mjOBJ_CAMERA, cam_name)
-                fy = 240.0 / math.tan(math.radians(float(self.kin.m.cam_fovy[cid])) / 2)
-                K = np.array([[fy, 0.0, 320.0], [0.0, fy, 240.0], [0.0, 0.0, 1.0]])
+                K = scene_camera_matrix(self.kin.m, cid, 640, 480)
                 if which == 'overhead':
                     self.per.cam.K = K
                 elif self.wcam is not None:
                     self.wcam.K, self.wcam.D = K, np.zeros(5)
-                self.get_logger().info('%s camera from the scene: fovy %.2f -> f %.1f, centre (320, 240), no distortion' % (which, float(self.kin.m.cam_fovy[cid]), fy))
+                self.get_logger().info('%s camera from the scene: fx %.1f fy %.1f cx %.1f cy %.1f, no distortion' % (which, K[0, 0], K[1, 1], K[0, 2], K[1, 2]))
         if self.use_camera_info:
             for topic, which in ((self.image_topic, 'overhead'), (self.wrist_topic, 'wrist')):
                 info_topic = topic.rsplit('/', 1)[0] + '/camera_info'

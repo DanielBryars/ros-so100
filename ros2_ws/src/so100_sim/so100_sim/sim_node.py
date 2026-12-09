@@ -221,17 +221,18 @@ class SimNode(Node):
         self.state_pub.publish(msg)
 
     def camera_info(self, cam, stamp):
-        fy = (self.height / 2) / math.tan(math.radians(self.model.cam_fovy[self.cam_ids[cam]]) / 2)
-        cx, cy = self.width / 2, self.height / 2
+        from so100_expert.perception import scene_camera_matrix   # the cameras' intrinsics as the scene has them
+        K = scene_camera_matrix(self.model, self.cam_ids[cam], self.width, self.height)
+        fx, fy, cx, cy = K[0, 0], K[1, 1], K[0, 2], K[1, 2]
         info = CameraInfo()
         info.header.stamp = stamp
         info.header.frame_id = cam
         info.width, info.height = self.width, self.height
         info.distortion_model = 'plumb_bob'
         info.d = [0.0] * 5
-        info.k = [fy, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0]
+        info.k = [fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0]
         info.r = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
-        info.p = [fy, 0.0, cx, 0.0, 0.0, fy, cy, 0.0, 0.0, 0.0, 1.0, 0.0]
+        info.p = [fx, 0.0, cx, 0.0, 0.0, fy, cy, 0.0, 0.0, 0.0, 1.0, 0.0]
         return info
 
     def publish_images(self, stamp):
