@@ -63,7 +63,8 @@ in. The maintained tools are `tools/sim_replay.py`, `sim_gap.py`, `sim_look.py`,
   the median (E24).
 - `sim_twin_check.py <twin repo_id>`: a dataset made by `tools/sim_replay_dataset.py` against the real
   episodes it was replayed from, as stored: frame counts, actions, joint readings, and contact sheets real
-  against sim from the videos (E25).
+  against sim from the videos (E25). For a set of turned copies (`--turns`, E26) also a map of where the
+  blocks start.
 - `policy_twin_split.py <twin repo_id> <name>=<csv> ...`: a policy's results at the demonstrated places
   (`sim_policy_eval.py --csv`), split by whether the sim twin of each place was trained on, held out or
   missing (E25).

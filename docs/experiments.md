@@ -1805,3 +1805,34 @@ evaluator's 49 reset-area places hold one within 70 mm. Without those 7: 11 of 1
 - More demonstrations where T8 fails in the sim (y below 0.03 m, by the bowl): each new real episode also
   gives its sim twin.
 - The nine episodes whose replay does not deliver; twins under more than one look.
+
+## E26. Sim episodes at new block places by turning the demonstrations about the pan axis; T10 (9 Dec 2026, night)
+
+Not asked for as such: Daniel was away from the bench and had said to carry on with what needs no
+robot, Modal included. E25 left T8 failing in the sim mostly at places away from the demonstrations;
+this is a way to get demonstrations at new places out of the same 49 recordings, in the sim only.
+
+**The turn.** The arm is the same about its shoulder pan axis, which meets the mat at (0.0388, 0.000).
+Turn the block's start and heading about that axis by an angle, add the same angle to the pan command
+while the arm reaches, grasps and lifts, and the jaws meet the block exactly as in the demonstration,
+at a new place. The added angle is blended in after the arm moves off (so the episode still starts at
+rest) and out again over the first 0.7 of the carry (so it still ends over the bowl); every other
+joint's command is untouched. `tools/sim_replay_dataset.py --turns K` does this and keeps a turned copy
+only if its replay delivers, the block starts inside the detector's workspace and the overhead picture,
+0.13 m clear of the bowl's centre and 0.07 m clear of the jaws at rest. First try, fixed angles of 5,
+10, 15 and 20 deg either way on the 40 episodes that deliver: 309 of 320 turned replays deliver (7 of
+the other 11 start too near the bowl).
+
+**Dataset `danbhf/so100_sim_replay_teleop_v0_turned`** (Windows machine and Modal volume, not on the Hub):
+
+    .venv-train/Scripts/python.exe tools/sim_replay_dataset.py danbhf/so100_real_teleop_v0_clean danbhf/so100_sim_replay_teleop_v0_turned --turns 4
+
+| | |
+|---|---|
+| episodes | 144, 37,416 frames: 4 turned copies of each of 36 source episodes, angles drawn between 3 and 20 deg either way (seed 0; median 11.9 deg) |
+| not turned | source 9, 19, 29 (held out in both other sets) and 47 (held out in the sim twins), and the nine whose replay does not deliver |
+| block starts | x 0.102 to 0.338, y -0.134 to 0.290; map `outputs/sim_replay_ds/turned/so100_sim_replay_teleop_v0_turned_starts.png` |
+| check (`sim_twin_check.py`) | frame counts equal to the source; every command but pan equal to the source's, pan within the episode's turn and equal at both ends; sim against real joint readings as in the twin set (0.9, 1.9, 1.7, 1.0, 0.6, 4.2 deg, pan net of the turn) |
+| held out by the trainer | every 10th, 14 episodes: places no other episode has |
+
+The pictures are the sim's only: there is no real episode at these places.
