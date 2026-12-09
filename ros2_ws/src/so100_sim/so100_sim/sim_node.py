@@ -13,6 +13,17 @@ Presents the same topics as the real arm will:
 Physics runs against the wall clock. With vr:=true the loop is paced by the headset and the
 scene is rendered there too; otherwise a 90 Hz sleep paces it.
 
+Two things are modelled on the real bench (docs/experiments.md E16, E17):
+
+  look            how the cameras see the scene (so100_sim/look.py). 'bench' (default): no lamp on the
+                  cameras, a photo of the real empty bench behind the overhead camera. 'bench_dark': the
+                  same with the wrist camera darkened to the real one's tone. 'scene': the scene file as
+                  it is, as rendered until 8 Dec 2026.
+  max_velocity,   the real driver's setpoint limits (so100_telemetry joint_state_publisher.drive): the
+  max_lag         position sent to the actuators moves towards the command at no more than max_velocity
+                  rad/s and never leads the measured joint by more than max_lag rad, updated at 30 Hz.
+                  0 switches a limit off; both 0: the command goes straight to the actuators.
+
 Needs mujoco (and pyopenxr for VR), which live in ~/venvs/so100 rather than the system
 Python, so start it with that interpreter (sim.launch.py does):
 
@@ -55,6 +66,11 @@ class SimNode(Node):
         self.block_yaw = float(self.declare_parameter('block_yaw', 1000.0, ParameterDescriptor(dynamic_typing=True)).value)   # degrees; < 1000 fixes the yaw on reset (diagnostics)
         self.block_side = self.declare_parameter('block_side', False).value   # lay the block on a long side on reset (19 mm across, 32 mm tall)
         self.mirror = self.declare_parameter('mirror', True).value
+        self.look_spec = self.declare_parameter('look', 'bench').value
+        any_number = ParameterDescriptor(dynamic_typing=True)    # 0 on the command line is an integer
+        self.max_velocity = float(self.declare_parameter('max_velocity', 1.5, any_number).value)   # rad/s, the bench value (dual_arm.launch.py max_velocity:=1.5)
+        self.max_lag = float(self.declare_parameter('max_lag', 0.2, any_number).value)             # rad
+        self.drive_hz = float(self.declare_parameter('drive_hz', 30.0).value)          # the real driver's loop rate
         vr_tools = self.declare_parameter(
             'vr_tools_dir', os.environ.get('SO100_VR_TOOLS', DEFAULT_VR_TOOLS)).value
 
@@ -67,6 +83,11 @@ class SimNode(Node):
         self.model, self.data = vr_common.load_scene(
             self.scene_name or vr_common.DEFAULT_SCENE, floor=self.floor)
         m = self.model
+        from so100_sim.look import Look
+        self.look = Look(self.look_spec)
+        self.look.apply_model(m)
+        self.get_logger().info('look %s; driver limits: max_velocity %.2f rad/s, max_lag %.2f rad' % (
+            self.look.name or 'scene', self.max_velocity, self.max_lag))
         jids = [mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, n) for n in JOINT_NAMES]
         self.qadr = np.array([m.jnt_qposadr[j] for j in jids])
         self.vadr = np.array([m.jnt_dofadr[j] for j in jids])
@@ -80,7 +101,13 @@ class SimNode(Node):
         self.duplo_qadr = m.jnt_qposadr[duplo_joint]
         self.duplo_vadr = m.jnt_dofadr[duplo_joint]
         self.qpos0 = self.data.qpos.copy()   # settled state from load_scene
-        self.data.ctrl[[self.act[n] for n in JOINT_NAMES]] = self.data.qpos[self.qadr]
+        self.data.ctrl[self.aids] = self.data.qpos[self.qadr]
+        self.command = self.data.qpos[self.qadr].copy()    # what /joint_command last asked for, by joint
+        self.setpoint = self.command.copy()                 # what the actuators are given: the command through the driver limits
+        self.joint_index = {self.act[n]: i for i, n in enumerate(JOINT_NAMES)}
+        self.limited = self.max_velocity > 0 or self.max_lag > 0
+        self.drive_every = max(1, int(round(1.0 / (self.drive_hz * m.opt.timestep))))
+        self.sim_steps = 0
 
         self.lock = threading.Lock()
         self.pending = {}            # actuator id -> target, written by the subscriber thread
@@ -103,6 +130,7 @@ class SimNode(Node):
 
         self.cam_ids = {c: mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_CAMERA, c) for c in CAMERAS}
         self.cam_renderer = None     # created on the render thread (owns a GL context)
+        self.seg_renderer = None
 
     # ---- callbacks (executor thread) ----
 
@@ -164,9 +192,24 @@ class SimNode(Node):
             reset, self.reset_requested = self.reset_requested, False
         for aid, pos in pending.items():
             lo, hi = self.model.actuator_ctrlrange[aid]
-            self.data.ctrl[aid] = min(max(pos, lo), hi)
+            self.command[self.joint_index[aid]] = min(max(pos, lo), hi)
+        if not self.limited:
+            self.data.ctrl[self.aids] = self.command
         if reset:
             self.reset_block()
+
+    def drive(self):
+        """One tick of the real driver: move the setpoint towards the command, no faster than
+        max_velocity and no further than max_lag from where the joint is, and give it to the actuators."""
+        sp = self.command.copy()
+        if self.max_velocity > 0:
+            step = self.max_velocity * self.drive_every * self.model.opt.timestep    # the tick is a whole number of physics steps
+            sp = self.setpoint + np.clip(sp - self.setpoint, -step, step)
+        if self.max_lag > 0:
+            q = self.data.qpos[self.qadr]
+            sp = np.clip(sp, q - self.max_lag, q + self.max_lag)
+        self.setpoint = sp
+        self.data.ctrl[self.aids] = sp
 
     def publish_state(self, stamp):
         msg = JointState()
@@ -196,7 +239,7 @@ class SimNode(Node):
             self.cam_renderer = self.mujoco.Renderer(self.model, self.height, self.width)
         for cam in CAMERAS:
             self.cam_renderer.update_scene(self.data, camera=self.cam_ids[cam])
-            rgb = self.cam_renderer.render()
+            rgb = self.look.frame(cam, self.cam_renderer.render(), lambda cam=cam: self.body_image(cam), self.model)
             img = Image()
             img.header.stamp = stamp
             img.header.frame_id = cam
@@ -207,6 +250,17 @@ class SimNode(Node):
             self.image_pubs[cam].publish(img)
             self.info_pubs[cam].publish(self.camera_info(cam, stamp))
         self.publish_truth(announce=False)   # the block's current pose, with every image frame
+
+    def body_image(self, cam):
+        """Body id per pixel of a camera's view (-1: nothing), from a segmentation render."""
+        mujoco = self.mujoco
+        if self.seg_renderer is None:
+            self.seg_renderer = mujoco.Renderer(self.model, self.height, self.width)
+            self.seg_renderer.enable_segmentation_rendering()
+        self.seg_renderer.update_scene(self.data, camera=self.cam_ids[cam])
+        seg = self.seg_renderer.render()
+        geom = np.clip(seg[:, :, 0], 0, self.model.ngeom - 1)
+        return np.where(seg[:, :, 1] == int(mujoco.mjtObj.mjOBJ_GEOM), self.model.geom_bodyid[geom], -1)
 
     def run(self):
         mujoco, model, data = self.mujoco, self.model, self.data
@@ -230,7 +284,10 @@ class SimNode(Node):
                 steps = min(int(debt / model.opt.timestep), max_steps)
                 debt = min(debt - steps * model.opt.timestep, model.opt.timestep)
                 for _ in range(steps):
+                    if self.limited and self.sim_steps % self.drive_every == 0:
+                        self.drive()
                     mujoco.mj_step(model, data)
+                    self.sim_steps += 1
 
                 stamp = self.get_clock().now().to_msg()
                 self.publish_state(stamp)

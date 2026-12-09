@@ -111,8 +111,19 @@ transient-local so late joiners get it.
  recorder node ◀─ everything above ─▶ LeRobot v3 dataset
 ```
 
-- **Sim node** (`so100_sim`). As decision 6. Applies `/joint_command` to `ctrl`, holds the
-  last command if none arrives.
+- **Sim node** (`so100_sim`). As decision 6. Holds the last command if none arrives. Since
+  8 Dec 2026 two things follow the real bench by default (`docs/experiments.md` E16, E17):
+  - `max_velocity:=1.5 max_lag:=0.2`: `/joint_command` reaches `ctrl` through the real
+    driver's setpoint limits (30 Hz, at most 1.5 rad/s, never more than 0.2 rad ahead of the
+    measured joint). `max_velocity:=0 max_lag:=0` sends the command straight to `ctrl`.
+  - `look:=bench`: the cameras render as the real ones see the bench (`so100_sim/look.py`):
+    no lamp on the cameras, and behind the overhead
+    camera a photo of the real empty bench (`scenes/looks/bench_overhead.png`, made by
+    `tools/sim_plate.py`) with only the sim's arm and block drawn over it. The photo holds
+    the bowl where it stood, (0.263, -0.175): move the sim's bowl and it is wrong.
+    `look:=bench_dark` also darkens the wrist camera to the real one's tone (not the
+    default: see E17). `look:=scene` renders the scene file as before; datasets `so100_sim_expert_v2`-`v4`
+    and policies T1-T6 are from that rendering.
 - **Follower driver** (extends `so100_telemetry`). Sync-reads all six servos, publishes
   calibrated radians, and accepts `/joint_command` behind safety limits: clamp to joint
   limits, cap the per-tick step, hold position if commands stop for 200 ms, torque only via

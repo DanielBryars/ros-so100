@@ -706,3 +706,137 @@ are the gripper-height and gripper-opening differences of section 1, plus the lo
 gripper give are inferred from the recorded data, not measured on the arm; the offline tools are not
 wired into the ROS sim. Outputs (ignored by git): `outputs/replay/`, `outputs/gap/` on Windows,
 including the bench photo `outputs/gap/plate_overhead.png`.
+
+## E17. Sim brought to the bench: rendering, driver limits; droop and jaws measured (8 Dec 2026, night)
+
+Daniel's decisions on E16: change the sim's rendering and add the driver's limits now; measure the arm's
+droop and the gripper's give, automatically if possible. T7 = `real_teleop_v0_b8_T7/final` throughout.
+
+**Sim node (`so100_sim`), new defaults.** `sim.launch.py look:=bench max_velocity:=1.5 max_lag:=0.2`.
+
+- `max_velocity`, `max_lag`: `/joint_command` now reaches the actuators through the real driver's
+  setpoint limits (`joint_state_publisher.drive`): every 17 physics steps (34 ms) the setpoint moves
+  towards the command by at most 1.5 rad/s and is kept within 0.2 rad of the measured joint.
+  `max_velocity:=0 max_lag:=0` sends the command straight through, as before.
+- `look`: `so100_sim/look.py` (the class the offline tools already used, moved into the package;
+  `tools/sim_look.py` imports it). `look:=scene` is the scene file as before. `look:=bench` is
+  the scene with MuJoCo's headlight reduced to its ambient part (0.3, no diffuse: the real cameras
+  carry no lamp), no cast shadows, and the printed parts in the colour the overhead camera sees them
+  (0.60, 0.80, 0.38); `look:=bench_dark` also darkens the wrist camera (below). The overhead camera shows the photo of the empty bench `scenes/looks/bench_overhead.png`
+  (`tools/sim_plate.py`, median of `so100_real_teleop_v0_clean` frames with arm and block masked out),
+  with the sim's arm and block drawn over it from a segmentation render. The photo holds the bowl where
+  it stood, so the sim's bowl must stay at (0.263, -0.175). Cost: 20 ms per frame pair offline; the
+  node keeps 89 loops/s and 29.9 Hz images on the desktop.
+- Sim datasets `so100_sim_expert_v2`-`v4` and policies T1-T6 are from `look:=scene` without limits.
+
+Checks in the ROS sim on the desktop (`~/claude-scratch/sim_eval*.sh`, `sim_expert.sh`):
+
+| what | settings | result |
+|---|---|---|
+| scripted expert, 10 episodes | new defaults | 10 of 10 |
+| scripted expert, 10 episodes | `look:=bench_dark` | 10 of 10 |
+| T7, 20 trials, rest-pose start, 450 ticks, block anywhere in the expert's reset area | new defaults | 4 of 20 in the bowl, one more held over the bowl and not let go; block moved in 11 (old sim, E15: 0 of 13, never touched) |
+| T7, 20 trials, the same | `look:=bench_dark` | 1 of 20; block moved in 15, carried more than 10 cm in 10 |
+| T6 (sim-trained, E14), 10 trials | `look:=scene max_velocity:=0 max_lag:=0` | 10 of 10 (E14: 16 of 20) |
+| T6, 10 trials | `look:=scene`, limits on | 6 of 10 |
+
+The `bench_dark` row agrees with the offline evaluator's 1 of 20, 14 lifted, 17 touched for the same
+kind of start and a darkened wrist camera (E16). The limits alone cost the sim-trained T6 four trials
+in ten (it was trained on commands that the actuators followed at once).
+
+**Droop: table-touch tests on the real arm** (`tools/expert.sh real -p "touch_test:=[x, y]" -p
+descent_step:=0.002`, 12 points, x 0.18-0.34, y 0, 0.12, 0.20, two repeated; block first put in the
+bowl by one scripted pick; logs in `outputs/touch_20261208/` on Windows; `tools/analysis/touch_droop.py`).
+The jaw tip is lowered in 2 mm steps until the load guard stops it. The touch is taken as the sample at
+which the elbow load starts to fall (it is level in free descent; the shoulder load is not: it falls
+steadily as the arm reaches down, and the first two estimators tried, a break in measured against
+commanded height and a fall in the summed load, put several of the touches 15-45 mm too high). At that
+sample forward kinematics on the measured joints puts the tip above the table by:
+
+| reach (m) | 0.18 | 0.22 | 0.22 | 0.22 | 0.25 | 0.26 | 0.27 | 0.29 | 0.30 | 0.30 | 0.32 | 0.33 | 0.34 | 0.36 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| model tip height at the real touch (mm) | 1 | 9 | 5 | 6 | 10 | 10 | 15 | 16 | 12 | 14 | 21 | 19 | 25 | 20 |
+
+Straight line: -19.5 mm + 11.8 mm per 0.1 m of reach, zero at 0.165 m, 1.8 mm at 0.18 m, 20.7 mm at
+0.34 m, residual sd 2.3 mm. The real arm stands lower than its joint readings say, by about 2 cm at
+full reach (the expert's `sag_per_m` 0.10 from 0.19 m, set by hand on 3 Dec, is 15 mm there). Not
+separated: how much is play and flex in the chain and how much a height error of the base or mat (the
+line crossing zero at 0.165 m rather than at 0 fits a few millimetres of that). Also seen: in free
+descent beyond 0.27 m the measured tip runs 7-9.5 mm below the commanded one (the servos' position
+error under gravity, which the encoders do see). Hover pose at x 0.14 is unreachable (2 tries).
+
+**Jaws.**
+- Grasp reading: the scripted pick reads 0.132 rad on the block (teleoperation: 0.135, E16).
+- Closed on nothing: the driver stops the gripper at -0.153 rad, its lower limit, with no load: the
+  jaws are not pressed together there (`tools/analysis/bench/grip_closed.py`).
+- Unloaded opening (`bench/jaw_view.py`, `tools/analysis/jaw_opening.py`): gripper held flat under
+  the overhead camera at [0, -0.2, 1.2, -1.0, -1.6, g], six gripper angles, nothing between the jaws.
+  The sim silhouette that best matches the photo's green pixels (IoU 0.81, the same 7 px image shift
+  for all six) has the gripper further open than the reading by 0.07, 0.06, 0.06, 0.05, 0.04 rad at
+  readings 0.0, 0.13, 0.30, 0.50, 0.70 (0.11 at -0.15, where the jaws nearly touch and the outline says
+  little): the real jaws stand about 0.06 rad, 3 mm at the pads, wider than the model's.
+- Give: at the reading 0.134 the model's pads are 21.7 mm apart, 24.9 mm with the 0.06 rad; the block
+  is 31.8 mm, so the real jaws and their mounting give about 7 mm under the grasp. The model's are rigid:
+  it holds the block at 0.31 rad.
+
+**Do these explain the replay failures?** `tools/sim_replay.py` with `--max-velocity 1.5 --max-lag 0.2`,
+the 49 recorded command sequences, and the measurements emulated in the tool only (`--droop slope,from`:
+the model's shoulder lift is offset so that the tip is lower by slope x (reach - from), joint readings
+reported without the offset; `--jaw-offset`: the model's gripper is that much further open than the
+reading). Nothing in the scene file was changed.
+
+| emulation | block in the bowl | lifted above 3 cm |
+|---|---|---|
+| none (E16) | 30 of 49 | 37 |
+| jaw offset 0.06 | 29 | 36 |
+| droop 0.118 from 0.165 (the touch tests) | 39 | 46 |
+| droop 0.118 from 0.165, jaw offset 0.06 | 42 | 47 |
+| the same with droop 0.06 / 0.09 / 0.15 / 0.18 | 35 / 38 / 43 / 44 | 39 / 41 / 47 / 48 |
+| droop 0.10 from 0.19 (the expert's), jaw offset 0.06 | 35 | 43 |
+
+The droop is most of the physical difference: with it the sim carries out the operator's own commands
+in 42 of 49 episodes. The replay does not fix the value (more droop keeps helping up to 0.18).
+
+**T7 closed loop and the wrist camera (`tools/sim_policy_eval.py`, offline, block at the 49
+demonstrated places, rest-pose start, 450 ticks, driver limits on, bench photo behind the overhead
+camera in every row).** "Lifted": the block was above 3 cm at some moment.
+
+| lighting; wrist camera | in the bowl | lifted | touched | wrist-only gap (deg, E16 measure) |
+|---|---|---|---|---|
+| headlight 0.3/0, no cast shadows; wrist as rendered (`look:=bench`; the same in E16) | 20 of 49 | 27 | 35 | 9.1 |
+| + wrist tone of E16 (gain 1.08, gamma 0.71, vignette 0.95, lift -0.09) | 12 | 42 | 45 | 4.7 |
+| + wrist gain 0.837, tint 0.708/1/0.591, gamma 1.697 (`look:=bench_dark`) | 2 | 43 | 45 | 4.7 |
+| + wrist gain 0.51, gamma 0.64, vignette 0.5, lift -0.10 | 3 | 43 | 46 | 4.6 |
+| `bench_dark`, droop 0.118 from 0.165 and jaw offset 0.06 emulated | 1 | 43 | 46 | |
+| `bench_dark`, jaw offset 0.06 and 0.115 rad of give while holding (gripper reads 0.135 on the block) | 0 | 42 | 46 | |
+| `bench_dark`, all three | 0 | 43 | 46 | |
+| headlight 0.2/0, cast shadows on; wrist as rendered | 2 | 28 | 33 | |
+| headlight 0.2/0, cast shadows on; wrist gain 1.17, tint 0.83/1/0.69, lift -0.075 | 2 | 36 | 44 | |
+
+- The three fitted wrist responses come from `tools/sim_look_fit.py` (whole-image tone; now a global
+  search on 80x60 copies with the vignette held to 0.5 or less, after the first optimiser ran to a black
+  image again). All bring the wrist-only gap to 4.6-4.7 deg (real-image reference 3.55) and all make T7
+  grasp more often (42-43 lifted against 27) and deliver far less often (0-12 against 20). The gap
+  measure, one predicted action at pose-matched frames, does not see whatever decides the carry.
+- Not the gripper reading and not the droop: emulating both leaves the deliveries at 0-1.
+- Colours of known things in the wrist frames (`tools/sim_look_materials.py`: sim segmentation at
+  pose-matched frames, regions eroded 15 px, median colour in the sim render and in the real frame).
+  Real block: 27, 38, 1 before the grasp, 81, 96, 42 in the jaws; the sim's as rendered: 189, 186, 145
+  and 168, 166, 128. The real block is dim under the descending gripper and 2.5 times brighter once
+  lifted. Cast shadows give the sim the same step (headlight 0.2: 37, 36, 28 and 100, 98, 76), but
+  T7 then delivers 2 of 49. Real printed parts are near black (0, 6, 0; sim 74, 98, 47), the mat too
+  (1, 3, 0; sim 28, 24, 23).
+- With `look:=bench` the 20 deliveries are spread over the table (10 of the 21 starts at x 0.26 or
+  more, 2 of the 10 at y below 0.02); 14 blocks were never moved; of the 7 lifted and not delivered,
+  6 ended back on the mat and one in the gripper.
+- So `look:=bench` leaves the wrist camera as rendered (headlight diffuse off), the variant in which a
+  policy trained on the real arm completes the task most often, and `bench_dark` keeps the response
+  closest to the real frames' tone. **Open:** what T7 does after the lift in the dark variants (contact
+  sheets show it staying over the pick place with the block tumbling) has not been looked at trial by
+  trial; the wrist camera's rendering is not settled.
+
+**Not done / open.** Droop and jaw give are measured and emulated in the offline tools only; the scene
+file and the sim node do not model them (Daniel to decide how). The real jaw opening comes from
+silhouettes at IoU 0.81, the real gripper also appearing some 7 px off and slightly larger than the
+sim's in those photos, which was not followed up. The overhead camera's remaining gap (11.5 deg) is
+the arm's appearance (E16) and is untouched. New sim data with the new defaults has not been recorded.

@@ -1,7 +1,7 @@
 """Replay recorded episodes in the MuJoCo scene, offline (no ROS), to compare the sim with the real bench.
 
     <python with mujoco + lerobot> tools/sim_replay.py <repo_id> [--episodes 0,5,9 | all] [--out outputs/replay/<name>]
-        [--mode physics|kinematic] [--max-velocity 0] [--save-frames] [--floor mat]
+        [--mode physics|kinematic] [--max-velocity 0] [--max-lag 0] [--droop 0.118,0.165] [--jaw-offset 0.06] [--save-frames] [--floor mat]
 
 physics    the recorded actions drive the sim's position actuators at 30 Hz from the episode's first
            state, the block starts where the overhead detector sees it in the episode's first frame.
@@ -32,12 +32,21 @@ CAMERAS = ['overhead_cam', 'wrist_cam']
 BOWL = np.array([0.263, -0.175])      # scenes/so100_with_wrist_cam.xml
 BOWL_R = 0.075
 FPS = 30.0
+JAW_TIP = np.array([-0.0102, -0.0002, -0.1045])     # fixed jaw tip in the gripper body's frame (so100_expert/kinematics.py)
 
 
 class Sim:
     """The scene as so100_sim/sim_node.py loads it (floor 'mat'), stepped by hand."""
 
-    def __init__(self, scene='so100_with_wrist_cam.xml', floor='mat', width=640, height=480):
+    def __init__(self, scene='so100_with_wrist_cam.xml', floor='mat', width=640, height=480, droop=None, jaw_offset=0.0, jaw_give=0.0):
+        """droop=(m per m, from reach m): emulate the real arm standing lower than its joint readings say
+        (touch tests, E17): the model's shoulder lift is offset so that the jaw tip is lower by
+        slope * (reach - from), and q, reset and set_arm speak in the readings the real arm would give.
+        jaw_offset (rad): the model's gripper joint is this much further open than the reading, as the real
+        jaws stand wider than the model's at the same reading (tools/analysis/jaw_opening.py).
+        jaw_give (rad): further opening while both jaws are on the block: the real jaws give under the
+        grasp, so the real gripper reads about 0.135 rad on the block where the model's rigid jaws read 0.31."""
+        self.droop = droop; self.jaw_offset = jaw_offset; self.jaw_give = jaw_give; self.delta = np.zeros(6)
         m = self.model = mujoco.MjModel.from_xml_path(str(REPO / 'scenes' / scene))
         if floor in ('black', 'mat'):          # tools/vr/vr_common.py load_scene / matte_black_floor
             gid = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, 'floor'); mid = m.geom_matid[gid]
@@ -57,11 +66,38 @@ class Sim:
         self.cam = {c: mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_CAMERA, c) for c in CAMERAS}
         self.renderer = mujoco.Renderer(m, height, width)
         self.debt = 0.0
+        self.scratch = mujoco.MjData(m); self.grip_body = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, 'gripper')
+
+    def held(self):
+        """Both jaws touching the block."""
+        m, d = self.model, self.data; on = set()
+        for c in d.contact[:d.ncon]:
+            b = (m.geom_bodyid[c.geom1], m.geom_bodyid[c.geom2])
+            if self.duplo in b:
+                on.add(m.body(b[0] if b[1] == self.duplo else b[1]).name)
+        return 'gripper' in on and 'moving_jaw' in on
+
+    def sag(self, q):
+        """Joint offsets that put the model where the real arm is when its joints read q."""
+        out = np.zeros(6); out[5] = self.jaw_offset + (self.jaw_give if self.jaw_give and self.held() else 0.0)
+        if not self.droop:
+            return out
+        m, d = self.model, self.scratch
+        d.qpos[:] = self.qpos0; d.qpos[self.qadr] = q
+        mujoco.mj_kinematics(m, d); mujoco.mj_comPos(m, d)
+        tip = d.xpos[self.grip_body] + d.xmat[self.grip_body].reshape(3, 3) @ JAW_TIP
+        dz = max(0.0, self.droop[0] * (math.hypot(tip[0], tip[1]) - self.droop[1]))
+        jac = np.zeros((3, m.nv)); mujoco.mj_jac(m, d, jac, None, tip, self.grip_body)
+        dzdq = jac[2, self.vadr[1]]                  # tip height per rad of shoulder lift
+        if dz > 0 and abs(dzdq) > 0.05:
+            out[1] = -dz / dzdq
+        return out
 
     def reset(self, q, block_xy, block_yaw):
         m, d = self.model, self.data
         mujoco.mj_resetData(m, d)
         d.qpos[:] = self.qpos0; d.qvel[:] = 0.0
+        self.delta = self.sag(q); q = np.asarray(q, float) + self.delta
         d.qpos[self.qadr] = q
         a = self.dq
         d.qpos[a:a + 2] = block_xy
@@ -71,19 +107,21 @@ class Sim:
         self.debt = 0.0
 
     def set_arm(self, q):
-        self.data.qpos[self.qadr] = q; self.data.qvel[self.vadr] = 0.0
+        self.delta = self.sag(q)
+        self.data.qpos[self.qadr] = np.asarray(q, float) + self.delta; self.data.qvel[self.vadr] = 0.0
         mujoco.mj_forward(self.model, self.data)
 
     def step(self, command, dt=1.0 / FPS):
         m, d = self.model, self.data
-        d.ctrl[self.aid] = np.clip(command, m.actuator_ctrlrange[self.aid, 0], m.actuator_ctrlrange[self.aid, 1])
+        self.delta = self.sag(command)
+        d.ctrl[self.aid] = np.clip(command + self.delta, m.actuator_ctrlrange[self.aid, 0], m.actuator_ctrlrange[self.aid, 1])
         self.debt += dt
         n = int(self.debt / m.opt.timestep + 1e-9)
         self.debt -= n * m.opt.timestep
         for _ in range(n):
             mujoco.mj_step(m, d)
 
-    q = property(lambda self: self.data.qpos[self.qadr].copy())
+    q = property(lambda self: self.data.qpos[self.qadr] - self.delta)       # as the real arm's joints would read
     block = property(lambda self: self.data.xpos[self.duplo].copy())
 
     def block_yaw(self):
@@ -129,6 +167,8 @@ def main():
     ap.add_argument('--substeps', type=int, default=1, help='driver ticks per recorded frame (the real driver runs faster than 30 Hz)')
     ap.add_argument('--sheets', type=int, default=4, help='contact sheets for the first N episodes')
     ap.add_argument('--tail', type=float, default=1.0, help='s the sim runs on after the last frame before scoring')
+    ap.add_argument('--droop', default='', help='"<m per m>,<from reach m>": emulate the real arm standing lower than its joints read, e.g. 0.118,0.165 (see Sim)')
+    ap.add_argument('--jaw-offset', type=float, default=0.0, help="rad the real jaws stand wider than the model's at the same reading, e.g. 0.06 (see Sim)")
     a = ap.parse_args()
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
     ds = LeRobotDataset(a.repo)
@@ -136,7 +176,7 @@ def main():
     eps = [int(e) for e in (np.unique(ep) if a.episodes == 'all' else a.episodes.split(','))]
     out = Path(a.out or REPO / 'outputs' / 'replay' / (a.repo.split('/')[-1] + '_' + a.mode)); out.mkdir(parents=True, exist_ok=True)
     per = Perception(Camera(str(REPO / 'ros2_ws/src/so100_telemetry/config/overhead_cam_extrinsics.yaml')))
-    sim = Sim(floor=a.floor)
+    sim = Sim(floor=a.floor, droop=tuple(float(v) for v in a.droop.split(',')) if a.droop else None, jaw_offset=a.jaw_offset)
     rows = []
     for n, e in enumerate(eps):
         idx = np.where(ep == e)[0]; A, S = act[idx], st[idx]; T = len(idx)

@@ -7,7 +7,11 @@ Mirrors so100_lerobot/policy_node.py (30-tick ramp from the current pose, 0.05 r
 checkpoint's own chunking) and scores like tools/policy_eval_sim.py (block centre inside the bowl rim,
 z < 0.06 m). --max-velocity/--max-lag add the real driver's setpoint limits (dual_arm.launch.py). The
 block starts at random in the expert's reset area, or with --starts where the overhead detector sees it
-in the first frame of that dataset's episodes. --look: see sim_look.py; several may be given.
+in the first frame of that dataset's episodes. --look: bench, bench_dark, scene or a spec (so100_sim/look.py);
+several may be given. Unlike the sim node this tool defaults to the plain scene and no driver limits: for
+the sim node's defaults pass --look bench --max-velocity 1.5 --max-lag 0.2.
+--droop, --jaw-offset, --jaw-give emulate three measured differences of the real arm that the scene does
+not model (docs/experiments.md E17; sim_replay.Sim).
 """
 import argparse
 import math
@@ -34,6 +38,9 @@ def main():
     ap.add_argument('--starts', default=''); ap.add_argument('--area', default='0.17,0.30,-0.05,0.20'); ap.add_argument('--seed', type=int, default=0)
     ap.add_argument('--sheet', default='', help='contact sheet of the first trials (overhead and wrist every 1.5 s)')
     ap.add_argument('--quiet', action='store_true')
+    ap.add_argument('--jaw-offset', type=float, default=0.0, help="rad the real jaws stand wider than the model's at the same reading (sim_replay.Sim), e.g. 0.06")
+    ap.add_argument('--jaw-give', type=float, default=0.0, help='rad the real jaws open further under the grasp (sim_replay.Sim), e.g. 0.115')
+    ap.add_argument('--droop', default='', help='"<m per m>,<from reach m>": emulate the real arm standing lower than its joints read (sim_replay.Sim), e.g. 0.118,0.165')
     a = ap.parse_args()
     from act_io import load_act
     dev = 'cuda' if torch.cuda.is_available() else 'cpu'
@@ -54,7 +61,7 @@ def main():
         x0, x1, y0, y1 = [float(v) for v in a.area.split(',')]
         starts = [(rng.uniform(x0, x1), rng.uniform(y0, y1), rng.uniform(-math.pi, math.pi)) for _ in range(a.trials)]
     for spec in (a.look or ['']):
-        look = Look(spec); sim = Sim(); look.apply_model(sim.model)
+        look = Look(spec); sim = Sim(droop=tuple(float(v) for v in a.droop.split(',')) if a.droop else None, jaw_offset=a.jaw_offset, jaw_give=a.jaw_give); look.apply_model(sim.model)
         ok_n = 0; lifted_n = 0; touched_n = 0; strips = []
         for n, (bx, by, byaw) in enumerate(starts):
             sim.reset(home, [bx, by], byaw); policy.reset()
