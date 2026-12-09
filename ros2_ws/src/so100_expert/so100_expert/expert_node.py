@@ -87,6 +87,7 @@ class Expert(Node):
         self.grasp_to_table = p('grasp_to_table', True).value   # descend for the grasp until the fixed jaw tip touches the table (contact guard), not to a computed height
         self.touch_test = p('touch_test', [0.0, 0.0]).value # non-zero (x, y): no episode, just descend onto the table there and report what each contact guard saw
         self.touch_roll = p('touch_roll', 0.0).value        # wrist roll for the touch test (the grasp uses about 1.2 across a block along y)
+        self.touch_press = p('touch_press', 0.12).value     # touch test: the descent stops when the shoulder_lift + elbow_flex load is this far below its level at the start of the descent (two samples running), instead of at the contact guards, so every touch presses equally hard (9 Dec: the guards let some touches press 4-5 cm of command into the mat, two never fired); 0 uses the guards
         self.descent_images = p('descent_images', False).value   # with save_images: save overhead and wrist frames at every descent step (diagnostics)
         self._descent_n = 0
         self.descent_step = p('descent_step', 0.004).value
@@ -487,7 +488,7 @@ class Expert(Node):
             self.send(q)
             self.sleep(1.0 / self.rate)
 
-    def descend(self, xy, z_from, z_to, pitch, roll, grip):
+    def descend(self, xy, z_from, z_to, pitch, roll, grip, press=0.0):
         """Straight down with the fixed jaw tip, re-solving IK each step; stops early on contact.
 
         Two contact guards run together. Load: on a touch the position loop pushes, so the
@@ -511,6 +512,7 @@ class Expert(Node):
         z = z_from
         self.trace = []
         hold_sign = None   # +1/-1: sign shoulder_lift carries gravity with at the start of the descent
+        level = lag0 = None   # press mode: summed load and model lag early in the descent
         while z > z_to + 1e-6:
             z = max(z_to, z - self.descent_step)
             q, err = self.kin.ik([xy[0], xy[1], z], pitch, roll, grip, seed=q)
@@ -527,6 +529,24 @@ class Expert(Node):
                 if self.wrist_image is not None:
                     self.show(self.dbg_wrist, self.wrist_image[0], tag + '_wrist')
             load = self.arm_load()
+            if press > 0 and load is not None:
+                # touch test: no contact guards; press until the summed load is `press` below its early level
+                # (backstop: the readings 15 mm further above the command than they were early on)
+                loads.append(load)
+                self.trace.append((z, self.tip_z_measured(), *load, *self.q[:5], *q[:5]))
+                if hold_sign is None and len(loads) >= 3:
+                    hold_sign = 1.0 if float(np.median([l[0] for l in loads])) >= 0 else -1.0
+                if len(loads) == 11:
+                    level = float(np.median([hold_sign * (l[0] + l[1]) for l in loads[3:11]]))
+                    lag0 = float(np.median(lags[3:11]))
+                if level is not None:
+                    drop = [level - hold_sign * (l[0] + l[1]) for l in loads[-2:]]
+                    if min(drop) > press or lags[-1] - lag0 > 0.015:
+                        self.log.info('pressed to tip z %.3f (summed load %.3f below its early level %+.3f; model lag %.1f mm, early %.1f mm): stopping descent' % (
+                            z, drop[-1], hold_sign * level, lags[-1] * 1000, lag0 * 1000))
+                        self.last_contact = ('press' if min(drop) > press else 'press-lag', z, drop[-1], 0.0)
+                        return q, z
+                continue
             if load is not None:
                 loads.append(load)
                 self.trace.append((z, self.tip_z_measured(), *load, *self.q[:5], *q[:5]))
@@ -567,7 +587,7 @@ class Expert(Node):
         self.sleep(0.5)
         load0 = self.arm_load()
         self.log.info('touch test at (%.3f, %.3f): descending from %.3f; load at hover %s; pitch %.1f roll %.2f gripper %.2f' % (xy[0], xy[1], hover_z, None if load0 is None else np.round(load0, 3).tolist(), self.pitch_deg, roll, self.open_angle))
-        q, z = self.descend(xy, hover_z, below, self.pitch_deg, roll, self.open_angle)
+        q, z = self.descend(xy, hover_z, below, self.pitch_deg, roll, self.open_angle, press=self.touch_press)
         which, z, size, peak = self.last_contact
         self.log.info('touch trace (z_cmd z_meas | load shoulder_lift elbow_flex wrist_flex | measured joints 1-5 | commanded joints 1-5):\n' + '\n'.join(
             '  %+.3f %+.3f | %+.3f %+.3f %+.3f | %+.4f %+.4f %+.4f %+.4f %+.4f | %+.4f %+.4f %+.4f %+.4f %+.4f' % row for row in self.trace))
