@@ -4,6 +4,7 @@ same moment. No physics, no robot.
     python tools/analysis/first_chunk_aim.py <checkpoint> <repo_id> --starts demo_exact.csv
         [--look bench] [--npz out.npz] [--plot out.png --title "..." --subtitle "..."]
     python tools/analysis/first_chunk_aim.py --replot out.npz [--plot out.png ...]      (report and figure again)
+    python tools/analysis/first_chunk_aim.py <checkpoint> <repo_id> --starts demo_exact.csv --state-swap 60
 
 A policy with n_action_steps = chunk size plans its first 100 actions (3.3 s) from the first observation
 alone and looks again only then. For each episode of <repo_id> that plan is computed three times:
@@ -21,6 +22,9 @@ and some mm lower (policy_grasp_attempts.py), the same for every variant. Summar
 is told to move off (0.1 rad from its first command), the tick the gripper is told to close (down to 0.35
 after having been above 0.4; none if it stays open) and where the jaws are then, and where they are at the
 end of the plan.
+--state-swap T: real frames only. Does the policy take the arm's pose from the pictures or from the joint
+state? Plans from the pictures and state of tick T, from the pictures of tick T with the state of tick 0,
+and from the pictures of tick 0 with the state of tick T: where the first command has the arm.
 """
 import argparse
 import csv
@@ -56,7 +60,7 @@ def close_tick(g):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('checkpoint', nargs='?'); ap.add_argument('repo', nargs='?'); ap.add_argument('--starts', default=''); ap.add_argument('--look', default='bench')
-    ap.add_argument('--replot', default='')
+    ap.add_argument('--replot', default=''); ap.add_argument('--state-swap', type=int, default=0)
     ap.add_argument('--npz', default=''); ap.add_argument('--plot', default=''); ap.add_argument('--title', default=''); ap.add_argument('--subtitle', default='')
     ap.add_argument('--held-out', default='9,19,29,39', help='episodes the checkpoint was not trained on')
     a = ap.parse_args()
@@ -92,6 +96,27 @@ def main():
         return {c: torch.from_numpy(lk.render(sm, c)).permute(2, 0, 1).float().div(255.0).unsqueeze(0) for c in CAMERAS}
 
     eps = [int(e) for e in np.unique(ep)][:len(starts)]
+    if a.state_swap:
+        T = a.state_swap; rows = []
+        for i, e in enumerate(eps):
+            idx = np.where(ep == e)[0]; x, y, w = starts[i]
+            pics = {t: {c: ds[int(idx[t])]['observation.images.' + c].unsqueeze(0) for c in CAMERAS} for t in (0, T)}
+            sets = [('pictures and state of tick 0', 0, 0), ('pictures and state of tick %d' % T, T, T), ('pictures of tick %d, state of tick 0' % T, T, 0), ('pictures of tick 0, state of tick %d' % T, 0, T)]
+            r = []
+            for _, tp, ts_ in sets:
+                c = plan(st[idx[ts_]], pics[tp]); z0 = jaws.at(c[0], (x, y), w)[0]
+                move = np.where(np.abs(c[:, :5] - c[0, :5]).max(1) > 0.1)[0]
+                r += [1000 * z0, c[0, 5], np.degrees(np.abs(c[0, :5] - st[idx[tp], :5]).max()), np.degrees(np.abs(c[0, :5] - st[idx[ts_], :5]).max()), close_tick(c[:, 5])]
+            rows.append(r + [1000 * jaws.at(st[idx[0]], (x, y), w)[0], 1000 * jaws.at(st[idx[T]], (x, y), w)[0]])
+            print('ep %2d done' % e, flush=True)
+        R = np.array(rows, float)
+        print('\nthe arm as read: jaws %.0f mm high at tick 0, %.0f mm at tick %d (medians)' % (np.median(R[:, -2]), np.median(R[:, -1]), T))
+        print('%-40s first command: jaws high (mm)  gripper   from the pose in the pictures (deg, worst joint)   from the pose in the state   closes within the plan' % 'given to the policy')
+        for k, (name, _, _) in enumerate(sets):
+            x = R[:, 5 * k:5 * k + 5]
+            print('%-40s %10.0f (%3.0f to %3.0f)   %+6.2f   %10.1f (%4.1f to %4.1f)   %26.1f (%4.1f to %4.1f)   %d of %d' % (name, np.median(x[:, 0]), np.percentile(x[:, 0], 10), np.percentile(x[:, 0], 90), np.median(x[:, 1]),
+                  np.median(x[:, 2]), np.percentile(x[:, 2], 10), np.percentile(x[:, 2], 90), np.median(x[:, 3]), np.percentile(x[:, 3], 10), np.percentile(x[:, 3], 90), (x[:, 4] >= 0).sum(), len(x)))
+        return
     K = len(NAMES); C = np.zeros((len(eps), K, N, 6)); G = np.zeros((len(eps), K, N, 3))      # commands; distance from the block (m), height (m), jaw line (deg)
     for i, e in enumerate(eps):
         idx = np.where(ep == e)[0]; x, y, w = starts[i]; f0 = ds[int(idx[0])]; s0 = st[idx[0]]

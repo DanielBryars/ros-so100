@@ -2,6 +2,7 @@
 
     <python with mujoco + lerobot + torch> tools/sim_policy_eval.py <checkpoint> [--trials 20] [--look "<spec>"]
         [--home rest|expert|q1,..,q6] [--steps 450] [--max-velocity 0] [--max-lag 0] [--starts <repo_id>] [--at "x,y,yaw_deg;..."] [--jitter mm,deg] [--heading deg] [--csv out.csv] [--traj out.npz] [--sheet out.png]
+        [--n-action-steps 25 | --ensemble 0.01]
 
 Mirrors so100_lerobot/policy_node.py (30-tick ramp from the current pose, 0.05 rad per tick limit, the
 checkpoint's own chunking) and scores like tools/policy_eval_sim.py (block centre inside the bowl rim,
@@ -14,6 +15,9 @@ trial tick by tick (joints as read, command sent, block, midpoint of the jaw pad
 tools/analysis/policy_grasp_attempts.py. --look: bench, bench_dark, scene or a spec (so100_sim/look.py);
 several may be given. Unlike the sim node this tool defaults to the plain scene and no driver limits: for
 the sim node's defaults pass --look bench --max-velocity 1.5 --max-lag 0.2.
+--n-action-steps: actions carried out per look (default: the checkpoint's, for T7 the whole chunk of 100);
+--ensemble: look at every tick and average the overlapping plans with this coefficient (ACT's temporal
+ensembling, 0.01 in the paper).
 --droop, --jaw-offset, --jaw-give emulate three measured differences of the real arm that the scene does
 not model (docs/experiments.md E17; sim_replay.Sim).
 """
@@ -42,6 +46,8 @@ def main():
     ap.add_argument('--starts', default=''); ap.add_argument('--area', default='0.17,0.30,-0.05,0.20'); ap.add_argument('--seed', type=int, default=0)
     ap.add_argument('--jitter', default='', help='"mm,deg": move every start by up to this much (uniform)'); ap.add_argument('--csv', default='')
     ap.add_argument('--heading', default='', help='deg: lay every block at this heading, keeping the places')
+    ap.add_argument('--n-action-steps', type=int, default=0, help="actions carried out per look (0: the checkpoint's)")
+    ap.add_argument('--ensemble', type=float, default=0.0, help='look at every tick and average the overlapping plans with this coefficient (0: off)')
     ap.add_argument('--traj', default='', help='npz: per trial and tick, the joints as read (6), the command sent (6), the block (x, y, z, yaw) and the midpoint of the two jaw pads (x, y, z)')
     ap.add_argument('--at', default='', help='block starts given outright, "x,y,yaw_deg;x,y,yaw_deg;..." (e.g. where it lay in trials on the real arm)')
     ap.add_argument('--sheet', default='', help='contact sheet of the first trials (overhead and wrist every 1.5 s)')
@@ -52,7 +58,9 @@ def main():
     a = ap.parse_args()
     from act_io import load_act
     dev = 'cuda' if torch.cuda.is_available() else 'cpu'
-    policy, pre, post = load_act(a.checkpoint, dev)
+    overrides = {'n_action_steps': 1, 'temporal_ensemble_coeff': a.ensemble} if a.ensemble > 0 else ({'n_action_steps': a.n_action_steps} if a.n_action_steps > 0 else None)
+    policy, pre, post = load_act(a.checkpoint, dev, overrides)
+    looks = 'ensemble %.3g' % a.ensemble if a.ensemble > 0 else 'look every %d' % policy.config.n_action_steps
     home = np.array(HOMES[a.home] if a.home in HOMES else [float(v) for v in a.home.split(',')])
     rng = np.random.default_rng(a.seed)
     if a.at:
@@ -123,7 +131,7 @@ def main():
             name = a.csv if len(a.look or ['']) == 1 else a.csv.replace('.csv', '_%s.csv' % (look.name[:40] or 'scene'))
             with open(name, 'w', newline='') as f:
                 w = csv.writer(f); w.writerow(['trial', 'x0', 'y0', 'yaw_deg', 'x1', 'y1', 'z1', 'max_z', 'moved', 'success']); w.writerows(rows)
-        print('RESULT %d of %d in the bowl, %d lifted, %d touched   look: %s   driver cap %.1f rad/s lag %.2f' % (ok_n, len(starts), lifted_n, touched_n, spec or 'scene', a.max_velocity, a.max_lag), flush=True)
+        print('RESULT %d of %d in the bowl, %d lifted, %d touched   look: %s   driver cap %.1f rad/s lag %.2f   %s' % (ok_n, len(starts), lifted_n, touched_n, spec or 'scene', a.max_velocity, a.max_lag, looks), flush=True)
 
 
 if __name__ == '__main__':

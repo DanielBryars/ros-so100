@@ -1579,3 +1579,65 @@ again in this light.
   of it (the `bench_dark` rows); the overhead picture's part is not narrowed down.
 - Crosswise blocks on the real arm: one trial so far (a miss).
 - The closed-loop first-reach table is from the `bench` look only.
+
+## E24. T7 in the sim looking more often than once per 100 actions; T7 takes the arm's pose from the pictures (9 Dec 2026, evening)
+
+**Asked (Daniel):** "Go for it please", to the test proposed at the end of E23: let T7 plan more often
+than once per 100 actions, in the sim first.
+
+**How.** `tools/sim_policy_eval.py`, new options `--n-action-steps N` (actions carried out per look, set
+through `act_io.load_act` as the policy node's `n_action_steps` parameter does) and `--ensemble c` (look
+at every tick and average the overlapping plans: ACT's temporal ensembling, c = 0.01). Otherwise as E23:
+the 49 demonstrated places and headings, `--look bench --max-velocity 1.5 --max-lag 0.2`, rest-pose
+start, 450 ticks. Offline, so planning takes no time; on the desktop's RTX 3080 Ti one planning step of
+T7 takes 8.9 ms (`~/claude-scratch/time_infer.py`, dummy pictures; the 154 ms in the policy node's logs
+is the first call only). Runs `outputs/sim_t7_starts/looks_*.{log,csv,npz}`, `run_looks.sh`.
+
+| actions per look | in the bowl | lifted | touched |
+|---|---|---|---|
+| 100 (as trained, and as run on the arm; E23) | 18 of 49 | 25 | 35 |
+| 50 | 0 | 6 | 21 |
+| 25 | 0 | 0 | 5 |
+| 10 | 0 | 0 | 0 |
+| 1, plans averaged (ensemble 0.01) | 0 | 2 | 10 |
+
+Looking more often makes it worse, not better. What the arm does (figure `t7_looks.png`,
+`tools/analysis/policy_timeline.py`): at every look the plan starts over at about the same point, jaws
+some 10 cm up and open, and comes down from there; the height of the jaws is a sawtooth with the period
+of the looks. Looking every 10 actions the arm goes out to that point and stays: from 2 s on the jaws
+are a median 96 mm up (71 to 118 over the trials) and 63 mm from the block (40 to 112), gripper open
+at 0.7, for the rest of the 15 s (closest to the block in a trial: a median 41 mm; lowest: 81 mm). With
+the plans averaged it comes down once, closes at about 2.6 s and stays up with the jaws shut. With 100 actions per look it carries a whole reach, closing and carry through on
+one look, which is how it delivers anything.
+
+**Where T7 takes the arm's pose from** (`tools/analysis/first_chunk_aim.py --state-swap 60`; real frames
+of the 49 episodes only, no sim): the plan from the pictures and joint state of tick 0 (at rest, jaws
+9 mm up as read) and of tick 60 (mid-reach, 111 mm up), and from each tick's pictures with the other
+tick's state. Medians, 10th to 90th percentile in brackets.
+
+| given to T7 | first command: jaws' height (mm), gripper | first command against the pose in the pictures (deg, worst joint) | against the pose in the state | closes within the plan |
+|---|---|---|---|---|
+| pictures and state of tick 0 | 5 (1 to 10), -0.17 | 3.3 | 3.3 | 0 of 49 |
+| pictures and state of tick 60 | 107 (89 to 123), +0.80 | 16.1 | 16.1 | 48 of 49 |
+| pictures of tick 60, state of tick 0 | 107 (89 to 123), +0.79 | 15.4 | 73.7 | 48 of 49 |
+| pictures of tick 0, state of tick 60 | 5 (2 to 11), -0.17 | 3.2 | 64.1 | 0 of 49 |
+
+The plan follows the pictures and takes no notice of the joint state: given the state of an arm at rest
+with the pictures of an arm in mid-reach, T7 plans from mid-reach, 74 deg from where the state says the
+arm is. T7 knows where the arm is by sight alone.
+
+**Reading.** In the sim T7 therefore reads the arm's pose off the rendered arm, and reads it wrongly:
+from the sim's picture of the arm at rest its plan begins where a real plan is 1.5 to 2 s into an
+episode (E23), and whatever the sim arm then does, the next look puts the plan back near the same
+point. For a policy trained on real pictures alone to work in the sim, the rendered arm would have to be
+read as the real arm is; the block, the bowl and the camera's pose are not what stands in the way (E16
+had the overhead picture's remaining gap down to the arm's appearance). The other ways round it: a
+policy that uses the joint state, or one that has seen the sim's pictures in training.
+
+**Not done / open.**
+- T7 on the real arm with more looks. Real pictures are read correctly, so it need not go as in the sim,
+  and the first reach on the four real frames T7 was not trained on ended 69 mm from the block (E23),
+  which more looks could correct. Needs Daniel at the bench; the policy node takes `-p n_action_steps:=25`.
+- Which of the rendered arm's features (colour, shading, outline) the policy trips on.
+- Why T7 ignores the state, and whether a T7 trained so that it needs it (pictures augmented, or sim
+  and real pictures mixed) carries over: not tried.

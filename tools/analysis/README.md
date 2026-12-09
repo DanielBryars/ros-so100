@@ -1,4 +1,4 @@
-One-off analysis scripts behind `docs/experiments.md` E16 to E23 (why a policy trained on the real arm
+One-off analysis scripts behind `docs/experiments.md` E16 to E24 (why a policy trained on the real arm
 fails in the sim, and what was measured on the arm about it). Run from the repo root with the Windows training venv (mujoco, lerobot, torch, scipy); they
 have the dataset root `F:/lerobot_data/danbhf/so100_real_teleop_v0_clean` and the T7 checkpoint written
 in. The maintained tools are `tools/sim_replay.py`, `sim_gap.py`, `sim_look.py`, `sim_look_fit.py`,
@@ -56,6 +56,11 @@ in. The maintained tools are `tools/sim_replay.py`, `sim_gap.py`, `sim_look.py`,
   look, from each episode's real first frame and from the sim's rendering of the same moment (and with
   one camera's picture swapped): when it moves off, whether it closes the jaws before looking again,
   and where the commands have the jaws. No physics (E23).
+  `--state-swap 60`: real frames with the joint state of another moment, to see whether the policy takes
+  the arm's pose from the pictures or from the state (E24).
+- `policy_timeline.py --panel "<heading>=<traj.npz>" ... --out fig.png`: what the arm does over a trial,
+  one column per run: the jaws' height, their distance from the block and the gripper, every trial and
+  the median (E24).
 - `jaw_opening.py <folder>`: unloaded jaw opening, real against sim, from overhead photos of the gripper
   held flat.
 - `bench/jaw_view.py <out folder>`, `bench/grip_closed.py`: the two scripts that drove the real follower
