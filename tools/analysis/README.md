@@ -1,4 +1,4 @@
-One-off analysis scripts behind `docs/experiments.md` E16 to E18 (why a policy trained on the real arm
+One-off analysis scripts behind `docs/experiments.md` E16 to E19 (why a policy trained on the real arm
 fails in the sim, and what was measured on the arm about it). Run from the repo root with the Windows training venv (mujoco, lerobot, torch, scipy); they
 have the dataset root `F:/lerobot_data/danbhf/so100_real_teleop_v0_clean` and the T7 checkpoint written
 in. The maintained tools are `tools/sim_replay.py`, `sim_gap.py`, `sim_look.py`, `sim_look_fit.py`,
@@ -27,6 +27,13 @@ in. The maintained tools are `tools/sim_replay.py`, `sim_gap.py`, `sim_look.py`,
 - `sweep_fit.py <points.csv>`: repeatability, elbow against shoulder sweeps, +y against -y, pitch, and
   fixed-error against compliance models for the touch height and its two parts.
 - `sweep_plot.py <points.csv> <out dir>`: the two figures of E18.
+- `sweep_side.py <points.csv> <out.png> [--cond arc]`: side to side: the touch height across the mat, +y
+  spots against their mirror images (a tilt), and both sides against straight ahead at the same distance
+  from the pan axis.
+- `sweep_weight.py <points.csv> --base w0a,w0b --load w73:0.073 ...`: the added-weight test (E19): change
+  of the touch height with a known mass on the wrist piece against what joint compliance predicts, the
+  compliance that fits, and what a unit of motor load is worth in torque.
+  `bench/weight_stage.sh <cond>` ran one stage of it.
 - `bench/hover_frames.py <out dir>`, `frame_shift.py <ref.png> <others> --roi name:x0,y0,x1,y1`: overhead
   frames of the arm held clear of the mat at five reaches, and how far a region of the image moves
   between frames (to 0.05 px; `--selftest` moves the reference by known amounts).

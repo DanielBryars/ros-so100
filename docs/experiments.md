@@ -1005,9 +1005,10 @@ with c >= 0, Jz and torque from MuJoCo at the measured joints of each touch.
 
 - From the touch heights alone the fixed-error models fit best and leave nothing for compliance, with
   angle errors of 5 to 7 deg. That fit is not to be believed on its own: the arm demonstrably gives.
-- The give is a straight line in reach, zero at 0.107 m, and is matched by compliance at two joints: 0.048
-  rad/N m at the shoulder lift (0.7 mm of the give at 0.18 m, 9.8 mm at 0.34 m) and 0.073 at the elbow (a
-  steady 4 mm). It looks elastic: the height-against-load curves are near-straight on the way down and
+- *(Withdrawn, see E19: a known weight on the arm raises the touch height by a quarter to a third of what
+  these two compliances predict.)* The give is a straight line in reach, zero at 0.107 m, and is matched
+  by compliance at two joints: 0.048 rad/N m at the shoulder lift (0.7 mm of the give at 0.18 m, 9.8 mm
+  at 0.34 m) and 0.073 at the elbow (a steady 4 mm). It looks elastic: the height-against-load curves are near-straight on the way down and
   on the way up, with no step where the load changes sign. Slack of a millimetre or two at the tip could
   hide in their curvature.
 - The no-load part needs fixed errors of 2 to 5 deg in the joints (or the equivalent in the model's
@@ -1034,23 +1035,117 @@ reach), `touch_parts.png` (touch, give and no-load against reach; give and no-lo
 **What this says about E17's question.**
 - The model stands above the real tip by 2 mm at 0.17 m reach to 16 mm at 0.30 m and 18 to 19 mm at
   0.34 to 0.36 m (10 deg pitch): about 11 mm per 0.1 m of reach up to 0.30 m, flattening beyond.
-- It is partly compliance, now seen directly: 4.5 mm at 0.17 m rising in a straight line to 13.5 mm at
-  0.34 m is the arm giving under its own weight, at the shoulder lift and elbow, the same on both sides
-  and at every pitch. It is not the mounting.
+- *(Withdrawn, see E19: the give is how the arm yields to a force on its tip, not how much it sags
+  under its own weight; the sag is 1 to 4 mm.)* It is partly compliance, now seen directly: 4.5 mm at
+  0.17 m rising in a straight line to 13.5 mm at 0.34 m is the arm giving under its own weight, at the
+  shoulder lift and elbow, the same on both sides and at every pitch. It is not the mounting.
 - The rest, -3 to +5 mm at 10 deg pitch, 1 to 4 mm lower at 25 deg and 5 to 8 mm lower at 40 deg, is not
   load: a fixed mismatch between the model and the arm that depends on the pose of the wrist. Its level
   is uncertain by 3 to 6 mm (joint friction); that it rises with reach and falls with pitch is not.
 - E17's "0.10 rad per N m at the shoulder lift" was the whole touch height forced onto one joint; the
-  give itself is half that there, plus the elbow.
+  give itself is half that there, plus the elbow. *(E19: the measured figure is 0.013, plus 0.019 at the
+  elbow.)*
 
 **Not done / open.**
 - A known load: a weight strapped at the wrist-flex axis should add 1.5 mm of give at 0.18 m and 4.6 mm at
   0.34 m per 100 g if the two compliances are right, and nothing to the no-load height; a fixed error
-  would add nothing at all. Pressing the tip on a kitchen scale would give the force that the motor
-  loads only stand in for. Both need Daniel at the bench.
+  would add nothing at all. *(Done the same day, E19: it adds 0.3 to 1.6 mm per 100 g.)* Pressing the
+  tip on a kitchen scale would give the force that the motor loads only stand in for.
 - Which fixed errors make up the no-load part (joint zeros against model geometry against the gripper's
   shape): height alone does not separate them.
 - The expert's IK seeds the pan with the wrong sign (the solution has pan = -azimuth), so its touch test
   does not converge beyond about 45 deg to the side; the sweeps use `drive.py`'s IK.
 - Nothing of this is in the scene file or the sim node (Daniel to decide how, as in E17). The bowl and
   block are still off the mat.
+
+## E19. A known weight on the arm: how much of the touch height is sag (9 Dec 2026)
+
+E18 split the touch height into a part that goes with the load (the "give", 4.5 to 13.5 mm) and a part
+that does not, and matched the give with compliance at the shoulder lift (0.048 rad/N m) and the elbow
+(0.073). If that is how the arm sags, a known mass on it raises the touch height by a known amount; a
+fixed error (joint zero, geometry, mat height) predicts no change. All data in
+`outputs/touch_20261209/weight/`.
+
+**Protocol.** Steel pieces of 73 g (Daniel; 3M Dual Lock) on the outer face of the wrist piece, the part
+between the wrist-flex pivot and the wrist-roll joint, over its two slots, about 45 mm past the pivot,
+stacked outwards: 73, 146 and 292 g. There the mass loads the shoulder lift and the elbow, the wrist-flex
+servo a little (0.02 N m per 73 g) and neither the roll nor the jaw servo; in the touch pose it is 13 to
+15 cm above the mat. Its place was checked in an overhead frame before every stage (`before_*.png`).
+Five stages of ten shoulder-lift sweeps straight ahead at 10 deg pitch (x 0.18 to 0.34, twice each): no
+weight, 73 g, 146 g, 292 g, no weight, 08:34 to 10:39, the arm parked with torque off between stages.
+`tools/analysis/bench/weight_stage.sh`: E18's `sweep_touch.py` with a 65 mm run-in for x 0.22 to 0.34
+(the touch comes earlier with a weight on; 45 mm for x 0.18, where the sweep's own lowest-part check
+refuses more) and the load backstop at 0.40 (with a weight on, the normal stop, 0.06 past zero, needs a
+fall of up to 0.30 from the free level). All 50 sweeps ended on the normal stop. Analysis:
+`tools/analysis/sweep_points.py`, then `tools/analysis/sweep_weight.py` (output in `weight.txt`).
+
+**Is the comparison sound.**
+- Two sweeps of the same condition at the same x: 0.09 mm apart in the median, 0.69 at most (25 pairs).
+- Closing no-weight stage against the opening one: touch +0.06, +0.25, +0.18, +0.19, -0.12 mm at the
+  five x.
+- Opening no-weight stage against E18's sweeps at the same spots (07:00, 45 mm run-in): touch within
+  0.25 mm, no-load height within 0.25 mm. Nothing drifted in an hour and a half, and the length of the
+  run-in does not matter.
+- The motors carried the weight: the lift motor's free load on the way down at x 0.34 reads 0.055,
+  0.066, 0.076, 0.098 at 0, 73, 146, 292 g, and over all 15 loaded spots rises by 0.055 per N m of
+  torque the mass adds there by the model (residual sd 0.001); the elbow's by 0.10 per N m (sd 0.009).
+
+**Result: model height at the touch, lowest gripper vertex, mm (mean of two sweeps; no weight: of four).**
+
+| x aimed (m) | 0.18 | 0.22 | 0.26 | 0.30 | 0.34 |
+|---|---|---|---|---|---|
+| no weight | 1.98 | 5.92 | 10.30 | 15.94 | 17.90 |
+| 73 g | 2.24 | 6.54 | 10.91 | 17.09 | 18.67 |
+| 146 g | 2.46 | 7.00 | 12.03 | 17.84 | 19.56 |
+| 292 g | 3.29 | 7.93 | 13.54 | 18.87 | 22.44 |
+| change with 73 / 146 / 292 g | +0.26 / +0.48 / +1.31 | +0.62 / +1.08 / +2.01 | +0.60 / +1.72 / +3.23 | +1.15 / +1.90 / +2.93 | +0.77 / +1.66 / +4.53 |
+| change per kg at 73 / 146 / 292 g | 4 / 3 / 4 | 9 / 7 / 7 | 8 / 12 / 11 | 16 / 13 / 10 | 11 / 11 / 16 |
+| E18's compliances predicted for 292 g | +5.7 | +7.5 | +10.0 | +12.9 | +15.9 |
+| torque added by 292 g, lift / elbow (N m) | 0.36 / 0.43 | 0.47 / 0.44 | 0.58 / 0.45 | 0.69 / 0.48 | 0.79 / 0.47 |
+
+- The touch height does rise with the load, in proportion to it from 73 to 292 g (the last doubles the
+  bare arm's own lift torque at x 0.34), by 3 to 16 mm per kg on the wrist piece.
+- That is 0.17 to 0.36 of what E18's compliances predict. Fitted to the 15 changes: 0.013 rad/N m at
+  the shoulder lift and 0.019 at the elbow (residual rms 0.30 mm); lift alone 0.022 (0.43); elbow alone
+  0.044 (0.52). Taking the mass to sit 15 mm nearer or further along the gripper, or 10 to 20 mm further
+  out, moves these to 0.013 and 0.016 to 0.019.
+- If that compliance holds all the way down to no load, the bare arm sags under its own weight by 1.2,
+  1.6, 2.2, 2.9, 3.7 mm at the five x, of touch heights of 2.0 to 17.9 mm. At 0.18 m that is most of the
+  touch height; at 0.34 m, 14 mm of the 18 is not sag in proportion to load.
+- What the test cannot show is what happens between no load and the arm's own weight: slack that the
+  arm's weight has already taken up adds nothing when more weight goes on. Such slack acts as a fixed
+  error for as long as gravity loads the joints the same way round, which it does wherever the arm
+  reaches forward.
+
+**What E18's give was.** The height the model moves through between the touch and the lift motor
+carrying nothing: the arm yielding to a force on its tip, 1.4 to 2.7 N. That is not the sag under its own
+weight, for three reasons. (1) A tip force loads the elbow by its lever arm to the tip, 0.18 to 0.44 N m,
+unrelated to the elbow's gravity torque (0.4 N m at every reach), and E18's fit used the gravity torques.
+(2) It bends what the weight does not load: wrist, jaw, mat. (3) The midway line adds half the friction
+band (about 4 mm). With the compliances measured here a tip force of that size gives 0.6, 1.1, 1.9,
+2.9, 3.9 mm at the lift and elbow, against a give of 1.4, 2.7, 3.9, 6.2, 8.0 mm read from the way down
+and 4.8 to 13.3 mm midway. E18's split of the touch height into give and no-load part is withdrawn; its
+touch heights, their repeatability, the difference between the sides, the change with pitch (in the
+touch height itself, 3.5 to 9 mm lower at 40 deg) and the base check stand.
+
+**What is left is a fixed mismatch, not yet identified.** E18's touch heights less the sag above, fitted
+with constant errors (101 touches; residual sd): shoulder lift +6.2 deg and elbow -4.9 deg (1.25 mm);
+or a height of -8.9 mm, lift +5.7 deg and wrist -4.7 deg (1.13 mm); a straight line in the distance from
+the pan axis alone, 2.2 mm. Angles
+of 5 to 6 deg are large for joints zeroed in the jig, and two different sets fit equally: a touch gives
+height only. Ways to tell them apart, none done: where the tip stands on the mat at the touch, from the
+overhead camera (each of these errors moves it horizontally by a different amount); the height of the
+shoulder-lift axis above the mat by ruler (117 mm in the model); the arm back in the zeroing jig.
+
+**Side to side, read again (E18's 63 sweeps at 32 spots; `tools/analysis/sweep_side.py`,
+`outputs/touch_20261209/s1/touch_side.png`).**
+- A +y spot against its mirror image at -y, 13 pairs: +0.48 to +2.74 mm, in proportion to how far apart
+  the two are: 5.9 mm per m of y, 0.34 deg about the forward axis, scatter 0.21 mm about that line.
+- The arm is in the same pose wherever the distance from the pan axis is the same, and the pan axis
+  stands 39 mm in front of the base frame's origin. Both sides together against the straight-ahead
+  touch at the same distance from the pan axis (interpolated along y = 0), 12 pairs out to 55 deg of
+  pan: -0.03 to +0.86 mm, mean +0.30, no trend with the angle. Taken at the same distance from the
+  origin instead, as E18's "reach" was, the sides appear 0.2 to 2.7 mm higher, rising with the angle:
+  an artefact. E18's line in reach and its "flattening" are in that variable too; its model fits are
+  not (they use the Jacobian and torques of each pose).
+- The interpolation limits that to about half a millimetre.
