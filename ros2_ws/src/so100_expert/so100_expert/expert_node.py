@@ -529,7 +529,7 @@ class Expert(Node):
             load = self.arm_load()
             if load is not None:
                 loads.append(load)
-                self.trace.append((z, self.tip_z_measured(), *load))
+                self.trace.append((z, self.tip_z_measured(), *load, *self.q[:5], *q[:5]))
                 if hold_sign is None and len(loads) >= 3:
                     hold_sign = 1.0 if float(np.median([l[0] for l in loads])) >= 0 else -1.0
                 base = np.median(loads[-10:-3], axis=0) if len(loads) >= 7 else None
@@ -566,11 +566,11 @@ class Expert(Node):
         self.move(q_hover)
         self.sleep(0.5)
         load0 = self.arm_load()
-        self.log.info('touch test at (%.3f, %.3f): descending from %.3f; load at hover %s' % (xy[0], xy[1], hover_z, None if load0 is None else np.round(load0, 3).tolist()))
+        self.log.info('touch test at (%.3f, %.3f): descending from %.3f; load at hover %s; pitch %.1f roll %.2f gripper %.2f' % (xy[0], xy[1], hover_z, None if load0 is None else np.round(load0, 3).tolist(), self.pitch_deg, roll, self.open_angle))
         q, z = self.descend(xy, hover_z, below, self.pitch_deg, roll, self.open_angle)
         which, z, size, peak = self.last_contact
-        self.log.info('touch trace (z_cmd z_meas | load shoulder_lift elbow_flex wrist_flex):\n' + '\n'.join(
-            '  %+.3f %+.3f | %+.3f %+.3f %+.3f' % row for row in self.trace))
+        self.log.info('touch trace (z_cmd z_meas | load shoulder_lift elbow_flex wrist_flex | measured joints 1-5 | commanded joints 1-5):\n' + '\n'.join(
+            '  %+.3f %+.3f | %+.3f %+.3f %+.3f | %+.4f %+.4f %+.4f %+.4f %+.4f | %+.4f %+.4f %+.4f %+.4f %+.4f' % row for row in self.trace))
         self.log.info('touch test: %s at commanded tip z %.3f (measured tip z %.3f); largest free-descent push %.2f; load now %s' % (
             'no contact detected' if which is None else which + ' guard fired', z, self.tip_z_measured(), peak, np.round(self.arm_load(), 3).tolist() if self.arm_load() is not None else None))
         self.move(q_hover, floor=-0.05)
