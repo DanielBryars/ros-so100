@@ -1,13 +1,17 @@
 """Closed-loop evaluation of a checkpoint in the MuJoCo scene, offline (no ROS, faster than real time).
 
     <python with mujoco + lerobot + torch> tools/sim_policy_eval.py <checkpoint> [--trials 20] [--look "<spec>"]
-        [--home rest|expert|q1,..,q6] [--steps 450] [--max-velocity 0] [--max-lag 0] [--starts <repo_id>] [--at "x,y,yaw_deg;..."] [--sheet out.png]
+        [--home rest|expert|q1,..,q6] [--steps 450] [--max-velocity 0] [--max-lag 0] [--starts <repo_id>] [--at "x,y,yaw_deg;..."] [--jitter mm,deg] [--heading deg] [--csv out.csv] [--traj out.npz] [--sheet out.png]
 
 Mirrors so100_lerobot/policy_node.py (30-tick ramp from the current pose, 0.05 rad per tick limit, the
 checkpoint's own chunking) and scores like tools/policy_eval_sim.py (block centre inside the bowl rim,
 z < 0.06 m). --max-velocity/--max-lag add the real driver's setpoint limits (dual_arm.launch.py). The
 block starts at random in the expert's reset area, or with --starts where the overhead detector sees it
-in the first frame of that dataset's episodes, or with --at at the places given. --look: bench, bench_dark, scene or a spec (so100_sim/look.py);
+in the first frame of that dataset's episodes, or with --at at the places given; --jitter moves each
+start by up to that many mm in x and y and degrees in heading (uniform, --seed); --heading lays every
+block at that heading (0: long side along x), keeping the places. --csv: one row per trial. --traj: every
+trial tick by tick (joints as read, command sent, block, midpoint of the jaw pads), for
+tools/analysis/policy_grasp_attempts.py. --look: bench, bench_dark, scene or a spec (so100_sim/look.py);
 several may be given. Unlike the sim node this tool defaults to the plain scene and no driver limits: for
 the sim node's defaults pass --look bench --max-velocity 1.5 --max-lag 0.2.
 --droop, --jaw-offset, --jaw-give emulate three measured differences of the real arm that the scene does
@@ -36,6 +40,9 @@ def main():
     ap.add_argument('--home', default='rest'); ap.add_argument('--steps', type=int, default=450)
     ap.add_argument('--max-velocity', type=float, default=0.0); ap.add_argument('--max-lag', type=float, default=0.0)
     ap.add_argument('--starts', default=''); ap.add_argument('--area', default='0.17,0.30,-0.05,0.20'); ap.add_argument('--seed', type=int, default=0)
+    ap.add_argument('--jitter', default='', help='"mm,deg": move every start by up to this much (uniform)'); ap.add_argument('--csv', default='')
+    ap.add_argument('--heading', default='', help='deg: lay every block at this heading, keeping the places')
+    ap.add_argument('--traj', default='', help='npz: per trial and tick, the joints as read (6), the command sent (6), the block (x, y, z, yaw) and the midpoint of the two jaw pads (x, y, z)')
     ap.add_argument('--at', default='', help='block starts given outright, "x,y,yaw_deg;x,y,yaw_deg;..." (e.g. where it lay in trials on the real arm)')
     ap.add_argument('--sheet', default='', help='contact sheet of the first trials (overhead and wrist every 1.5 s)')
     ap.add_argument('--quiet', action='store_true')
@@ -63,12 +70,18 @@ def main():
     else:
         x0, x1, y0, y1 = [float(v) for v in a.area.split(',')]
         starts = [(rng.uniform(x0, x1), rng.uniform(y0, y1), rng.uniform(-math.pi, math.pi)) for _ in range(a.trials)]
+    if a.heading:
+        starts = [(x, y, math.radians(float(a.heading))) for x, y, _ in starts]
+    if a.jitter:
+        jm, jd = (float(v) for v in a.jitter.split(',')); jr = np.random.default_rng(a.seed + 1)
+        starts = [(x + jr.uniform(-jm, jm) / 1000, y + jr.uniform(-jm, jm) / 1000, w + math.radians(jr.uniform(-jd, jd))) for x, y, w in starts]
     for spec in (a.look or ['']):
         look = Look(spec); sim = Sim(droop=tuple(float(v) for v in a.droop.split(',')) if a.droop else None, jaw_offset=a.jaw_offset, jaw_give=a.jaw_give); look.apply_model(sim.model)
-        ok_n = 0; lifted_n = 0; touched_n = 0; strips = []
+        ok_n = 0; lifted_n = 0; touched_n = 0; strips = []; rows = []; trajs = []
+        pads = [sim.model.geom(n).id for n in ('fixed_pad', 'moving_pad')]
         for n, (bx, by, byaw) in enumerate(starts):
             sim.reset(home, [bx, by], byaw); policy.reset()
-            last_cmd = sim.q; ramp_from = sim.q; drv = sim.q; maxz = 0.0; b0 = sim.block; frames = []
+            last_cmd = sim.q; ramp_from = sim.q; drv = sim.q; maxz = 0.0; b0 = sim.block; frames = []; tr = []
             for step in range(a.steps):
                 im = {c: look.render(sim, c) for c in CAMERAS}
                 obs = {'observation.state': torch.tensor(sim.q, dtype=torch.float32).unsqueeze(0), 'task': ['']}
@@ -85,6 +98,8 @@ def main():
                 if a.max_lag > 0:
                     drv = np.clip(drv, sim.q - a.max_lag, sim.q + a.max_lag)
                 sim.step(drv); maxz = max(maxz, sim.block[2])
+                if a.traj:
+                    tr.append(np.concatenate([sim.q, drv, sim.block, [sim.block_yaw()], sim.data.geom_xpos[pads].mean(0)]))
                 if a.sheet and n < 4 and step % 45 == 0:
                     frames.append(np.vstack([cv2.resize(im[c][:, :, ::-1], (240, 180)) for c in CAMERAS]))
             for _ in range(30):
@@ -92,12 +107,22 @@ def main():
             b1 = sim.block
             ok = bool(np.linalg.norm(b1[:2] - BOWL) < BOWL_R and b1[2] < 0.06); moved = float(np.linalg.norm(b1[:2] - b0[:2]))
             ok_n += ok; lifted_n += maxz > 0.03; touched_n += moved > 0.005 or maxz > 0.03
+            rows.append([n + 1, round(bx, 4), round(by, 4), round(math.degrees(byaw), 1), round(b1[0], 4), round(b1[1], 4), round(b1[2], 4), round(maxz, 4), round(moved, 4), int(ok)])
             if not a.quiet:
-                print('trial %2d: block %.3f,%.3f -> %.3f,%.3f z %.3f  max z %.3f  moved %.3f  %s' % (n + 1, bx, by, b1[0], b1[1], b1[2], maxz, moved, 'SUCCESS' if ok else 'FAIL'), flush=True)
+                print('trial %2d: block %.3f,%.3f yaw %4.0f -> %.3f,%.3f z %.3f  max z %.3f  moved %.3f  %s' % (n + 1, bx, by, math.degrees(byaw), b1[0], b1[1], b1[2], maxz, moved, 'SUCCESS' if ok else 'FAIL'), flush=True)
             if frames:
                 strips.append(np.hstack(frames))
+            trajs.append(tr)
         if a.sheet and strips:
             cv2.imwrite(a.sheet.replace('.png', '_%s.png' % (look.name[:40] or 'scene')), np.vstack(strips))
+        if a.traj:
+            np.savez_compressed(a.traj if len(a.look or ['']) == 1 else a.traj.replace('.npz', '_%s.npz' % (look.name[:40] or 'scene')),
+                                traj=np.array(trajs, np.float32), starts=np.array(starts), success=np.array([r[-1] for r in rows]))
+        if a.csv:
+            import csv
+            name = a.csv if len(a.look or ['']) == 1 else a.csv.replace('.csv', '_%s.csv' % (look.name[:40] or 'scene'))
+            with open(name, 'w', newline='') as f:
+                w = csv.writer(f); w.writerow(['trial', 'x0', 'y0', 'yaw_deg', 'x1', 'y1', 'z1', 'max_z', 'moved', 'success']); w.writerows(rows)
         print('RESULT %d of %d in the bowl, %d lifted, %d touched   look: %s   driver cap %.1f rad/s lag %.2f' % (ok_n, len(starts), lifted_n, touched_n, spec or 'scene', a.max_velocity, a.max_lag), flush=True)
 
 

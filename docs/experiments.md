@@ -1443,3 +1443,139 @@ two of the three trials at y below 0.05 (as read now) succeeded. CSV `~/claude-s
 So: the bowl where it rests does not get in the policy's way on the real arm, and the sim has it in
 the same place. The sim still does far worse than the bench over the whole area (4 of 20), and about
 as well as the bench at the five places tried today (2 of 5 against 3 of 5).
+
+## E23. T7 in the sim with the block at and near the demonstrated places; what the sim's first picture does to its plan (9 Dec 2026, afternoon)
+
+**Asked (Daniel, after E22):** "the real only worked 3/5 times so I'm not massively convinced that
+there's a huge issue here. Instead, try with blocks starting out near the trained positions and angles
+and see if that works (in SIM)".
+
+**How.** T7 (`real_teleop_v0_b8_T7/final`), `tools/sim_policy_eval.py` offline on Windows, `--look bench
+--max-velocity 1.5 --max-lag 0.2`, rest-pose start, 450 ticks, the scene of 753480e (corrected camera,
+bowl at (0.262, -0.168)). New options: `--jitter mm,deg` (move every start by up to that much),
+`--heading deg` (lay every block at one heading, places kept), `--csv`, `--traj` (every trial tick by
+tick). "Demonstrated places": where the overhead detector sees the block in the first frame of each of
+the 49 episodes of `so100_real_teleop_v0_clean`, heading too. Everything in `outputs/sim_t7_starts/`
+(`run.sh`, `run_heading.sh`, one log and CSV per run).
+
+| block start, 49 trials each | in the bowl | lifted | touched |
+|---|---|---|---|
+| at the demonstrated places and headings | 18 | 25 | 35 |
+| the same again (with `--traj`): identical row for row | 18 | 25 | 35 |
+| each moved by up to 2 mm and 2 deg | 17 | 24 | 38 |
+| each moved by up to 10 mm and 10 deg | 17 | 26 | 36 |
+| anywhere in the expert's reset area, any heading (seed 0) | 12 | 22 | 26 |
+| demonstrated places, every block at 0 deg (long side along x) | 19 | 30 | 40 |
+| demonstrated places, every block at 45 deg | 16 | 20 | 32 |
+| demonstrated places, every block at 90 deg (left to right in the overhead picture) | 6 | 7 | 16 |
+| demonstrated places, every block at 135 deg | 15 | 37 | 44 |
+| demonstrated places and headings, sag and jaw offset emulated (`--droop 0.118,0.165 --jaw-offset 0.06`, E17) | 23 | 31 | 42 |
+| the 13 places and headings of the real-arm trials of 8 and 9 Dec (`--at`) | 6 of 13 | 8 | 9 |
+
+For reference, the demonstrations' own recorded commands replayed in the same sim (`tools/sim_replay.py
+--max-velocity 1.5 --max-lag 0.2`, repeated because E17's run was made through the camera pose that was
+17 mm out): **40 of 49 in the bowl, 43 lifted** (E17: 30 and 37); with the sag and jaw offset emulated
+46 and 48 (E17: 42 and 47). The camera correction of E21 is worth ten episodes to the replay.
+
+- **Near the trained places it does not work much better.** About a third delivered at or near them
+  against a quarter anywhere in the reset area; 18 against 12 of 49 is not a clear difference (Fisher's
+  exact p = 0.27). (E22's 4 of 20 for the reset area was the ROS sim, 20 trials.)
+- **The outcome belongs to the place.** Over the three runs at and near the demonstrated places, 11
+  places are delivered every time, 6 twice, 7 once and 25 never (independent draws at 35 % would give
+  about 2, 12, 22 and 13). The run is deterministic: repeated, it is the same row for row.
+- **The sim can do these picks; the policy in it does not.** The recorded commands deliver 40 of 49 in
+  this sim, T7 18 of the same 49 (replay only 25, both 15, T7 only 3, neither 6). Of the four episodes
+  T7 was not trained on (9, 19, 29, 39) the replay delivers three, T7 none.
+- **How the block lies matters, and it is the policy, not the sim's physics.** Turning every block at
+  the same 49 places: 19, 16, 6, 15 delivered at 0, 45, 90, 135 deg; at 90 deg 33 blocks are never
+  touched (0 against 90 deg: p = 0.005). By the heading the block was demonstrated with, three runs
+  pooled: 27 of 39 within 20 deg of the x axis, 13 of 38 at 20 to 45, 11 of 43 at 45 to 70, 1 of 27 at
+  70 to 90. It is the heading on the mat that counts, not the heading against the line from the pan
+  axis to the block (22 of 58, 12 of 39, 8 of 22, 10 of 28 in the same bands). The replay delivers 6 of
+  the 9 episodes demonstrated at 70 to 90 deg (8 of 9 with the sag emulated), T7 none (2). Real arm,
+  13 trials: 4 of 5, 4 of 4, 2 of 3, 0 of 1 in the four bands: it has hardly been tried on crosswise
+  blocks.
+- **At the 13 places of the real trials: sim 6, real arm 10** (p = 0.23). All three real failures
+  (8 Dec trial 4; 9 Dec trials 2 and 5) are sim failures; the sim also fails at 8 Dec trials 1, 2, 8
+  (block untouched or pushed) and 9 Dec trial 1 (carried, held 10 cm up at the end). The 8 Dec
+  positions are converted to the corrected camera pose.
+- **The emulated sag helps a little:** 23 against 18 of 49 (p = 0.41), untouched blocks 14 to 7.
+
+Figures (`tools/analysis/policy_start_map.py`): `t7_start_map.png` (four conditions and the real
+trials, as the overhead camera sees the mat), `t7_heading_map.png` (the four headings),
+`t7_by_heading.png`.
+
+**Where the jaws are when the sim policy closes them** (`tools/analysis/policy_grasp_attempts.py` on the
+`--traj` run; figure `t7_first_reach.png`). Measured the first time the gripper reading comes down to
+0.35 (block width) after having been open, by the same rule in the demonstrations, where the model is
+set to the real joint readings. Heights are of the midpoint of the model's two pads; medians, 10th to
+90th percentile in brackets.
+
+| | at | after first moving | pads' height (mm) | from the block's centre (mm) | where the command has the pads: from the block, height (mm) | arm behind its command (deg, worst joint) |
+|---|---|---|---|---|---|---|
+| demonstrations (49) | 4.1 s | 2.9 s | 29 (23 to 33) | 7 (3 to 14) | 9, 34 | 1.2 |
+| sim, all trials with a closing (47) | 2.1 s | 2.0 s | 40 (29 to 73) | 18 (6 to 54) | 21, 48 | 1.6 |
+| sim, in the bowl (18) | 2.2 s | | 34 | 10 (2 to 23) | 14, 42 | 1.5 |
+| sim, lifted, not delivered (6) | 2.5 s | | 36 | 12 (8 to 20) | 13, 41 | 1.2 |
+| sim, moved, not lifted (10) | 2.0 s | | 38 | 19 (10 to 52) | 24, 46 | 1.4 |
+| sim, not touched (13) | 1.9 s | | 49 (42 to 60) | 40 (11 to 61) | 42, 60 | 1.8 |
+
+Where the block is never touched the jaws close in the air 4 cm from it and 2 cm higher than in a
+demonstration. The arm is where it was sent (under 2 deg behind, and the command itself has the jaws
+as far from the block), so this is the plan, not the sim arm's response. It then carries nothing to the
+bowl and comes back: a median of four such closings in the 15 s. The film strips
+(`demo_exact_bench.png`) show the same. And the first closing comes a median 2.1 s into the trial
+(before 3.0 s in 39 of 47), where no demonstration has its jaws at block width before 3.4 s.
+
+**Why: the plan T7 makes from its first look** (`tools/analysis/first_chunk_aim.py`; figure
+`t7_first_plan.png`). T7 has `n_action_steps` = chunk size = 100: it plans 100 actions (3.3 s) from one
+observation and looks again only at ticks 100, 200, 300, 400. For the first frame of each of the 49
+episodes that first plan was computed from the frame as recorded and from the sim (`bench`) rendered at
+the same joint state with the block in the same place; the joint state given to the policy is the
+same in both. No physics. Jaw positions are the model's with the arm at the commanded joints.
+
+| pictures given to T7 | first command: jaws' height, gripper | moves off at tick | jaws told to close within the 100 actions | where the commanded jaws are then |
+|---|---|---|---|---|
+| (the operator's own commands) | 10 mm, -0.17 | 33 | 2 of 49 | at tick 99, still open: 13 mm from the block's centre (6 to 21), 54 mm high |
+| real overhead, real wrist | 5 mm, -0.17 | 34 | 0 of 49 | at tick 99, open: 17 mm (7 to 26), 49 mm high |
+| sim overhead, sim wrist (`bench`) | 112 mm, +0.59 | 4 | 45 of 49, at tick 61 | at the closing: 27 mm (6 to 49; within 15 mm in 13), 44 mm high |
+| the same from the evaluator's rest pose | 112 mm, +0.60 | 4 | 45 of 49, at tick 62 | 24 mm (6 to 50), 42 mm high |
+| sim overhead, sim wrist (`bench_dark`) | 107 mm, +0.77 | 3 | 48 of 49, at tick 60 | 22 mm (9 to 40), 34 mm high |
+| real overhead, sim wrist (`bench`) | 69 mm, +0.13 | 3 | 38 of 49, at tick 77 | 17 mm (7 to 50), 46 mm high |
+| sim overhead, real wrist | 30 mm, -0.11 | 11 | 33 of 49, at tick 83 | 19 mm (8 to 33), 41 mm high |
+| real overhead, sim wrist (`bench_dark`) | 6 mm, -0.17 | 20 | 16 of 49, at tick 88 | 13 mm (5 to 19), 34 mm high |
+
+- From a real first frame T7 does what the operator did: waits a second, reaches, and at the end of the
+  plan has the jaws open over the block, 17 mm from its centre and 5 cm up. The closing (the operator's
+  at tick 119, median) is planned from the second look, with the wrist camera over the block.
+- From the sim's picture of the same moment the very first command already has the jaws 11 cm up and
+  the gripper open, as a real plan has them 1.5 to 2 s into an episode. The arm (through the
+  evaluator's one-second ramp) goes straight there, comes down and closes at tick 61, on a block it
+  has seen only in the first overhead picture: a median 27 mm off. The joint state, which says "at
+  rest", does not hold the policy back.
+- Both cameras' pictures do it. Either one from the sim is enough to bring the closing into the first
+  plan (38 and 33 of 49). The wrist picture toned to the real frames (`bench_dark`) with the real
+  overhead picture leaves the first command at rest, but the plan still moves off early (tick 20) and
+  closes in 16 of 49.
+- The four episodes T7 was not trained on, real frames: waits (tick 27), does not close, and ends the
+  first plan 69 mm from the block's centre (46 to 88), against 16 mm for the 45 it was trained on. Four
+  cases: on a new real picture the first reach may be no better aimed than in the sim; what differs is
+  that the policy looks again before it closes.
+
+So the answer to "does it work near the trained places": no, a third of the time, and place is not what
+holds it back. In the sim T7 runs a different episode from the one it runs on real pictures: it starts
+part-way through, and its one grasp per look is aimed before the wrist camera has seen the block. That
+also fits E17's `bench_dark` rows (far more blocks lifted, few delivered), which have not been looked at
+again in this light.
+
+**Not done / open.**
+- Whether T7 on the real arm closes at about 4 s, after its second look, as this predicts: the real
+  policy logs carry the joint state every 5 s only. Recording the policy's commands in a real run would
+  show it.
+- Planning more often (`n_action_steps` below 100: `policy_node` has the parameter, the offline
+  evaluator does not yet) would let the wrist camera steer the closing in the sim too. Untried in the
+  sim and on the arm.
+- What in each rendered picture says "under way" to the policy. The tone of the wrist picture is part
+  of it (the `bench_dark` rows); the overhead picture's part is not narrowed down.
+- Crosswise blocks on the real arm: one trial so far (a miss).
+- The closed-loop first-reach table is from the `bench` look only.

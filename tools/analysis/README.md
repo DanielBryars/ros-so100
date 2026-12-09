@@ -1,4 +1,4 @@
-One-off analysis scripts behind `docs/experiments.md` E16 to E19 (why a policy trained on the real arm
+One-off analysis scripts behind `docs/experiments.md` E16 to E23 (why a policy trained on the real arm
 fails in the sim, and what was measured on the arm about it). Run from the repo root with the Windows training venv (mujoco, lerobot, torch, scipy); they
 have the dataset root `F:/lerobot_data/danbhf/so100_real_teleop_v0_clean` and the T7 checkpoint written
 in. The maintained tools are `tools/sim_replay.py`, `sim_gap.py`, `sim_look.py`, `sim_look_fit.py`,
@@ -44,6 +44,18 @@ in. The maintained tools are `tools/sim_replay.py`, `sim_gap.py`, `sim_look.py`,
   which way to move it; says when it is within 1 mm. Needs ROS and the overhead camera running; on the
   desktop over ssh it needs `DISPLAY` and `XAUTHORITY` of the logged-in session. `--frames` runs it on
   still pictures without ROS.
+- `policy_start_map.py --panel "<heading>=<csv>[,<csv>@old]" ... --out fig.png`: where on the mat a policy
+  works: block starts drawn as the overhead camera sees the mat, each at its heading, coloured by outcome,
+  one panel per condition, from the CSVs of `tools/sim_policy_eval.py --csv` and of the real-arm trials
+  (`@old`: positions read through the camera pose of before 9 Dec). `--heading-out` adds the share
+  delivered against how the block lay (E23).
+- `policy_grasp_attempts.py <traj.npz> [--demos <repo_id> --demo-starts <csv>]`: where the jaws are when a
+  policy closes them in the sim (`sim_policy_eval.py --traj`): height over the mat, place and angle against
+  the block, by outcome, beside where the model's jaws stand at the demonstrations' real grasps (E23).
+- `first_chunk_aim.py <checkpoint> <repo_id> --starts <csv>`: the first 100 actions a policy plans from one
+  look, from each episode's real first frame and from the sim's rendering of the same moment (and with
+  one camera's picture swapped): when it moves off, whether it closes the jaws before looking again,
+  and where the commands have the jaws. No physics (E23).
 - `jaw_opening.py <folder>`: unloaded jaw opening, real against sim, from overhead photos of the gripper
   held flat.
 - `bench/jaw_view.py <out folder>`, `bench/grip_closed.py`: the two scripts that drove the real follower
