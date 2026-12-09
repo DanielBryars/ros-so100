@@ -3,7 +3,7 @@ same moment. No physics, no robot.
 
     python tools/analysis/first_chunk_aim.py <checkpoint> <repo_id> --starts demo_exact.csv
         [--look bench] [--npz out.npz] [--plot out.png --title "..." --subtitle "..."]
-    python tools/analysis/first_chunk_aim.py --replot out.npz [--plot out.png ...]      (report and figure again)
+    python tools/analysis/first_chunk_aim.py --replot out.npz [--plot out.png --name T8 ...]      (report and figure again)
     python tools/analysis/first_chunk_aim.py <checkpoint> <repo_id> --starts demo_exact.csv --state-swap 60
 
 A policy with n_action_steps = chunk size plans its first 100 actions (3.3 s) from the first observation
@@ -60,14 +60,14 @@ def close_tick(g):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('checkpoint', nargs='?'); ap.add_argument('repo', nargs='?'); ap.add_argument('--starts', default=''); ap.add_argument('--look', default='bench')
-    ap.add_argument('--replot', default=''); ap.add_argument('--state-swap', type=int, default=0)
+    ap.add_argument('--replot', default=''); ap.add_argument('--name', default='T7', help="the policy's name in the figure"); ap.add_argument('--state-swap', type=int, default=0)
     ap.add_argument('--npz', default=''); ap.add_argument('--plot', default=''); ap.add_argument('--title', default=''); ap.add_argument('--subtitle', default='')
     ap.add_argument('--held-out', default='9,19,29,39', help='episodes the checkpoint was not trained on')
     a = ap.parse_args()
     if a.replot:
         d = np.load(a.replot); report(d['commands'], d['jaws'], d['starts'], d['held_out'])
         if a.plot:
-            plot(d['commands'], d['jaws'], a.plot, a.title, a.subtitle.replace('\\n', '\n'))
+            plot(d['commands'], d['jaws'], a.plot, a.title, a.subtitle.replace('\\n', '\n'), a.name)
         return
     from act_io import load_act
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
@@ -133,7 +133,7 @@ def main():
         np.savez_compressed(a.npz, episodes=np.array(eps), held_out=heldm, starts=S, commands=C, jaws=G, names=np.array(NAMES))
     report(C, G, S, heldm)
     if a.plot:
-        plot(C, G, a.plot, a.title, a.subtitle.replace('\\n', '\n'))
+        plot(C, G, a.plot, a.title, a.subtitle.replace('\\n', '\n'), a.name)
 
 
 def report(C, G, S, heldm):
@@ -161,12 +161,12 @@ def report(C, G, S, heldm):
         line('heading %d to %d deg' % (lo, min(hi, 90)), (f >= lo) & (f < hi))
 
 
-def plot(C, G, out, title, subtitle):
+def plot(C, G, out, title, subtitle, name='T7'):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     INK, INK2, GRID = '#191919', '#666666', '#e7e7e7'
-    SETS = [(0, '#8a8a8a', 'the operator\'s own commands'), (1, '#257de0', 'T7\'s plan from the real first frame'), (2, '#f47230', 'T7\'s plan from the sim\'s picture of that frame')]
+    SETS = [(0, '#8a8a8a', 'the operator\'s own commands'), (1, '#257de0', '%s\'s plan from the real first frame' % name), (2, '#f47230', '%s\'s plan from the sim\'s picture of that frame' % name)]
     n, _, N, _ = C.shape; t = np.arange(N) / 30.0
     rows = [('gripper command (rad)', lambda k: C[:, k, :, 5], (-0.3, 1.5), ''), ('jaws to the block\'s centre (mm)', lambda k: 1000 * G[:, k, :, 0], (0, 330), ''),
             ('jaws\' height over the mat (mm)', lambda k: 1000 * G[:, k, :, 1], (0, 200), '')]

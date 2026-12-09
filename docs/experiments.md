@@ -1673,3 +1673,135 @@ How close the nine left out are: with the block's start moved by 3 or 6 mm along
 by 8 deg (75 starts each), source episodes 15, 17, 23, 27 and 32 deliver at 15 to 55 of the 75, the
 nearest 3 mm or 8 deg away; 10 and 48 at 1 or 2; 39 and 45 at none. For comparison source 0 delivers at
 all 75 and source 9 at 56. Not used: the set has the 40 that deliver where the detector puts the block.
+
+**T8 and T9** (Modal H100, frame cache, the T7 recipe: batch 8, lr 1e-5, 80,000 steps, no mixed
+precision, every 10th episode of each set held out, unseeded; about 21 steps/s, 64 min each).
+
+    SO100_MODAL_GPU=H100 SO100_MODAL_CPU=32 SO100_MODAL_MEM=65536 modal run --detach tools/training/modal_train.py \
+      --dataset danbhf/so100_real_teleop_v0_clean,danbhf/so100_sim_replay_teleop_v0 --steps 80000 --batch-size 8 --lr 1e-5 \
+      --workers 16 --run real_sim_twin_v0_b8_T8 --cache --extra "--val_freq 4000"        (T9: the sim set alone, --run sim_twin_v0_b8_T9)
+
+| run | trained on | held out | final training loss | held-out error, deg (4k, 20k, 40k, 80k steps) |
+|---|---|---|---|---|
+| T8 `real_sim_twin_v0_b8_T8` | 45 real and 36 sim episodes, 21,259 frames | real 9, 19, 29, 39; sim 9, 19, 29, 39 (source 9, 19, 29, 47) | 0.0465 | 11.7, 11.0, 10.5, 10.6 (both sets together) |
+| T9 `sim_twin_v0_b8_T9` | 36 sim episodes, 9,354 frames | sim 9, 19, 29, 39 | 0.0434 | 13.3, 13.1, 12.8, 12.9 |
+
+Checkpoints `outputs/train/<run>/final` on the Windows machine, the desktop and the Modal volume; not on
+the Hub.
+
+Open loop, one dataset at a time (`tools/analysis/heldout_error.py`: the trainer's measure, 512 frames;
+it reproduces T7's 11.0 deg):
+
+| checkpoint | real held-out episodes 9, 19, 29, 39 | sim twins of 9, 19, 29 |
+|---|---|---|
+| T7 (real only) | 11.0 deg | 21.7 deg |
+| T9 (sim only) | 20.8 deg | 14.8 deg |
+| T8 (both) | 10.2 deg | 12.7 deg |
+
+Each single-kind policy is about twice as far off on the other kind of picture; T8 is as good as either
+on its own kind. T7 on four episodes it was trained on (0 to 3): 1.65 deg on the real pictures, 14.4 deg
+on their sim twins.
+
+**Closed loop in the sim** (`tools/sim_policy_eval.py`, `bench` look, driver limits 1.5 rad/s and
+0.2 rad, rest-pose start, 450 ticks, 49 trials a cell; in the bowl, with lifted and touched in brackets;
+`outputs/sim_t8/`, script `run.sh`). "Near": every demonstrated start moved by up to 10 mm and 10 deg.
+"Reset area": 49 places drawn in the expert's reset area, the 49 of E23.
+
+| policy | actions per look | demonstrated places | near them | reset area |
+|---|---|---|---|---|
+| T7 (real only; E23) | 100 | 18 (25, 35) | 17 (26, 36) | 12 (22, 26) |
+| T9 (sim only) | 100 | 38 (43, 45) | 38 (45, 45) | 30 (41, 43) |
+| T8 (both) | 100 | **43** (46, 49) | 39 (44, 49) | **31** (41, 49) |
+| T8 | 50 | 44 (48, 49) | | **40** (49, 49) |
+| T8 | 25 | 42 (46, 49) | | 28 (42, 49) |
+| T9 | 50 | 42 (45, 46) | | 34 (39, 43) |
+
+Figures `outputs/sim_t8/t8_demo_map.png`, `t8_area_map.png`. Place by place (exact paired test on the
+places where two runs differ):
+
+- T8 against T7: 26 places gained and 1 lost at the demonstrated places (p = 4e-7), 22 and 3 in the reset
+  area (p = 0.0002), 25 and 3 near the demonstrated places.
+- T8 against T9: 8 gained, 3 lost at the demonstrated places (p = 0.23); 9 and 8 in the reset area. No
+  difference in the sim between training on both and on the sim set alone.
+- T8 with a look per 50 actions against a look per 100: 10 gained, 1 lost in the reset area (p = 0.012);
+  the 20,000-step checkpoint shows the same (26 to 39 of 49, p = 0.015). With a look per 25: 4 gained,
+  16 lost against a look per 50 (p = 0.012). At the demonstrated places the three are equal.
+- By what the policy saw of a place in the sim (`tools/analysis/policy_twin_split.py`), a look per 100:
+
+  | | twin episode trained on (36) | twin episode held out (4) | no twin episode (9) |
+  |---|---|---|---|
+  | T7 | 14 | 1 | 3 |
+  | T9 | 34 | 1 | 3 |
+  | T8 | 34 | 3 | 6 |
+
+  Eight of the nine places without a twin are places T8 was shown on the real arm only.
+- The 20,000-step checkpoints already score as the final ones: T8 44, 35 and 26 (demonstrated, near,
+  reset area), T9 40, 40 and 30.
+- How the reset-area trials of T8 end: with a look per 100, 8 blocks pushed and not lifted, 10 lifted and
+  not delivered; with a look per 50 all 49 are lifted and 9 not delivered (4 dropped outside the bowl,
+  4 still in the jaws at 15 s, 1 by the bowl); with a look per 25, 7 pushed and 14 lifted and not
+  delivered.
+- Where in the reset area: with a look per 100 T8 delivers 26 of the 35 blocks that lie within 20 mm of
+  a demonstrated place and 5 of the 14 farther off; 3 of 10 in the strip nearest the bowl (y below
+  0.03 m), where 10 of the 49 demonstrations are, against 28 of 39 elsewhere. A look per 50: 31 of 35,
+  9 of 14, and 7 of 10 in that strip.
+
+**A look none of them was trained on** (`--look bench_dark`: the wrist picture toned down to the real
+frames; demonstrated places, a look per 100): T8 37 of 49 (47 lifted), T9 8 (41 lifted), T7 1 (43
+lifted). The policy trained on both kinds of picture keeps most of its score; the two trained on one
+kind lift the block and lose it.
+
+**T8's plans on real frames, no arm** (`tools/analysis/first_chunk_aim.py`, as E23 and E24; figure
+`outputs/sim_t8/t8_first_plan.png`):
+
+| first plan from | told to move off at tick | jaws told to close within the plan | where the plan ends, open (median, 10th to 90th percentile) |
+|---|---|---|---|
+| the operator's own commands | 33 | 2 of 49 | 12.7 mm from the block (5.6 to 21.3), 54 mm up |
+| T8, real first frame | 32 | 1 of 49 | 16.6 mm (8.0 to 20.8), 47 mm up |
+| T8, the sim's picture of that frame | 35 | 0 of 49 | 15.6 mm (7.1 to 23.7), 49 mm up |
+| T7, real first frame (E23) | 34 | 0 of 49 | 17.4 mm (7.2 to 25.7), 49 mm up |
+| T7, the sim's picture (E23) | 4 | 45 of 49, at tick 61 | |
+
+T8 reads the sim's picture as it reads the real one. On the four real first frames neither policy was
+trained on (9, 19, 29, 39), T8's plan ends 14.1 mm from the block (6.1 to 34.4; the operator's 15.3 mm),
+T7's ended 68.8 mm away (46.0 to 88.0). Four frames only. From the sim's picture of those four: 32.2 mm
+(17.2 to 40.6). The state-swap test of E24 gives for T8 what it gave for T7: pictures of tick 60 with
+the joint state of tick 0 put the first command at 107 mm and +0.78 (16.5 deg from the pose in the
+pictures, 74.9 deg from the pose in the state), and the reverse at 2 mm and -0.17. T8 too takes the
+arm's pose from the pictures alone.
+
+**T8 in the ROS sim** (desktop, sim node and policy node on their own ROS domain 57, `policy_eval_sim.py`
+from the rest pose, block reset at random in the reset area, 450 ticks; `~/claude-scratch/sim_t8_iso.sh`):
+11 of 20 with the checkpoint's 100 actions per look, 10 of 20 with `n_action_steps:=50` (T7: 4 of 20,
+E22). The draws are not the offline evaluator's places, and 7 of the 40 lay within 70 mm of where the
+jaws rest on the mat at the start, (0.147, -0.006); all 7 failed, 3 of them with a first command far from
+the rest pose. No demonstration has the block nearer than 53 mm to the resting jaws, and the offline
+evaluator's 49 reset-area places hold one within 70 mm. Without those 7: 11 of 17 and 10 of 17.
+
+**Reading.**
+- A policy that has seen the sim's pictures of the same demonstrations works in the sim: 43 of 49 at the
+  demonstrated places against 18, 31 of 49 elsewhere in the reset area against 12. The sim set alone
+  does as well in the sim (T9), so in the sim the gain is from the sim pictures, not from having both.
+- Adding the sim twins costs nothing on real frames by the two measures that need no arm: the open-loop
+  error on the held-out real episodes (10.2 against 11.0 deg) and the first plan from real first frames.
+  Whether T8 works on the arm is not known.
+- Having both kinds of picture makes the policy less dependent on the look: under `bench_dark` T8 keeps
+  37 of its 43, T9 8 of its 38.
+- In the offline evaluator a look per 50 actions is better than a look per 100 away from the
+  demonstrated places (40 against 31 of 49), and a look per 25 is worse again. Twenty trials in the ROS
+  sim do not show the gain (10 against 11 of 20, other places).
+- What is left in the sim is mostly distance from the demonstrations: places more than 20 mm from any
+  demonstrated place, and the strip by the bowl where few demonstrations are.
+
+**Not done / open.**
+- T8 on the real arm, with 100 and with 50 actions per look: needs Daniel at the bench. The checkpoint is
+  on the desktop; the run is as for T7 (rest pose, driver cap 1.5 rad/s).
+- One training run per condition, unseeded: T8 against T9 in the sim (43 and 38) is within what a second
+  run could move. Three places are held out in both sets.
+- Why a look per 25 actions is worse than a look per 50; whether the look-per-50 gain holds in the ROS
+  sim (50 trials a setting running).
+- The reset area reaches under the resting gripper; an evaluation from the rest pose should leave that
+  patch out, as the demonstrations do.
+- More demonstrations where T8 fails in the sim (y below 0.03 m, by the bowl): each new real episode also
+  gives its sim twin.
+- The nine episodes whose replay does not deliver; twins under more than one look.

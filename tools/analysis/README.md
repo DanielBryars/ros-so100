@@ -64,6 +64,11 @@ in. The maintained tools are `tools/sim_replay.py`, `sim_gap.py`, `sim_look.py`,
 - `sim_twin_check.py <twin repo_id>`: a dataset made by `tools/sim_replay_dataset.py` against the real
   episodes it was replayed from, as stored: frame counts, actions, joint readings, and contact sheets real
   against sim from the videos (E25).
+- `policy_twin_split.py <twin repo_id> <name>=<csv> ...`: a policy's results at the demonstrated places
+  (`sim_policy_eval.py --csv`), split by whether the sim twin of each place was trained on, held out or
+  missing (E25).
+- `heldout_error.py <checkpoint> <repo_id> [--episodes 9,19,29,39]`: a checkpoint's open-loop action error
+  on chosen episodes of one dataset, scored as the trainer scores its held-out frames (E25).
 - `jaw_opening.py <folder>`: unloaded jaw opening, real against sim, from overhead photos of the gripper
   held flat.
 - `bench/jaw_view.py <out folder>`, `bench/grip_closed.py`: the two scripts that drove the real follower
