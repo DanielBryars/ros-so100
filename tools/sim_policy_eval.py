@@ -1,13 +1,13 @@
 """Closed-loop evaluation of a checkpoint in the MuJoCo scene, offline (no ROS, faster than real time).
 
     <python with mujoco + lerobot + torch> tools/sim_policy_eval.py <checkpoint> [--trials 20] [--look "<spec>"]
-        [--home rest|expert|q1,..,q6] [--steps 450] [--max-velocity 0] [--max-lag 0] [--starts <repo_id>] [--sheet out.png]
+        [--home rest|expert|q1,..,q6] [--steps 450] [--max-velocity 0] [--max-lag 0] [--starts <repo_id>] [--at "x,y,yaw_deg;..."] [--sheet out.png]
 
 Mirrors so100_lerobot/policy_node.py (30-tick ramp from the current pose, 0.05 rad per tick limit, the
 checkpoint's own chunking) and scores like tools/policy_eval_sim.py (block centre inside the bowl rim,
 z < 0.06 m). --max-velocity/--max-lag add the real driver's setpoint limits (dual_arm.launch.py). The
 block starts at random in the expert's reset area, or with --starts where the overhead detector sees it
-in the first frame of that dataset's episodes. --look: bench, bench_dark, scene or a spec (so100_sim/look.py);
+in the first frame of that dataset's episodes, or with --at at the places given. --look: bench, bench_dark, scene or a spec (so100_sim/look.py);
 several may be given. Unlike the sim node this tool defaults to the plain scene and no driver limits: for
 the sim node's defaults pass --look bench --max-velocity 1.5 --max-lag 0.2.
 --droop, --jaw-offset, --jaw-give emulate three measured differences of the real arm that the scene does
@@ -36,6 +36,7 @@ def main():
     ap.add_argument('--home', default='rest'); ap.add_argument('--steps', type=int, default=450)
     ap.add_argument('--max-velocity', type=float, default=0.0); ap.add_argument('--max-lag', type=float, default=0.0)
     ap.add_argument('--starts', default=''); ap.add_argument('--area', default='0.17,0.30,-0.05,0.20'); ap.add_argument('--seed', type=int, default=0)
+    ap.add_argument('--at', default='', help='block starts given outright, "x,y,yaw_deg;x,y,yaw_deg;..." (e.g. where it lay in trials on the real arm)')
     ap.add_argument('--sheet', default='', help='contact sheet of the first trials (overhead and wrist every 1.5 s)')
     ap.add_argument('--quiet', action='store_true')
     ap.add_argument('--jaw-offset', type=float, default=0.0, help="rad the real jaws stand wider than the model's at the same reading (sim_replay.Sim), e.g. 0.06")
@@ -47,7 +48,9 @@ def main():
     policy, pre, post = load_act(a.checkpoint, dev)
     home = np.array(HOMES[a.home] if a.home in HOMES else [float(v) for v in a.home.split(',')])
     rng = np.random.default_rng(a.seed)
-    if a.starts:
+    if a.at:
+        starts = [(float(x), float(y), math.radians(float(w))) for x, y, w in (t.split(',') for t in a.at.split(';') if t.strip())]
+    elif a.starts:
         from lerobot.datasets.lerobot_dataset import LeRobotDataset
         from so100_expert.perception import Perception, Camera
         per = Perception(Camera(str(REPO / 'ros2_ws/src/so100_telemetry/config/overhead_cam_extrinsics.yaml')))

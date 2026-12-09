@@ -1355,7 +1355,7 @@ down and let go it rests 2.9 mm from where it stood (2.8, 3.0, 2.9 mm in three f
 `outputs/touch_20261209/placed`): 2.6 mm further from the base and 1.2 mm towards the arm's centre
 line at the rim. The expert's detector reads it at (0.2647, -0.1805), this morning (0.2626, -0.1815).
 The scene's bowl would match it best at (0.2656, -0.1663) (overlap 0.957; 0.945 where the scene has
-it, (0.263, -0.1675)). The scene has not been moved after it: for Daniel to say.
+it, (0.263, -0.1675)). Daniel then put it down a second time, closer: E22, where the scene follows it.
 
 **Not done.**
 - Sim data recorded before today has the old picture geometry (arm 7 to 10 px, things on the mat
@@ -1364,3 +1364,82 @@ it, (0.263, -0.1675)). The scene has not been moved after it: for Daniel to say.
 - The wrist camera in the scene is still a bare fovy: its real principal point is 20 px from the centre
   and its lens has barrel distortion. Not touched; the expert on the real arm uses the calibrated
   intrinsics for it in any case.
+
+## E22. Bowl put back; T7 on the real arm and in the sim with the bowl where it now rests (9 Dec 2026, midday)
+
+Daniel: "I tried again, it's a bit closer. If the trained policy (from my expert demos) works in the
+real with the bowl where it is (Please try that) then I think we're fine. And we can change the SIM to
+match for consistency."
+
+**Where the bowl rests.** Second placement with the live guide: 1.7, 1.5, 1.5 mm from where it stood in
+the morning (three frames, `outputs/touch_20261209/placed/placed2_*.png`): 1.4 mm towards the base and
+0.7 mm away from the arm's centre line. The scene's bowl matches it best at (0.2618, -0.1682)
+(`bowl_fit.py`, three frames within 0.2 mm; (0.2631, -0.1675) for the morning's frames). The expert's
+detector reads (0.2616, -0.1811) against (0.2626, -0.1815) in the morning: its centroid of the blue
+moves with where the block lies in the bowl, the filled outline does not.
+
+**T7 on the real arm: 3 of 5.** `tools/policy_eval_teleop.sh outputs/train/real_teleop_v0_b8_T7/final 5`
+as on 8 Dec (E15): hand resets by Daniel, start from the leader's rest pose, 450 ticks, driver cap
+1.5 rad/s, every node on `LARGE_DATA`. Block positions are read through the corrected camera pose
+(E21); E15's were read through the old one and are 17 mm further towards +y than written there.
+
+| trial | block (x, y, yaw deg) | result |
+|---|---|---|
+| 1 | 0.194, 0.171, 5 | success |
+| 2 | 0.244, 0.190, 18 | fail: block left on the mat, moved 11 mm |
+| 3 | 0.202, 0.158, 12 | success |
+| 4 | 0.272, 0.141, 8 | success |
+| 5 | 0.220, 0.174, 75 | fail: block left on the mat, moved 23 mm |
+
+- Every block that was lifted went into the bowl. In both failures the first grasp closed on nothing
+  (gripper reading -0.153 in the carry, against 0.13 with the block in it), the arm carried on without
+  the block and was reaching for it a second time when the 450 ticks ended (policy logs, state every
+  5 s: `~/claude-scratch/teleop_eval_T7bowl_20261209_125230`, pictures and CSV also in
+  `outputs/touch_20261209/t7_bowl`).
+- 3 of 5 against 7 of 8 on 8 Dec, the one failure then of the same kind: five trials do not tell the
+  two rates apart. Different from 8 Dec besides the bowl: the time of day (12:50 against 18:10) and the
+  Dual Lock pad left on the wrist piece after E19.
+- Daniel: "the arm has a little motion once it lands back in its home pose". From the logs, not seen
+  by me: the policy ends at the home pose of the demonstrations, wrist roll 1.61 to 1.68 rad; the
+  leader lay at 1.455 today; the script switches the teleop relay back on a second or two after the
+  policy stops and the follower goes to where the leader lies, 9 to 13 deg of wrist roll (trial 1
+  also 7 deg of lift and 8 deg of wrist flex). Within the 15 s the policy also wanders at home by a
+  few degrees between the logged states at 10 s and 15 s (the demonstrations end 0.7 s after the
+  leader is back). Which of the two he saw was not recorded.
+- The first attempt to park afterwards failed (`park_follower.py` under the system python has no
+  mujoco) and left the follower holding at the rest pose with torque on for a few minutes; parked and
+  torque off after that.
+
+**Scene.** Bowl from (0.263, -0.1675) to (0.262, -0.168) in `scenes/so100_with_wrist_cam.xml` and in
+`auto_episode_node.py`, `tools/expert.sh`, `policy_eval_sim.py`, `sim_gap.py`, `sim_replay.py`;
+`check_scene_camera.py` passes on both machines. The bowl guide's default reference is the bowl where
+it stands now (`bowl_ref_20261209_noon.png`); `bowl_ref_20261209.png` is where it stood for every
+recording before.
+
+**T7 in the sim at the five places of the real trials (`sim_policy_eval.py --at`, new option; offline,
+rest-pose start, 450 ticks, driver limits on).**
+
+| trial | real | sim, `bench` | sim, `bench_dark` |
+|---|---|---|---|
+| 1 | in the bowl | lifted, carried, ended 10 cm up at (0.282, -0.107): not let go | lifted, left on the mat at (0.224, -0.069) |
+| 2 | missed grasp | block not touched | lifted, left at (0.216, -0.043) |
+| 3 | in the bowl | in the bowl | lifted, left at (0.240, -0.007) |
+| 4 | in the bowl | in the bowl | lifted, left at (0.277, 0.008) |
+| 5 | missed grasp | block not touched | lifted, left at (0.277, -0.016) |
+| | 3 of 5 | 2 of 5 | 0 of 5 |
+
+With the `bench` look the two places where the real arm missed are the two where the sim arm does not
+reach the block at all, and two of the three real successes are sim successes. Five places, one run
+each: an observation, not a rate.
+
+**T7 in the ROS sim, block anywhere in the expert's reset area (`~/claude-scratch/sim_eval_rest.sh`, 20
+trials, the sim's defaults: `bench` look, cap 1.5 rad/s; on `ROS_DOMAIN_ID=57` beside the running real
+cameras, sim stopped afterwards): 4 of 20**, block moved in 8, one more carried and held 9 cm up
+short of the bowl. E17, before the camera and the bowl were corrected: 4 of 20, moved in 11, one held over the
+bowl. Successes at (0.283, 0.031), (0.175, 0.096), (0.216, 0.167), (0.288, 0.110); of the eleven trials
+with the block at y below 0.05 one succeeded and eight left it untouched. On the real arm on 8 Dec
+two of the three trials at y below 0.05 (as read now) succeeded. CSV `~/claude-scratch/sim_eval_T7bowl.csv`.
+
+So: the bowl where it rests does not get in the policy's way on the real arm, and the sim has it in
+the same place. The sim still does far worse than the bench over the whole area (4 of 20), and about
+as well as the bench at the five places tried today (2 of 5 against 3 of 5).
