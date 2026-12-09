@@ -1771,12 +1771,38 @@ pictures, 74.9 deg from the pose in the state), and the reverse at 2 mm and -0.1
 arm's pose from the pictures alone.
 
 **T8 in the ROS sim** (desktop, sim node and policy node on their own ROS domain 57, `policy_eval_sim.py`
-from the rest pose, block reset at random in the reset area, 450 ticks; `~/claude-scratch/sim_t8_iso.sh`):
-11 of 20 with the checkpoint's 100 actions per look, 10 of 20 with `n_action_steps:=50` (T7: 4 of 20,
-E22). The draws are not the offline evaluator's places, and 7 of the 40 lay within 70 mm of where the
-jaws rest on the mat at the start, (0.147, -0.006); all 7 failed, 3 of them with a first command far from
-the rest pose. No demonstration has the block nearer than 53 mm to the resting jaws, and the offline
-evaluator's 49 reset-area places hold one within 70 mm. Without those 7: 11 of 17 and 10 of 17.
+from the rest pose, block reset at random in the reset area, 450 ticks; `~/claude-scratch/sim_t8_iso.sh`;
+two runs a setting, 20 and 50 trials; CSVs `outputs/sim_t8/ros/`):
+
+| actions per look | in the bowl | without the starts against the resting jaws | of those, y below 0.03 m | y from 0.03 m |
+|---|---|---|---|---|
+| 100 (the checkpoint's) | 11 of 20, 34 of 50: 45 of 70 | 45 of 64 (70 %) | 7 of 20 | 38 of 44 |
+| 50 (`n_action_steps:=50`) | 10 of 20, 29 of 50: 39 of 70 | 38 of 61 (62 %) | 7 of 17 | 31 of 44 |
+
+T7 scored 4 of 20 there (E22). The draws are not the offline evaluator's places: 15 of the 140 lay within
+70 mm of where the jaws rest on the mat at the start, (0.147, -0.006), and 1 of those 15 was delivered
+(three of the first seven began with a first command far from the rest pose). No demonstration has the
+block nearer than 53 mm to the resting jaws, and the offline evaluator's 49 reset-area places hold one
+within 70 mm. Leaving that patch out of both, the ROS sim agrees with the offline evaluator at 100 actions
+per look (70 % against 31 of 48, 65 %) and not at 50 (62 % against 39 of 48, 81 %; Fisher p = 0.04):
+in the ROS sim a look per 50 actions is no better than a look per 100 (p = 0.35).
+
+**Old pictures** (`sim_policy_eval.py --picture-delay N`: the policy gets the pictures of N ticks ago
+with the current joint state; T8, the 49 reset-area places). The offline evaluator hands the policy the
+picture of the very tick it acts on; the sim node publishes pictures at 30 Hz on its own clock and the
+policy node takes the latest.
+
+| pictures | a look per 100 actions | a look per 50 |
+|---|---|---|
+| of this tick | 31 | 40 |
+| 1 tick old | 30 | 37 |
+| 2 ticks old | 35 | 36 |
+| 3 ticks old | 29 | 32 |
+
+With a look per 100 the age of the pictures makes no difference; with a look per 50 the score falls with
+it (3 ticks: 2 places gained, 10 lost, p = 0.04) to where a look per 100 is. A policy that takes the
+arm's pose from the pictures starts each new plan from where the arm was when the picture was taken, and
+does so twice as often.
 
 **Reading.**
 - A policy that has seen the sim's pictures of the same demonstrations works in the sim: 43 of 49 at the
@@ -1788,18 +1814,21 @@ evaluator's 49 reset-area places hold one within 70 mm. Without those 7: 11 of 1
 - Having both kinds of picture makes the policy less dependent on the look: under `bench_dark` T8 keeps
   37 of its 43, T9 8 of its 38.
 - In the offline evaluator a look per 50 actions is better than a look per 100 away from the
-  demonstrated places (40 against 31 of 49), and a look per 25 is worse again. Twenty trials in the ROS
-  sim do not show the gain (10 against 11 of 20, other places).
+  demonstrated places (40 against 31 of 49), and a look per 25 is worse again. Seventy trials a setting
+  in the ROS sim do not show the gain, and in the offline evaluator it goes when the pictures are two or
+  three ticks old. On the bench the pictures are older than that, so 100 actions per look is the setting
+  to take to the arm first.
 - What is left in the sim is mostly distance from the demonstrations: places more than 20 mm from any
-  demonstrated place, and the strip by the bowl where few demonstrations are.
+  demonstrated place, and the strip by the bowl where few demonstrations are (ROS sim, a look per 100:
+  7 of 20 there against 38 of 44 beyond it).
 
 **Not done / open.**
 - T8 on the real arm, with 100 and with 50 actions per look: needs Daniel at the bench. The checkpoint is
   on the desktop; the run is as for T7 (rest pose, driver cap 1.5 rad/s).
 - One training run per condition, unseeded: T8 against T9 in the sim (43 and 38) is within what a second
   run could move. Three places are held out in both sets.
-- Why a look per 25 actions is worse than a look per 50; whether the look-per-50 gain holds in the ROS
-  sim (50 trials a setting running).
+- Why a look per 25 actions is worse than a look per 50. How old the pictures are when the policy node
+  uses them, in the ROS sim and on the bench: not measured.
 - The reset area reaches under the resting gripper; an evaluation from the rest pose should leave that
   patch out, as the demonstrations do.
 - More demonstrations where T8 fails in the sim (y below 0.03 m, by the bowl): each new real episode also

@@ -16,6 +16,7 @@ tools/analysis/policy_grasp_attempts.py. --look: bench, bench_dark, scene or a s
 several may be given. Unlike the sim node this tool defaults to the plain scene and no driver limits: for
 the sim node's defaults pass --look bench --max-velocity 1.5 --max-lag 0.2.
 --n-action-steps: actions carried out per look (default: the checkpoint's, for T7 the whole chunk of 100);
+--picture-delay N: the policy is given the pictures of N ticks ago with the current joint state.
 --ensemble: look at every tick and average the overlapping plans with this coefficient (ACT's temporal
 ensembling, 0.01 in the paper).
 --droop, --jaw-offset, --jaw-give emulate three measured differences of the real arm that the scene does
@@ -48,6 +49,7 @@ def main():
     ap.add_argument('--heading', default='', help='deg: lay every block at this heading, keeping the places')
     ap.add_argument('--n-action-steps', type=int, default=0, help="actions carried out per look (0: the checkpoint's)")
     ap.add_argument('--ensemble', type=float, default=0.0, help='look at every tick and average the overlapping plans with this coefficient (0: off)')
+    ap.add_argument('--picture-delay', type=int, default=0, help='ticks by which the pictures given to the policy are old (the joint state stays current), as cameras and transport make them')
     ap.add_argument('--traj', default='', help='npz: per trial and tick, the joints as read (6), the command sent (6), the block (x, y, z, yaw) and the midpoint of the two jaw pads (x, y, z)')
     ap.add_argument('--at', default='', help='block starts given outright, "x,y,yaw_deg;x,y,yaw_deg;..." (e.g. where it lay in trials on the real arm)')
     ap.add_argument('--sheet', default='', help='contact sheet of the first trials (overhead and wrist every 1.5 s)')
@@ -60,7 +62,7 @@ def main():
     dev = 'cuda' if torch.cuda.is_available() else 'cpu'
     overrides = {'n_action_steps': 1, 'temporal_ensemble_coeff': a.ensemble} if a.ensemble > 0 else ({'n_action_steps': a.n_action_steps} if a.n_action_steps > 0 else None)
     policy, pre, post = load_act(a.checkpoint, dev, overrides)
-    looks = 'ensemble %.3g' % a.ensemble if a.ensemble > 0 else 'look every %d' % policy.config.n_action_steps
+    looks = ('ensemble %.3g' % a.ensemble if a.ensemble > 0 else 'look every %d' % policy.config.n_action_steps) + (', pictures %d ticks old' % a.picture_delay if a.picture_delay else '')
     home = np.array(HOMES[a.home] if a.home in HOMES else [float(v) for v in a.home.split(',')])
     rng = np.random.default_rng(a.seed)
     if a.at:
@@ -89,9 +91,11 @@ def main():
         pads = [sim.model.geom(n).id for n in ('fixed_pad', 'moving_pad')]
         for n, (bx, by, byaw) in enumerate(starts):
             sim.reset(home, [bx, by], byaw); policy.reset()
-            last_cmd = sim.q; ramp_from = sim.q; drv = sim.q; maxz = 0.0; b0 = sim.block; frames = []; tr = []
+            last_cmd = sim.q; ramp_from = sim.q; drv = sim.q; maxz = 0.0; b0 = sim.block; frames = []; tr = []; past = []
             for step in range(a.steps):
                 im = {c: look.render(sim, c) for c in CAMERAS}
+                if a.picture_delay > 0:
+                    past.append(im); im = past[0]; del past[:max(0, len(past) - a.picture_delay)]
                 obs = {'observation.state': torch.tensor(sim.q, dtype=torch.float32).unsqueeze(0), 'task': ['']}
                 for c in CAMERAS:
                     obs['observation.images.' + c] = torch.from_numpy(im[c]).permute(2, 0, 1).float().div(255.0).unsqueeze(0)
