@@ -122,14 +122,16 @@ so101_with_wrist_cam.xml on 30 Nov 2026.
     <camera name="iso_cam" pos="0.52 -0.42 0.42" xyaxes="0.8000 0.6000 0.0000 -0.3690 0.4920 0.7885" fovy="52"/>
 
     <!-- Bowl: the real one is a round blue plastic bowl stuck to the mat. Placed where the rendered
-         overhead picture matches the real one: the filled outline of the blue region in three reference
-         frames of 9 Dec 2026 (outputs/touch_20261209/ref, bowl_fit.py), overlap 0.96, good to 0.5 mm.
-         Until 9 Dec 2026 it stood at y -0.175, fitted through the camera pose that was 16 mm out
-         (docs/experiments.md E21). The detector's reading of the real bowl is further out, (0.263, -0.181)
+         overhead picture matches the real one: the filled outline of the blue region in three frames
+         taken after the bowl was put back on 9 Dec 2026 (bowl_fit.py; overlap 0.96, good to 0.5 mm;
+         tools/analysis/bench/bowl_ref_20261209_noon.png shows it there). Before it was lifted off that
+         morning it stood 1.5 mm away, at (0.263, -0.1675) by the same fit; until 9 Dec the scene had it at
+         y -0.175, fitted through the camera pose that was 16 mm out (docs/experiments.md E21).
+         The detector's reading of the real bowl is further out, (0.262, -0.181)
          with a block lying in it: it takes the centroid of the blue it sees, walls included, at mat height.
          Size estimated from the overhead image, not measured: flat floor 84 mm across, rim 160 mm
          across, 50 mm tall (the real rim looks about 3 % wider). 20 flat wall segments. -->
-    <body name="bowl" pos="0.263 -0.1675 0.0">
+    <body name="bowl" pos="0.262 -0.168 0.0">
       <geom name="bowl_base" type="cylinder" size="0.044 0.002" pos="0 0 0.002" material="bowl_blue_floor"
         contype="1" conaffinity="3" friction="0.5 0.5 0.01"/>
       <geom name="bowl_wall_00" type="box" size="0.0015 0.0131 0.0298" pos="0.06100 0.00000 0.02700" quat="0.941000 -0.000000 0.338407 0.000000" material="bowl_blue"

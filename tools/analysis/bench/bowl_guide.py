@@ -6,9 +6,10 @@
     python3 tools/analysis/bench/bowl_guide.py --frames a.png b.png --out <dir>
         (no ROS, no window: writes what the window would show for each picture)
 
-Yellow: the bowl's outline in the reference picture (default bowl_ref_20261209.png beside this file,
-the median of five frames taken before the bowl was lifted off the mat on 9 Dec 2026). White, green
-once it is in place: the bowl as the camera sees it now. The read-out says how far and which way to
+Yellow: the bowl's outline in the reference picture. The default, bowl_ref_20261209_noon.png beside
+this file, is the bowl where it stands since it was put back on 9 Dec 2026, which is where the scene
+has it; bowl_ref_20261209.png is where it stood before that (all recordings up to then), 1.5 mm away.
+White, green once it is in place: the bowl as the camera sees it now. The read-out says how far and which way to
 move it, in directions on the screen; it is only to be trusted with the hands out of the picture,
 and says so when the bowl's outline is not the shape it should be.
 The measure is bowl_place.py's: an ellipse fitted to the hull of the largest blue region, 1.12 mm per
@@ -147,7 +148,7 @@ def offline(a, guide):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--ref', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bowl_ref_20261209.png'))
+    ap.add_argument('--ref', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bowl_ref_20261209_noon.png'))
     ap.add_argument('--topic', default='/overhead_cam/image_raw'); ap.add_argument('--tol', type=float, default=1.0)
     ap.add_argument('--log', default=''); ap.add_argument('--frames', nargs='*'); ap.add_argument('--out', default='.')
     a = ap.parse_args()

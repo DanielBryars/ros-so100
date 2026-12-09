@@ -29,7 +29,7 @@ from so100_expert.perception import Perception, Camera  # noqa: E402
 
 JOINTS = ['shoulder_pan', 'shoulder_lift', 'elbow_flex', 'wrist_flex', 'wrist_roll', 'gripper']
 CAMERAS = ['overhead_cam', 'wrist_cam']
-BOWL = np.array([0.263, -0.1675])      # scenes/so100_with_wrist_cam.xml
+BOWL = np.array([0.262, -0.168])      # scenes/so100_with_wrist_cam.xml
 BOWL_R = 0.075
 FPS = 30.0
 JAW_TIP = np.array([-0.0102, -0.0002, -0.1045])     # fixed jaw tip in the gripper body's frame (so100_expert/kinematics.py)
