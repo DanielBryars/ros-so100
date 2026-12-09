@@ -39,6 +39,11 @@ in. The maintained tools are `tools/sim_replay.py`, `sim_gap.py`, `sim_look.py`,
   between frames (to 0.05 px; `--selftest` moves the reference by known amounts).
 - `bench/bowl_place.py <reference.png> <live.png> [overlay.png]`: where the bowl's rim is in a live
   overhead frame against a reference frame, in mm and as a direction to move it.
+- `bench/bowl_guide.py`: the same measure live, for putting the bowl back by hand: a window with the
+  overhead picture, the outline of where the bowl stood (`bench/bowl_ref_20261209.png`) and how far and
+  which way to move it; says when it is within 1 mm. Needs ROS and the overhead camera running; on the
+  desktop over ssh it needs `DISPLAY` and `XAUTHORITY` of the logged-in session. `--frames` runs it on
+  still pictures without ROS.
 - `jaw_opening.py <folder>`: unloaded jaw opening, real against sim, from overhead photos of the gripper
   held flat.
 - `bench/jaw_view.py <out folder>`, `bench/grip_closed.py`: the two scripts that drove the real follower
