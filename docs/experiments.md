@@ -765,6 +765,39 @@ line crossing zero at 0.165 m rather than at 0 fits a few millimetres of that). 
 descent beyond 0.27 m the measured tip runs 7-9.5 mm below the commanded one (the servos' position
 error under gravity, which the encoders do see). Hover pose at x 0.14 is unreachable (2 tries).
 
+*Shape and direction (9 Dec, same 14 touches; `tools/analysis/touch_droop_fit.py`, figure
+`outputs/touch_20261208/droop_3d.png`).* The pose at each touch is rebuilt by the expert's IK and MuJoCo
+gives the gravity torque on each joint and the tip's movement per radian of it (Jz).
+
+| fitted to the 14 height differences | parameters | residual sd (mm) | leave-one-out rms (mm) |
+|---|---|---|---|
+| straight line in reach | 2 | 2.3 | 2.8 |
+| curve through zero, 172 mm x reach^2 | 1 | 2.7 | 3.0 |
+| fixed tilt about the base axis (line through zero) | 1 | 4.2 | 4.6 |
+| forward distance x only | 2 | 4.4 | 5.2 |
+| reach plus a sideways term (+1.2 mm per 0.1 m of y) | 3 | 2.2 | 3.0 |
+| compliance at shoulder lift, 0.103 rad per N m of gravity torque | 1 | 2.2 | 2.5 |
+| compliance at shoulder lift and elbow (0.099, 0.013 rad per N m) | 2 | 2.2 | 2.6 |
+| compliance as a base tilt proportional to the arm's moment | 1 | 2.5 | 2.8 |
+| fixed angle errors, shoulder lift -8.0 deg and elbow +6.1 deg | 2 | 2.0 | 2.4 |
+| fixed height error -11.8 mm and shoulder lift -6.8 deg | 2 | 2.2 | 2.5 |
+
+- The 14 points do not separate a straight line from a curve, nor compliance from a fixed error: every
+  shape except the line through zero and x alone fits within the 2.3 mm scatter. A fixed error would have
+  to be 7-8 deg at the shoulder lift on an arm zeroed in the jig; compliance needs 0.10 rad per N m there
+  (4.5 deg unseen by the encoder at 0.34 m, where the model's gravity torque on that joint is 0.76 N m).
+- Direction: the touches cover y = 0, +0.12, +0.20 only (0 to 48 deg to the side away from the bowl). At
+  the same reach the mean residuals are -0.8, +0.7, +1.2 mm: no difference outside the scatter. The 49
+  teleop grasps (model jaw height at the frame the real gripper closed, a noisier quantity; 7 of 49 at
+  y < 0) do show a sideways term: +3.1 mm per 0.1 m of y (se 0.4) at the same reach, the model jaw
+  standing lower on the bowl side. Not measured by touch on the bowl side.
+- After the touch, before the load guard stops the descent, the joint readings carry the model tip down
+  by a further 4-9 mm in 11 of the 14 touches (1, 2 and 17 in the others) while the real tip rests on the
+  mat: the chain between the encoders and the tip does give by millimetres under a light push. The force
+  is not known, so this does not say how much of the 2 cm it accounts for.
+- Not done: any test that changes the load without changing the geometry (added weight, pressing on a
+  scale), touches on the bowl side, touches at a second gripper pitch.
+
 **Jaws.**
 - Grasp reading: the scripted pick reads 0.132 rad on the block (teleoperation: 0.135, E16).
 - Closed on nothing: the driver stops the gripper at -0.153 rad, its lower limit, with no load: the

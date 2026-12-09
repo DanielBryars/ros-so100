@@ -13,6 +13,9 @@ in. The maintained tools are `tools/sim_replay.py`, `sim_gap.py`, `sim_look.py`,
 - `pair_full.py "<look>" <episode> <frames> <out.png>`: full-resolution real/sim pairs.
 - `touch_droop.py "<logs>"`: model-against-real jaw height at table contact from the expert's touch
   tests (`tools/expert.sh real -p "touch_test:=[x, y]" -p descent_step:=0.002`, one log per point).
+- `touch_droop_fit.py "<logs>" [--plot out.png]`: which shape fits those height differences (line or
+  curve in reach, sideways term, joint compliance under gravity, fixed angle or height errors), and a
+  3D figure of them.
 - `jaw_opening.py <folder>`: unloaded jaw opening, real against sim, from overhead photos of the gripper
   held flat.
 - `bench/jaw_view.py <out folder>`, `bench/grip_closed.py`: the two scripts that drove the real follower
