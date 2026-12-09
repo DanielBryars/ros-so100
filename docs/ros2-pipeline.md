@@ -183,7 +183,9 @@ artefacts in training. A USB Ethernet adapter would make raw transport possible 
   does the re-zero; the driver now unwraps counts across the encoder seam in case a shifted
   range crosses it. *30 Nov 2026:* overhead camera to base redone on the new zeros, automated
   (silhouettes and twelve jaw-tip touches agree within 16 mm / 0.2°): camera at
-  (0.287, −0.024, 0.742) m, 9.3° off vertical, in `config/overhead_cam_extrinsics.yaml`. The
+  (0.287, −0.024, 0.742) m, 9.3° off vertical, in `config/overhead_cam_extrinsics.yaml`. *(9 Dec 2026: that pose is
+  17 mm out in y, a principal-point sign error in the registration script; the touches had it
+  right. See `docs/experiments.md` E21 for the corrected pose and whether it is installed.)* The
   scene's overhead camera pose and fovy (52°, RealSense is 42.6°) are still the old guesses.
   *Also 30 Nov 2026:* the sim scene is now `scenes/so100_with_wrist_cam.xml` (renamed from
   `so101_with_wrist_cam.xml`) and the URDF's meshes are the SO-100 parts (Phospho / MuJoCo

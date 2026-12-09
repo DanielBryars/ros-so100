@@ -125,6 +125,35 @@ def green_mask(bgr):
     return cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)) > 0
 
 
+def check_principal_sign(K, size):
+    """Render a small ball on the optical axis with these intrinsics, set the way ArmRenderer sets
+    them, and stop if MuJoCo does not draw it at (cx, cy). Guards the sign convention against a
+    change of MuJoCo version."""
+    import mujoco
+    w, h = size
+    m = mujoco.MjModel.from_xml_string(
+        '<mujoco><visual><headlight ambient="1 1 1" diffuse="0 0 0" specular="0 0 0"/></visual><worldbody>'
+        '<geom type="sphere" size="0.01" rgba="1 0 0 1"/>'
+        '<camera name="k" pos="0 0 1" xyaxes="1 0 0 0 1 0"/></worldbody></mujoco>')
+    m.cam_resolution[0] = [w, h]
+    m.cam_sensorsize[0] = [w, h]
+    m.cam_intrinsic[0] = [K[0, 0], K[1, 1], -(K[0, 2] - w / 2), -(K[1, 2] - h / 2)]
+    d = mujoco.MjData(m)
+    mujoco.mj_forward(m, d)
+    r = mujoco.Renderer(m, h, w)
+    r.update_scene(d, camera='k')
+    im = r.render().astype(int)
+    r.close()
+    ys, xs = np.nonzero((im[:, :, 0] > 150) & (im[:, :, 1] < 60) & (im[:, :, 2] < 60))
+    if len(xs) < 20:
+        sys.exit('principal-point check: the test ball was not rendered')
+    got = np.array([xs.mean() + 0.5, ys.mean() + 0.5])
+    if np.abs(got - [K[0, 2], K[1, 2]]).max() > 0.75:
+        sys.exit(f'principal-point check failed: MuJoCo draws the optical axis at {np.round(got, 1)}, '
+                 f'the intrinsics say ({K[0, 2]:.1f}, {K[1, 2]:.1f}). The sign convention has changed.')
+    return got
+
+
 def load_intrinsics(path):
     import yaml
     with open(path) as f:
@@ -145,10 +174,13 @@ class ArmRenderer:
         self.d = mujoco.MjData(self.m)
         w, h = size
         self.cam = mujoco.mj_name2id(self.m, mujoco.mjtObj.mjOBJ_CAMERA, 'overhead_cam')
-        # Pinhole camera with the real K (1 length unit per pixel; cx, cy as offsets from centre).
+        # Pinhole camera with the real K (1 length unit per pixel). MuJoCo's principal-point offset has
+        # the opposite sign to OpenCV's cx - w/2, cy - h/2: a positive offset draws the optical axis left
+        # of and above the image centre (checked by check_principal_sign below, MuJoCo 3.17 and 4.1).
+        # Until 9 Dec 2026 this line had the OpenCV sign, which put the 30 Nov camera 17 mm off in y.
         self.m.cam_resolution[self.cam] = [w, h]
         self.m.cam_sensorsize[self.cam] = [w, h]
-        self.m.cam_intrinsic[self.cam] = [K[0, 0], K[1, 1], K[0, 2] - w / 2, K[1, 2] - h / 2]
+        self.m.cam_intrinsic[self.cam] = [K[0, 0], K[1, 1], -(K[0, 2] - w / 2), -(K[1, 2] - h / 2)]
         self.renderer = mujoco.Renderer(self.m, h, w)
         self.renderer.enable_segmentation_rendering()
         self.opt = mujoco.MjvOption()
@@ -242,6 +274,9 @@ def solve(args):
     if not views:
         sys.exit('no views in ' + args.dir)
     print(len(views), 'views')
+    axis = check_principal_sign(K, size)
+    print(f'principal point: MuJoCo draws the optical axis at ({axis[0]:.1f}, {axis[1]:.1f}), '
+          f'intrinsics ({K[0, 2]:.1f}, {K[1, 2]:.1f})')
     arm = ArmRenderer(K, size)
 
     evals = [0]

@@ -237,7 +237,10 @@ to reproduce "SO-101 zero" would not.
    base; the twelve touches alone put it at (0.283, −0.011, 0.750), 16 mm and 0.2° away. On the
    19 Nov data, taken with the sweep calibrations, the same two methods had disagreed by 35 to
    60 mm and 3°, so the joint zeros were most of that. Installed as
-   `config/overhead_cam_extrinsics.yaml`. Residuals that remain and are not the camera's: the
+   `config/overhead_cam_extrinsics.yaml`. *(9 Dec 2026: the 16 mm was not agreement. The silhouette
+   solve gave MuJoCo the principal point with the wrong sign and put the camera 17 mm out in y;
+   solved again with the sign corrected it lands on the touches' y. `docs/experiments.md` E21 has
+   the corrected pose and whether it is installed.)* Residuals that remain and are not the camera's: the
    model's jaw tip sits 0 to 18 mm above the table at the moment of contact (mean 8 mm, growing
    with reach), and the touch positions scatter 7 mm RMS with no joint offset or tip offset that
    explains them, i.e. the SO-101 model versus the SO-100 arm, plus play under load. Open:

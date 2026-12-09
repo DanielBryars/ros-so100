@@ -90,7 +90,7 @@ def dots(ax, xs, ys, c):
 
 fig = plt.figure(figsize=(15.5, 6.8), dpi=160, facecolor=SURF)
 fig.text(0.04, 0.95, 'Side to side: the two sides differ by a %.2f deg tilt; with that taken out, the sides are within %.1f mm of straight ahead (mean %+.1f)' % (
-    np.degrees(np.arctan(abs(slope) / 1000)), np.abs(ev).max(), ev.mean()), fontsize=14, fontweight='bold')
+    np.degrees(np.arctan(abs(slope) / 1000)), np.abs(ev).max(), round(float(ev.mean()), 1) + 0.0), fontsize=14, fontweight='bold')
 fig.text(0.04, 0.925, 'Height of the model\'s lowest gripper vertex when the real tip touches the mat (mm), gripper 10 deg from vertical. %d sweeps at %d spots, each spot twice; repeats agree to %.1f mm.\n'
          '-y is the bowl\'s side of the mat, +y the side away from it. Colour: %s, light near the base to dark far out.' % (n_sw, len(S), rep, 'distance of the arc from the pan axis' if arcs else 'forward distance x of the row'),
          fontsize=10.5, color=INK2, va='top', linespacing=1.5)

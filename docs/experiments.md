@@ -1149,3 +1149,133 @@ shoulder-lift axis above the mat by ruler (117 mm in the model); the arm back in
   an artefact. E18's line in reach and its "flattening" are in that variable too; its model fits are
   not (they use the Jacobian and torques of each pose).
 - The interpolation limits that to about half a millimetre.
+
+## E20. Side to side on arcs about the pan axis (9 Dec 2026)
+
+E19 read the side-to-side behaviour out of E18's grid by interpolation, good to about half a millimetre.
+This is the direct measurement: touches on arcs centred on the pan axis, so that along an arc only the
+pan joint differs and every other joint of the arm is in the same pose. Daniel asked for it ("I haven't
+seen a side to side scan"). Data in `outputs/touch_20261209/arc/`.
+
+**Protocol.** Three arcs, 0.16, 0.23 and 0.30 m from the pan axis (which stands at x 0.0388 m in the base
+frame), thirteen spots on each from 54 deg to one side to 54 deg to the other in steps of 9 deg, the whole
+list of 39 twice in shuffled order: 78 shoulder-lift sweeps at 10 deg pitch, 10:49 to 11:21, E18's
+`sweep_touch.py` with a 55 mm run-in and the load backstop at 0.40 (`list.txt`). Bowl, block and a loose
+cable tie off the mat (`before.png`). All 78 ended on the normal stop, and in all 78 the corner of the
+tip height and the corner of the load agree within 3 mm. Analysis: `sweep_points.py`, then
+`sweep_side.py --cond arc` (`side.txt`, figure `touch_side_arc.png`).
+
+**Is it sound.**
+- Along an arc the elbow and wrist flex at the touch differ by at most 0.003 rad, and the touch's distance
+  from the pan axis by 1.4 mm. (The shoulder lift, the swept joint, differs by 0.013 rad: that is the
+  result.)
+- The two passes over a spot differ by 0.07, 0.08 and 0.20 mm in the median on the three arcs (0.22,
+  0.32, 0.68 at most), and by -0.05 to -0.09 mm on average: no drift.
+- Straight ahead against the morning's grid (07:00, interpolated to the same distance): 3.74, 11.87,
+  18.44 mm here against 3.69, 11.49, 17.82.
+
+**Result: model height at the touch, lowest gripper vertex, mm (mean of the two passes).**
+
+| pan to the side (deg) | -54 | -45 | -36 | -27 | -18 | -9 | 0 | +9 | +18 | +27 | +36 | +45 | +54 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| arc 0.16 m | 3.22 | 3.31 | 3.25 | 3.31 | 3.41 | 3.55 | 3.74 | 3.81 | 3.96 | 4.17 | 4.39 | 4.41 | 4.64 |
+| arc 0.23 m | 11.07 | 11.01 | 10.90 | 11.35 | 11.30 | 11.59 | 11.87 | 12.00 | 12.17 | 12.27 | 12.78 | 13.00 | 13.29 |
+| arc 0.30 m | 17.09 | 17.14 | 17.39 | 17.45 | 17.69 | 17.84 | 18.44 | 18.44 | 18.67 | 18.88 | 19.04 | 19.41 | 19.74 |
+
+(Negative angles are the bowl's side of the mat, -y.)
+
+- One term carries nearly all of it: a slope of 5.60 +/- 0.14 mm per m of y, 0.32 deg about the forward
+  axis, the +y side higher (5.7, 6.1 and 5.3 on the three arcs alone; E19 had 5.9 from the grid). With
+  the arc's own constant and this slope the 78 touches are fitted to 0.18 mm.
+- What is left of the direction: both sides together against straight ahead, 18 pairs, -0.27 to
+  +0.31 mm. There is a small trend in it, the sides rising by about 0.3 mm from 9 to 54 deg on every
+  arc: as a fore-and-aft slope -2.6 +/- 0.5 mm per m (0.15 deg), or equally well as 0.66 +/- 0.12 mm per
+  unit of (1 - cos pan) the same on every arc (residual 0.16 and 0.15 mm). Too small to tell apart, and
+  too small to matter.
+- **The rise of the touch height with reach is not the base leaning on the mat.** Between the 0.16 and
+  0.30 m arcs the touch height rises by 14.4 mm, 97 mm per m. If that were the mat sloping away from the
+  pan axis, the 0.30 m arc would stand 12 mm lower at 54 deg than straight ahead; it stands within
+  0.3 mm. The rise turns with the pan: it is in the arm beyond the pan joint (joint zeros, link
+  geometry, sag) or a constant height, which is what E19's candidate fits assume.
+
+## E21. The overhead camera's registered pose is 17 mm out sideways: a sign error (9 Dec 2026)
+
+Found while testing E19's candidate joint offsets against overhead frames: the model's outline, drawn
+through the scene's overhead camera, sits to one side of the real arm at every height, base included.
+Lift, elbow and wrist cannot move anything sideways with the pan at zero, so this is the camera, not the
+arm. Nothing has been installed or changed in the scene yet: that waits for Daniel.
+
+**The error.** `tools/calibration/register_overhead.py` (30 Nov) renders the model's silhouette with the
+camera's real intrinsics and gave MuJoCo the principal point as cx - w/2, cy - h/2. MuJoCo's offset has
+the opposite sign: a ball on the optical axis is drawn at column 300, row 220 for `principalpixel="20 20"`
+(tested on MuJoCo 3.17 on the desktop, where the solve ran, and 4.1 here). So the solve rendered with
+the optical axis at column 311.0 where the RealSense has it at 329.0 (cy is 0.2 px from the centre and
+does not matter), and moved the camera sideways to make up for it. Mine, and I missed two warnings: the
+twelve touches of the same day put the camera 16 mm from the silhouette result, the cross-check through
+the wrist camera 16 mm as well, and I recorded both as agreement.
+
+**Re-solved on the same eight views** (`outputs/reg_20261130/`, copied from the desktop; board plane from
+the ChArUco board as before, `--square-mm 28.56 --board-thickness 0.0033`):
+
+| | camera in the base frame (m) | silhouette mismatch |
+|---|---|---|
+| installed (30 Nov) | 0.2860, -0.0268, 0.7416 | 0.85 px |
+| solved here with the sign as it was | 0.2866, -0.0274, 0.7416 | 0.86 px |
+| solved here with the sign corrected | 0.2863, -0.0106, 0.7416 | 0.88 px |
+| the twelve touches alone (30 Nov, OpenCV only) | 0.283, -0.011, 0.750 | |
+
+The camera stands 16.2 mm further towards +y than installed and is turned by 0.21 deg; x and the
+height do not change. Together that moves every reading on the mat by 17 mm (below). The two fits are
+equally good, which is why the mismatch never showed it. Candidate file, not installed:
+`outputs/reg_20261130/extr_corrected_20261209.yaml` (with the scratch scripts used here: `resolve.py`,
+`lateral.py`, `base_shift.py`).
+
+**Checks on data the corrected solve did not see.**
+- Today's ten hover frames (E18's `tilt/`, pan at zero), sideways offset of the real arm from the model's
+  outline, band by band (scratch `lateral.py`): with the scene's camera as it is, lower arm -9.6 px,
+  upper arm -9.5, base -7.0 (about 8 mm towards -y); with the installed pose and the real intrinsics,
+  which is what the real expert uses, -18.6, -18.5, -16.0 px (16 to 18 mm); with the corrected pose
+  and the real intrinsics, +0.6, -0.1, -1.5 px. Figure: `outputs/touch_20261209/overhead_cam_outline.png`.
+- The same offset is in the 30 Nov registration views themselves when drawn through the scene's camera
+  (base -6.7 to -7.2 px in four views): nothing moved since; it was never right.
+- The twelve touches of 30 Nov at mat level (desktop scratch `touch_px_check.py`): the jaw tip was seen
+  16.5 px (sd 5.5; 20 mm) to the -y side of where the installed pose and the real intrinsics put the
+  model's tip; with the corrected pose 2.0 px (2.4 mm).
+- The two methods work at different depths (silhouettes about 0.54 m from the camera, touches 0.74 m),
+  so their agreeing now also bounds an error in the factory principal point at several pixels.
+
+**What it has affected.**
+- The real expert. It turns an overhead pixel into a place on the mat with the real intrinsics and the
+  installed pose (`perception.py`): every block and bowl position read from above on the real arm has
+  been 17.2 to 17.7 mm too far towards -y, the bowl's side (under 1 mm in x). The wrist look hid it: in the
+  real runs it moved the overhead estimate by y +28 mm (3 Dec 08:19, one look; the log shows cx 329.0),
+  +31 (sd 5, four looks) and +42 (sd 7, four) on 4 Dec, +34 (8 Dec, one), and by x +1 to +6; in the sim,
+  where pose and intrinsics are consistent, by +6 mm (sd 2, ten looks). (One real run, 3 Dec 10:28, got
+  its intrinsics from a simulator left running, cx 320.0, for which the error is 6 mm: +10.5 mm, two
+  looks.) 17 mm of the real figure is this error. The other 5 to 20 mm beyond the sim's 6 is not
+  explained and is a question about the wrist camera's chain (hand-eye, the gripper's real attitude),
+  to be measured once the overhead is right.
+- The scene. Its overhead camera has the installed pose and no principal point (optical axis at the
+  image centre, 9 px from the real one). The two errors partly cancel in the picture: things on the mat
+  are drawn 5.5 px to the +y side of where the real camera shows them, the arm 7 to 10 px. Every sim
+  overhead image so far has that offset against the real ones. E16 found the overhead picture to carry
+  most of the gap between sim and real, and the sim's arm to be one of the two regions that move the
+  policy, and put that down to the arm's appearance; an arm drawn 7 to 10 px to the side is a second
+  candidate for it, not tested.
+- The bowl in the scene stands at y -0.175, chosen so that the rendered picture matched the real one; a
+  real thing at that pixel is at y -0.168. The detector's reading of the real bowl, (0.263, -0.200),
+  becomes (0.262, -0.183).
+- Not affected: the touch heights of E16 to E20 (forward kinematics only), the base check and bowl
+  placement by image comparison, the wrist camera's hand-eye calibration (OpenCV throughout), and the
+  real recordings as data.
+
+**Done.** `register_overhead.py` now gives MuJoCo the negated offset and, before solving, renders a ball
+on the optical axis and stops if it is not drawn at (cx, cy) (`check_principal_sign`; 329.05, 240.12 for
+329.03, 240.18).
+
+**To decide (Daniel).** Install the corrected pose in `config/overhead_cam_extrinsics.yaml` and in the
+scene's camera together (the sim expert reads the pose from the yaml and the picture from the scene, so
+they must agree), give the scene's camera the real principal point (`principalpixel`, with MuJoCo's
+sign) with the sim's `camera_info` and the expert's scene intrinsics to match, and move the scene's
+bowl to where the corrected camera puts the real one. Sim data recorded before that has the old
+picture geometry.
