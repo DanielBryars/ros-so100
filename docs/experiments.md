@@ -1865,3 +1865,64 @@ the other 11 start too near the bowl).
 | held out by the trainer | every 10th, 14 episodes: places no other episode has |
 
 The pictures are the sim's only: there is no real episode at these places.
+
+**T10** `real_sim_twin_turned_v0_b8_T10` (Modal H100, the T7 recipe as T8; frame cache 699 s, about 20
+steps/s, 68 min): `so100_real_teleop_v0_clean`, `so100_sim_replay_teleop_v0` and
+`so100_sim_replay_teleop_v0_turned` together, 55,058 frames trained (45 real, 36 twin and 130 turned
+episodes; the real frames are 22 % of them, against 56 % for T8). Held out: real 9, 19, 29, 39, twin
+9, 19, 29, 39 and 14 turned. Final training loss 0.0527; held-out error over the three sets together
+8.7, 6.7, 6.3, 6.1 deg at 4k, 20k, 40k and 80k steps. Checkpoint `outputs/train/<run>/final` on the
+Windows machine, the desktop and the Modal volume.
+
+Closed loop in the sim (offline evaluator as E25, a look per 100 actions, 49 trials a cell; in the bowl,
+lifted and touched in brackets):
+
+| policy | demonstrated places | near them | reset area | reset area, pictures 3 ticks old | 14 held-out turned places | demonstrated places, `bench_dark` |
+|---|---|---|---|---|---|---|
+| T7 (real only) | 18 | 17 | 12 | | 3 | 1 |
+| T8 (real + twins) | 43 (46, 49) | 39 (44, 49) | 31 (41, 49) | 29 | 12 | 37 |
+| T10 (real + twins + turned) | 42 (48, 49) | 43 (47, 49) | **42** (45, 49) | 38 | 14 | 31 |
+
+Figure `outputs/sim_t8/t10_area_map.png`. T10 against T8, place by place: reset area 15 gained, 4 lost
+(p = 0.019); demonstrated places 4 and 5; near them 6 and 2; with pictures 3 ticks old 13 and 4
+(p = 0.049). In the reset area T10 delivers 8 of the 10 blocks in the strip by the bowl (y below
+0.03 m; T8 3) and 11 of the 14 that lie more than 20 mm from any demonstrated place (T8 5); 4 blocks
+are pushed and not lifted, 3 lifted and not delivered (T8 8 and 10). A look per 50 actions changes
+nothing for T10 (42 of 49). Already at 20,000 steps: reset area 41, demonstrated places 37.
+
+**T10 in the ROS sim** (as E25, 70 trials, 100 actions per look; `outputs/sim_t8/ros/`): 53 of 70 (T8 45 of
+70). Without the starts against the resting jaws 52 of 65, 80 % (T8 45 of 64, 70 %; Fisher p = 0.23 on
+its own): in the strip by the bowl 14 of 22 (T8 7 of 20), beyond it 38 of 43 (T8 38 of 44).
+
+**On real frames, no arm:**
+
+| | T7 | T8 | T10 |
+|---|---|---|---|
+| open-loop error, real held-out episodes 9, 19, 29, 39 (deg) | 11.0 | 10.2 | 10.8 |
+| open-loop error, real episodes 0 to 3, trained on (deg) | 1.65 | 1.75 | 2.25 |
+| open-loop error, sim twins of 9, 19, 29 (deg) | 21.7 | 12.7 | 12.5 |
+| open-loop error, the 14 held-out turned episodes (deg) | | 5.6 | 3.2 |
+| first plan from the 49 real first frames: told to move off at tick (operator 33) | 34 | 32 | 28 |
+| ... jaws told to close within the plan (operator 2 of 49) | 0 | 1 | 4 |
+| ... where it ends, open: mm from the block (operator 12.7) | 17.4 | 16.6 | 18.7 |
+| ... on the four held-out real frames: mm from the block (operator 13, 4, 18, 31) | 50, 88, 44, 87 | 8, 41, 20, 5 | 30, 48, 38, 42 |
+
+**Reading.**
+- Sim copies of the demonstrations at turned places make the policy better in the sim where no
+  demonstration is: 31 to 42 of 49 over the reset area in the offline evaluator, 70 to 80 % in the ROS
+  sim, and the gain is where T8 was weakest (the strip by the bowl, and places far from a demonstration).
+  At the demonstrated places nothing changes.
+- On real frames T10 is no better than T8 by the measures that need no arm, and on the four held-out
+  real first frames its first reach ends farther from the block (30 to 48 mm against 5 to 41 mm; T7 44
+  to 88 mm). The real frames are a smaller share of what T10 was trained on. Four frames; which of T8
+  and T10 does better on the arm is a question for the bench.
+
+**Not done / open.**
+- T8 and T10 on the real arm (prepared, not run: `~/claude-scratch/policy_real_run.sh <run> <tag> [trials]`,
+  the T7 procedure with the checkpoint as an argument).
+- T10 with the real frames kept at T8's share of each batch: would say whether the small loss on real
+  frames comes from the share. Not run.
+- A turn keeps the block's distance from the pan axis: places nearer to or farther from the base than
+  any demonstration are not covered, and nothing here says whether a place seen only in the sim is
+  learnt for the real arm.
+- One training run per condition, unseeded.
