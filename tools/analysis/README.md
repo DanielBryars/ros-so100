@@ -1,8 +1,8 @@
-One-off analysis scripts behind `docs/experiments.md` E16 to E24 (why a policy trained on the real arm
+One-off analysis scripts behind `docs/experiments.md` E16 to E25 (why a policy trained on the real arm
 fails in the sim, and what was measured on the arm about it). Run from the repo root with the Windows training venv (mujoco, lerobot, torch, scipy); they
 have the dataset root `F:/lerobot_data/danbhf/so100_real_teleop_v0_clean` and the T7 checkpoint written
 in. The maintained tools are `tools/sim_replay.py`, `sim_gap.py`, `sim_look.py`, `sim_look_fit.py`,
-`sim_plate.py` and `sim_policy_eval.py`.
+`sim_plate.py`, `sim_policy_eval.py` and `sim_replay_dataset.py`.
 
 - `replay_grasp_geometry.py`: where the sim gripper is, with the arm at the real measured joint angles,
   when the real gripper closed on the block (needs `outputs/replay/so100_real_teleop_v0_clean_physics/replay.csv`
@@ -61,6 +61,9 @@ in. The maintained tools are `tools/sim_replay.py`, `sim_gap.py`, `sim_look.py`,
 - `policy_timeline.py --panel "<heading>=<traj.npz>" ... --out fig.png`: what the arm does over a trial,
   one column per run: the jaws' height, their distance from the block and the gripper, every trial and
   the median (E24).
+- `sim_twin_check.py <twin repo_id>`: a dataset made by `tools/sim_replay_dataset.py` against the real
+  episodes it was replayed from, as stored: frame counts, actions, joint readings, and contact sheets real
+  against sim from the videos (E25).
 - `jaw_opening.py <folder>`: unloaded jaw opening, real against sim, from overhead photos of the gripper
   held flat.
 - `bench/jaw_view.py <out folder>`, `bench/grip_closed.py`: the two scripts that drove the real follower

@@ -1641,3 +1641,35 @@ policy that uses the joint state, or one that has seen the sim's pictures in tra
 - Which of the rendered arm's features (colour, shading, outline) the policy trips on.
 - Why T7 ignores the state, and whether a T7 trained so that it needs it (pictures augmented, or sim
   and real pictures mixed) carries over: not tried.
+
+## E25. Sim twin of the real teleoperated episodes; T8 (real and sim together) and T9 (sim alone) (9 Dec 2026, evening)
+
+**Asked (Daniel):** "Yes go for it", to the proposal at the end of E24: stop trying to get the real-only
+T7 to work in the sim and train one policy on sim and real pictures together, with the sim
+demonstrations made again in the corrected scene. He is away from the bench; Modal is to be used.
+
+**Dataset `danbhf/so100_sim_replay_teleop_v0`** (`tools/sim_replay_dataset.py`, offline, no ROS; on the
+Windows machine and the Modal volume, not on the Hub). Each of the 49 episodes of
+`so100_real_teleop_v0_clean` is replayed in the scene as it is since 9 Dec (bowl at (0.262, -0.168),
+overhead camera as registered): block where the overhead detector sees it in the episode's first frame,
+arm at the first recorded joint state, the recorded commands through the real driver's limits (1.5 rad/s,
+lag 0.2 rad) as in `tools/sim_replay.py`. Stored per tick: the sim's joint readings and its two pictures
+(`bench` look), and the recorded command as the action. An episode is kept only if the block ends in the
+bowl.
+
+    .venv-train/Scripts/python.exe tools/sim_replay_dataset.py danbhf/so100_real_teleop_v0_clean danbhf/so100_sim_replay_teleop_v0
+
+| | |
+|---|---|
+| kept | 40 of 49 episodes, 10,457 frames (the 40 of E23's replay); left out: source episodes 10, 15, 17, 23, 27, 32, 39, 45, 48 |
+| order | source order, except that source episodes 9, 19 and 29 (held out when T7 was trained) stand at positions 9, 19 and 29, which the trainer holds out; position 39 holds source 47, because source 39 does not deliver in the sim |
+| check (`tools/analysis/sim_twin_check.py`) | frame counts and actions equal to the source in all 40; sim against real joint readings, mean over all frames: 0.9, 1.9, 1.7, 1.0, 0.6 deg and 4.2 deg at the gripper (worst single frame 6.7 deg at the lift, 18 deg at the gripper, which holds the block at 0.31 rad where the real jaws read 0.14) |
+| pictures | contact sheets real against sim from the stored videos, `outputs/sim_replay_ds/twin_ep*.png`. Mean colour of the overhead picture 0.272, 0.256, 0.222 against the real 0.274, 0.260, 0.226; of the wrist picture 0.179, 0.184, 0.150 against the real 0.063, 0.098, 0.029: the real wrist picture is much darker and greener than the rendered one |
+
+The same commands and the same block places in both sets, so a policy trained on both sees each
+demonstration twice, once in each kind of picture.
+
+How close the nine left out are: with the block's start moved by 3 or 6 mm along x and y and its heading
+by 8 deg (75 starts each), source episodes 15, 17, 23, 27 and 32 deliver at 15 to 55 of the 75, the
+nearest 3 mm or 8 deg away; 10 and 48 at 1 or 2; 39 and 45 at none. For comparison source 0 delivers at
+all 75 and source 9 at 56. Not used: the set has the 40 that deliver where the detector puts the block.
