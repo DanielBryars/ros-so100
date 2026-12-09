@@ -1267,8 +1267,8 @@ equally good, which is why the mismatch never showed it. Candidate file, not ins
   pose error cancels in that; the principal point does not: the sim block stood 9.0 px to the -y side
   of the real block, while the sim arm stood 7 to 10 px to the +y side of the real arm. In those
   pictures gripper and block were 16 to 19 px, about 2 cm, from their real places relative to each
-  other. That bears on E16's question (why a policy trained on the real arm fails in the sim) and is
-  to be re-run on the corrected scene.
+  other. That bears on E16's question (why a policy trained on the real arm fails in the sim); run again
+  on the corrected scene below: it changes little.
 - The bowl in the scene stands at y -0.175, chosen so that the rendered picture matched the real one; a
   real thing at that pixel is at y -0.168. The detector's reading of the real bowl, (0.263, -0.200),
   becomes (0.262, -0.183).
@@ -1303,13 +1303,63 @@ on the optical axis and stops if it is not drawn at (cx, cy) (`check_principal_s
 - Today's hover frames through the scene as it stands: lower arm +0.6 px, upper arm -0.1, base -1.5.
 - A block at 40 random places in the reset area, found by the detector in the sim's overhead picture:
   -0.2 mm in x and -1.0 mm in y from where it is (sd 0.2, 0.3), with the scene's intrinsics and with the
-  real ones alike. Before, the sim expert's own chain was as good (-1.1 mm), but the detector with the
-  real intrinsics on a sim picture, as `sim_policy_eval.py` scores with, read 11.4 mm out in y.
+  real ones alike. Before, the sim expert's own chain was as good (-1.1 mm); the detector with the real
+  intrinsics on a sim picture read 11.4 mm out in y, which nothing in the repository did (the sim
+  expert used the scene's intrinsics, the auto-episode node the sim's own block position).
+- The ROS sim with the expert, three episodes on the desktop (`ROS_DOMAIN_ID=57`, so that nothing
+  reached the real cameras' graph; sim stopped afterwards): 3 of 3. The sim's overhead `camera_info` is
+  616.338, 616.316, 329.030, 240.180; the expert reads the bowl at (0.263, -0.168); its wrist look moved
+  the overhead estimate by 6.3 to 7.2 mm, as before the install (6 +- 2).
+- Picture: `outputs/touch_20261209/installed_overlay.png` (`installed_overlay.py`), the scene's arm
+  and bowl outlines on real frames, before and after.
+
+**E16's picture comparison on the corrected scene (`sim_gap.py`, same 351 frames of 8 episodes, T7;
+`outputs/gap_20261209`).** Mean absolute difference between T7's prediction from sim pictures and from
+the real ones, deg over the 6 joints; before is E16's own `rows.npy`, the change is paired by frame
+(+- standard error over the frames, taken as independent).
+
+| look | pictures from the sim | before | now | change |
+|---|---|---|---|---|
+| scene as `so100_sim` renders it | both cameras | 23.65 | 23.72 | +0.07 +- 0.17 |
+| | overhead only | 18.18 | 18.32 | +0.14 +- 0.18 |
+| | wrist only | 13.90 | 13.66 | -0.24 +- 0.13 |
+| bench photo, arm colour 0.60/0.80/0.38, no shadows, headlight 0.3/0 | both cameras | 18.96 | 18.96 | 0.00 +- 0.18 |
+| | overhead only | 11.51 | 10.87 | -0.65 +- 0.16 |
+| | wrist only | 9.09 | 8.86 | -0.22 +- 0.11 |
+
+- The arm drawn 7 to 10 px to the side and the block 9 px the other way were not what makes the sim's
+  overhead picture move the policy: on the plain scene nothing changes, with the bench photo behind it
+  the overhead gap falls by 0.65 of 11.5 deg (reach -0.76 +- 0.19, carry +0.15 +- 0.14, return
+  -1.17 +- 0.48). E16's reading stands: it is how the arm and the background look.
+- The bench photo itself (`scenes/looks/bench_overhead.png`) need not be made again: built again with
+  the corrected scene's silhouettes (`sim_plate.py`, 392 frames) it differs by 0.08 of 255 on average,
+  86 pixels by more than 30, all at the arm's base. Left as it is.
+
+**T7 closed loop on the corrected scene (`sim_policy_eval.py`, the 49 demonstrated block places, as E17;
+`outputs/gap_20261209/closed_loop.log`).**
+
+| look | in the bowl | lifted | touched | before the install (E17) |
+|---|---|---|---|---|
+| `bench` | 16 of 49 | 24 | 34 | 20, 27, 35 |
+| `bench_dark` | 3 of 49 | 43 | 47 | 2, 43, 45 |
+
+No better and, within what 49 trials can tell, no worse. The camera's 16 mm was a real error in every
+overhead reading on the bench; it is not what keeps the policy trained there from working in the sim.
+
+**Bowl back on the mat (9 Dec, 12:09).** Put back by hand against the live outline of where it stood
+(`tools/analysis/bench/bowl_guide.py`, new: the overhead picture with the reference outline, the
+offset in mm and the direction; reference `bowl_ref_20261209.png`, the median of the five frames of
+the morning). The camera had not moved in between: fixed things on the bench agree within 0.4 px
+between the reference and a frame at noon. The guide read within 1 mm while the bowl was held; pressed
+down and let go it rests 2.9 mm from where it stood (2.8, 3.0, 2.9 mm in three frames afterwards,
+`outputs/touch_20261209/placed`): 2.6 mm further from the base and 1.2 mm towards the arm's centre
+line at the rim. The expert's detector reads it at (0.2647, -0.1805), this morning (0.2626, -0.1815).
+The scene's bowl would match it best at (0.2656, -0.1663) (overlap 0.957; 0.945 where the scene has
+it, (0.263, -0.1675)). The scene has not been moved after it: for Daniel to say.
 
 **Not done.**
-- Sim data recorded before today has the old picture geometry; so has the bench photo behind the sim's
-  overhead picture (`scenes/looks/bench_overhead.png`), in the sense that it was masked with the old
-  silhouette. Both to be made again.
+- Sim data recorded before today has the old picture geometry (arm 7 to 10 px, things on the mat
+  5.5 px to the +y side): to be recorded again before it is trained on with real data.
 - A pick on the real arm, to see the wrist look's correction fall by the 17 mm.
 - The wrist camera in the scene is still a bare fovy: its real principal point is 20 px from the centre
   and its lens has barrel distortion. Not touched; the expert on the real arm uses the calibrated

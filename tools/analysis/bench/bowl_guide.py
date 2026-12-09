@@ -60,12 +60,13 @@ class Guide:
             self.recent.clear(); self.since = None; self.state, self.off_mm = 'no bowl in view', None
             return None, False, None
         raw = live['centre'] - self.ref['centre']
-        # a hand over the rim changes the fitted ellipse; clean frames repeat to 0.3 % in the axes and 0.0002 in the
-        # fill, a hand across 60 px of rim (centre 1.4 px out) gives 1.4 % and 0.0025. Further than 10 mm away the
+        # a hand over the rim changes the fitted ellipse; frames of the bowl left alone repeat to 0.3 % in the axes
+        # and 0.0002 in the fill, put down again it came out up to 0.9 % different in the axes; a hand across 60 px
+        # of rim (centre 1.4 px out) gives 1.4 % and 0.0025, which the fill catches. Further than 10 mm away the
         # bowl's picture is a little different anyway and a millimetre does not matter yet.
         near = np.linalg.norm(raw) * MM_PER_PX < 10
         dev = max(abs(a / b - 1) for a, b in zip(sorted(live['axes']), sorted(self.ref['axes'])))
-        if dev < (0.008 if near else 0.03) and abs(fill(live) - fill(self.ref)) < (0.0012 if near else 0.01):
+        if dev < (0.014 if near else 0.03) and abs(fill(live) - fill(self.ref)) < (0.0012 if near else 0.01):
             self.recent.append((now, live['centre']))
         if not self.recent:                              # no clean outline for half a second
             self.since = None; self.state, self.off_mm = 'outline not clean', raw * MM_PER_PX
@@ -110,11 +111,11 @@ class Guide:
             y += dy; cv2.putText(side, s, (16, y), FONT, size, col, thick, cv2.LINE_AA)
 
         if self.state == 'in place':
-            text('IN PLACE', 78, 2.4, GREEN, 5)
+            text('IN PLACE', 72, 2.4, GREEN, 5)
         elif self.state == 'nearly':
-            text('HOLD IT THERE', 78, 2.0, GREEN, 4)
+            text('HOLD IT THERE', 72, 2.0, GREEN, 4)
         elif self.state == 'move':
-            text('MOVE IT', 78, 2.4, AMBER if np.linalg.norm(self.off_mm) <= 3 else WHITE, 5)
+            text('MOVE IT', 72, 2.4, AMBER if np.linalg.norm(self.off_mm) <= 3 else WHITE, 5)
         elif self.state == 'outline not clean':
             text('HANDS CLEAR TO MEASURE', 70, 1.5, AMBER, 3)
         else:
@@ -122,10 +123,10 @@ class Guide:
         if self.off_mm is not None:
             mx, my = -self.off_mm                                    # the move that corrects it, on the screen
             col = colour if clean else GREY
-            text('%4.1f mm %s' % (abs(mx), 'RIGHT' if mx > 0 else 'LEFT'), 62, 1.5, col, 3)
-            text('%4.1f mm %s' % (abs(my), 'DOWN' if my > 0 else 'UP'), 54, 1.5, col, 3)
-            text('%.1f mm from the reference (%.1f px)%s' % (np.linalg.norm(self.off_mm), np.linalg.norm(self.off_mm) / MM_PER_PX, '' if clean else ', not to be trusted'), 40, 0.7, GREY)
-        y = side.shape[0] - 68
+            text('%4.1f mm %s' % (abs(mx), 'RIGHT' if mx > 0 else 'LEFT'), 56, 1.5, col, 3)
+            text('%4.1f mm %s' % (abs(my), 'DOWN' if my > 0 else 'UP'), 50, 1.5, col, 3)
+            text('%.1f mm from the reference (%.1f px)%s' % (np.linalg.norm(self.off_mm), np.linalg.norm(self.off_mm) / MM_PER_PX, '' if clean else ', not to be trusted'), 34, 0.7, GREY)
+        y = side.shape[0] - 58
         text('yellow: where the bowl stood      in place: within %.1f mm' % self.tol, 0, 0.55, GREY, 1)
         text('directions are on this screen; up = towards the wooden edge behind the arm', 24, 0.55, GREY, 1)
         text('q or Esc closes', 24, 0.55, GREY, 1)
