@@ -797,6 +797,10 @@ gives the gravity torque on each joint and the tip's movement per radian of it (
   is not known, so this does not say how much of the 2 cm it accounts for.
 - Not done: any test that changes the load without changing the geometry (added weight, pressing on a
   scale), touches on the bowl side, touches at a second gripper pitch.
+- E18 (9 Dec) repeats the touches with a cleaner protocol on both sides and at four pitches. The heights
+  in the table above stand to within 3-5 mm (E18: 3 mm at 0.18 m, 17 at 0.30, 20 at 0.34); the teleop
+  grasps' sideways term does not (E18: 0.6 mm per 0.1 m of y); and E18 does separate a load-dependent
+  part from a fixed one, which these 14 points could not.
 
 **Jaws.**
 - Grasp reading: the scripted pick reads 0.132 rad on the block (teleoperation: 0.135, E16).
@@ -873,3 +877,180 @@ file and the sim node do not model them (Daniel to decide how). The real jaw ope
 silhouettes at IoU 0.81, the real gripper also appearing some 7 px off and slightly larger than the
 sim's in those photos, which was not followed up. The overhead camera's remaining gap (11.5 deg) is
 the arm's appearance (E16) and is untouched. New sim data with the new defaults has not been recorded.
+
+## E18. Table touches by single-joint sweeps: how far the model stands from the arm, where, and why (9 Dec 2026)
+
+E17's open questions: is the 2 cm between the joint readings and the real tip compliance or a fixed
+error, is it linear in reach, is it the same in every direction. The bowl and the block were taken off
+the mat for this (Daniel, 06:00; five reference frames of the bowl's place in
+`outputs/touch_20261209/ref/`, `tools/analysis/bench/bowl_place.py` compares a live frame with them to
+0.2 px, about 0.2 mm). All data in `outputs/touch_20261209/` on Windows.
+
+**Vertical descents first, and why they were dropped.** The expert's touch test now logs the measured
+and commanded joints at every step and presses on to a fixed fall of the summed shoulder-lift and elbow
+load (`touch_press`, default 0.12) instead of stopping at the contact guards, which had let some touches
+run 25 samples past contact and missed two at 40 deg pitch altogether. Two batches: `b1`, 19 touches with
+the bowl in place (old guards); `b2`, 47 touches with the press limit and the bowl gone (the grid below,
+one pass). Three estimators of the touch on those logs (`tools/analysis/touch_points.py`), each compared
+with the sweep result at the same 43 spots:
+
+| estimator on a vertical descent | against the sweep at the same spot |
+|---|---|
+| elbow load starts to fall (E17's rule) | -1.7 mm (sd 0.8) at reach under 0.27 m (22 spots); beyond that 6 of 21 false, 21 to 35 mm too high |
+| two straight lines fitted to the summed load | +1.8 mm on average, sd 2.9; +10 to +12 mm at (0.18, +/-0.20), +6 to +7 at (0.26, +/-0.12), +5 at 40 deg pitch |
+| two straight lines fitted to the model tip height | +1.5 mm on average, sd 2.8; the same spots off by the same amounts |
+
+The cause: in a vertical descent the shoulder lift's commanded velocity changes sign part-way down (at a
+commanded tip height of about 60 mm for x 0.18 and 0.26 at y 0, 46 mm at (0.26, 0.12), 38 mm at x 0.30).
+Its friction then changes sides: over the next 1.2 to 1.5 deg of travel its position lag swings by about
+1.15 deg (+1.6 to +0.45 deg at x 0.26), its load shifts, and the measured tip closes on the commanded one
+by about 2.5 mm, which is what a touch looks like. Near the base this is over well before the touch; at
+far reach and far to the side it overlaps it.
+
+**Protocol: single-joint sweep (`tools/analysis/bench/sweep_touch.py`, run beside `drive.py` on the
+desktop).** IK puts the open gripper (0.7 rad) at 12 mm above the mat in the model at the wanted x, y and
+pitch; one joint (shoulder lift, or elbow) is backed off until the tip is 45 mm higher; then only that
+joint is driven forward at a constant rate (8 mm/s at the tip, 0.27 mm per 30 Hz sample, 13 to 35 deg of
+travel), every other joint held, until the summed lift and elbow load has gone 0.06 past zero (backstops:
+a fall of 0.22, the joint 5 deg behind, the model tip 30 mm under the mat; none was needed). The way back
+up is recorded too (three times faster). Home between touches. No joint reverses during the sweep, so
+before the touch the lag and both loads are level.
+
+Per sweep (`tools/analysis/sweep_points.py`), all heights of the model by forward kinematics on the
+measured joints:
+- *touch*: where (measured - commanded) tip height leaves its straight line; given for the jaw tip point
+  and for the lowest vertex of the gripper's meshes at that orientation (1.0 to 2.4 mm lower; used below).
+  The corner is where the line through the 45 samples after meets the line through the 80 before; that
+  reads 0.5 to 1 mm high, because the change is fastest at first. Shorter windows locked onto the lift
+  joint's stick-slip steps at far reach (up to 2.8 mm at the tip).
+- the same instant from the summed load's corner, and the *lift-off* corner on the way up.
+- *no load*: while the tip is held, the model tip height is close to a straight line in the swept motor's
+  load, on the way down (residual sd 1.2 mm over the 16 mm it spans; it steepens by 2 to 3 mm towards
+  the pressed end) and on the way up. At zero load the two lines are 6 to 12 mm apart (mean 8.4): the
+  joint's friction, the motor braking on the way down and driving on the way up (free lift-motor load at
+  x 0.30: 0.045 down, 0.120 up). The height at zero load is taken on the line midway.
+  *Give* = touch - no load: the part of the touch height that goes when the mat takes the load off.
+
+**Data: `s1`, 102 sweeps, 51 spots twice, bowl removed, 06:45-07:24.** Shoulder-lift sweeps at 10 deg
+pitch at x 0.18-0.34 by 0.04 and y 0, +/-0.06, +/-0.12 (not (0.34, +0.12)), y +/-0.20 for x 0.18-0.26,
+and (0.14, +/-0.14): 32 spots, azimuth to 48 deg both ways. Elbow sweeps at 9 of them. Shoulder-lift
+sweeps straight ahead at 0 deg (x 0.30), 25 deg (x 0.18-0.34) and 40 deg (x 0.22-0.34). All 102 stopped
+on the load limit. One touch left out (second sweep at (0.34, -0.12): the two corners 7 mm apart).
+
+**Is the touch height sound.**
+- Two sweeps at the same spot: sd 0.15 mm (median difference 0.11 mm).
+- Load corner against encoder corner: -0.14 mm, sd 0.22, over 101 sweeps.
+- Lift-off against touch: median -0.10 mm, half within 0.7 mm (sd 1.4; the retreat is fast).
+- Elbow sweep against shoulder-lift sweep aimed at the same point, 9 spots: +0.05 mm, sd 0.53.
+- Retreating at the sweep's own speed instead (`slow`, 5 sweeps straight ahead): touch within 0.2 mm and
+  no-load height within 0.3 mm of the fast-retreat sweeps: the friction does not depend on that speed.
+
+**Straight ahead, 10 deg pitch (mean of two sweeps; mm).**
+
+| x aimed (m) | 0.18 | 0.22 | 0.26 | 0.30 | 0.34 |
+|---|---|---|---|---|---|
+| reach at the touch (m) | 0.169 | 0.215 | 0.258 | 0.299 | 0.341 |
+| model height at the touch | +1.7 | +5.9 | +10.4 | +15.7 | +18.2 |
+| no load, from the way down / up | +0.4 / -5.8 | +3.3 / -4.2 | +6.5 / -1.5 | +9.9 / +1.8 | +9.9 / +1.5 |
+| no load, midway | -2.8 | -0.6 | +1.9 | +5.1 | +4.7 |
+| give (touch - no load) | 4.5 | 6.6 | 8.6 | 10.6 | 13.5 |
+| readings still moving per commanded mm, tip held: first 25 samples / last 40 | 0.48 / 0.62 | 0.46 / 0.67 | 0.42 / 0.68 | 0.36 / 0.66 | 0.38 / 0.65 |
+| model gravity torque, lift / elbow (N m) | 0.14 / 0.41 | 0.30 / 0.39 | 0.46 / 0.39 | 0.61 / 0.38 | 0.76 / 0.37 |
+
+**Direction (13 pairs of spots at +y and -y, 10 deg pitch).** Touch height +1.33 mm higher on the +y
+side (se 0.21), growing with the distance between the two spots: 5.9 mm per m, a tilt of 0.34 deg about
+the forward axis between the arm's frame and the mat. All of it is in the no-load part (+1.36, se 0.19);
+the give is the same on both sides (-0.02 mm, se 0.11). At equal reach the touch height is otherwise the
+same at every azimuth (figure). The +3.1 mm per 0.1 m of y from the teleop grasps (E17) is not there.
+
+**Pitch (straight ahead; mm).**
+
+| x | touch at 0 / 10 / 25 / 40 deg | no load | give |
+|---|---|---|---|
+| 0.18 | - / +1.7 / -3.0 / - | - / -2.8 / -5.9 / - | - / 4.5 / 2.9 / - |
+| 0.22 | - / +5.9 / +2.3 / -3.0 | - / -0.6 / -3.9 / -7.1 | - / 6.6 / 6.1 / 4.1 |
+| 0.26 | - / +10.4 / +7.3 / +3.9 | - / +1.9 / -1.6 / -4.7 | - / 8.6 / 8.9 / 8.6 |
+| 0.30 | +16.7 / +15.7 / +12.3 / +8.9 | +5.6 / +5.1 / +0.8 / -2.7 | 11.1 / 10.6 / 11.5 / 11.6 |
+| 0.34 | - / +18.2 / +18.8 / +14.7 | - / +4.7 / +3.7 / -0.7 | - / 13.5 / 15.1 / 15.4 |
+
+The touch height falls by 3.5 to 9 mm from 10 to 40 deg at the same place, so it is not a function of
+where the tip is (not a height error of the mat or base, not a tilt, not a shoulder-lift angle error
+alone: those give the same height at every pitch). The change is in the no-load part (1 to 4 mm lower at
+25 deg, 5 to 8 mm lower at 40 deg); the give changes by 2.5 mm or less (3.6 mm or less if the no-load
+height is taken from the way down or the way up alone, falling a little with pitch on the one and rising
+a little on the other).
+
+**Which model fits (`tools/analysis/sweep_fit.py`; residual sd / leave-one-place-out rms, mm; the noise
+is 0.15).** Fixed errors enter as -Jz x angle error or a height; compliance as c x gravity torque x Jz
+with c >= 0, Jz and torque from MuJoCo at the measured joints of each touch.
+
+| fitted to | model | coefficients | resid | l-o-o |
+|---|---|---|---|---|
+| touch, 101 sweeps | line in reach | -16.3 mm + 102.9 mm/m | 2.38 | 2.51 |
+| | plane in x, y | | 4.04 | 4.49 |
+| | compliance at the lift | 0.100 rad/N m | 1.94 | 2.03 |
+| | compliance lift + elbow | 0.095, 0.013 | 1.92 | 2.11 |
+| | angle errors lift, elbow | +7.1, -5.1 deg | 1.20 | 1.28 |
+| | height + angle errors lift, wrist | -9.4 mm, +6.5, -4.7 deg | 1.07 | 1.17 |
+| | the same + side slope | -9.4 mm, 6.0 mm/m, +6.6, -4.7 deg | 0.89 | 1.01 |
+| | the same + compliance at the lift | compliance fitted as 0 | 0.89 | 1.01 |
+| give, 83 lift sweeps | line in reach | -6.3 mm + 59.1 mm/m | 0.65 | 0.69 |
+| | line through zero | | 1.38 | 1.47 |
+| | compliance at the lift | 0.078 | 2.24 | 2.57 |
+| | compliance lift + elbow | 0.048, 0.073 rad/N m | 0.88 | 0.98 |
+| no load, 84 lift sweeps | line in reach | -10.5 mm + 45.4 mm/m | 2.51 | 2.67 |
+| | angle errors lift, elbow, wrist | +3.6, -3.6, -2.3 deg | 1.06 | 1.11 |
+| | height + angle errors lift, wrist | -7.2 mm, +3.3, -5.1 deg | 0.98 | 1.04 |
+| | the same + side slope | -7.3 mm, 6.4 mm/m, +3.3, -5.1 deg | 0.73 | 0.81 |
+
+- From the touch heights alone the fixed-error models fit best and leave nothing for compliance, with
+  angle errors of 5 to 7 deg. That fit is not to be believed on its own: the arm demonstrably gives.
+- The give is a straight line in reach, zero at 0.107 m, and is matched by compliance at two joints: 0.048
+  rad/N m at the shoulder lift (0.7 mm of the give at 0.18 m, 9.8 mm at 0.34 m) and 0.073 at the elbow (a
+  steady 4 mm). It looks elastic: the height-against-load curves are near-straight on the way down and
+  on the way up, with no step where the load changes sign. Slack of a millimetre or two at the tip could
+  hide in their curvature.
+- The no-load part needs fixed errors of 2 to 5 deg in the joints (or the equivalent in the model's
+  geometry) and 0.34 deg of sideways tilt. Which joints is not settled: two different sets fit to 1 mm.
+- The split between give and no-load rests on the midway line. Taking the way down or the way up instead
+  moves 3 to 6 mm from one part to the other (straight ahead at 10 deg: give 1.4 to 8.2 mm from the way
+  down, 7.5 to 16.6 mm from the way up, 0.18 to 0.34 m). Either way the give rises steadily with reach
+  and the no-load part carries the change with pitch.
+
+**Is it the base.** `bench/hover_frames.py`: the arm held clear of the mat at x 0.18, 0.22, 0.26, 0.30,
+0.34 (lift gravity torque 0.14 to 0.76 N m), overhead frames averaged 8 at a time;
+`tools/analysis/frame_shift.py` (correlation search to 0.05 px; it recovers shifts of 0.40, -0.70 and
+-1.30, 2.15 px applied to a frame exactly). The outer part of the base's left wing, never covered by the
+arm: against the frame at 0.18 m, 0.10 px at 0.22 m and 0.05 px or less at 0.26 to 0.34 m. The structure
+behind the lift servo, visible from 0.26 m out: 0.00 px forward, 0.10 px sideways between 0.26 and
+0.34 m. A patch of mat and the wooden edge: 0.00. One pixel is about 1.1 mm there. The base and what stands on it do not move; the
+give is in the arm beyond them. (A first version of the shift measure, phase correlation on upsampled
+crops, returned zero for a frame moved by 0.4 px and was discarded.)
+
+**Figures.** `outputs/touch_20261209/s1/touch_map.png` (touch height over the mat in 3D and against
+reach), `touch_parts.png` (touch, give and no-load against reach; give and no-load by pitch);
+`tools/analysis/sweep_plot.py`.
+
+**What this says about E17's question.**
+- The model stands above the real tip by 2 mm at 0.17 m reach to 16 mm at 0.30 m and 18 to 19 mm at
+  0.34 to 0.36 m (10 deg pitch): about 11 mm per 0.1 m of reach up to 0.30 m, flattening beyond.
+- It is partly compliance, now seen directly: 4.5 mm at 0.17 m rising in a straight line to 13.5 mm at
+  0.34 m is the arm giving under its own weight, at the shoulder lift and elbow, the same on both sides
+  and at every pitch. It is not the mounting.
+- The rest, -3 to +5 mm at 10 deg pitch, 1 to 4 mm lower at 25 deg and 5 to 8 mm lower at 40 deg, is not
+  load: a fixed mismatch between the model and the arm that depends on the pose of the wrist. Its level
+  is uncertain by 3 to 6 mm (joint friction); that it rises with reach and falls with pitch is not.
+- E17's "0.10 rad per N m at the shoulder lift" was the whole touch height forced onto one joint; the
+  give itself is half that there, plus the elbow.
+
+**Not done / open.**
+- A known load: a weight strapped at the wrist-flex axis should add 1.5 mm of give at 0.18 m and 4.6 mm at
+  0.34 m per 100 g if the two compliances are right, and nothing to the no-load height; a fixed error
+  would add nothing at all. Pressing the tip on a kitchen scale would give the force that the motor
+  loads only stand in for. Both need Daniel at the bench.
+- Which fixed errors make up the no-load part (joint zeros against model geometry against the gripper's
+  shape): height alone does not separate them.
+- The expert's IK seeds the pan with the wrong sign (the solution has pan = -azimuth), so its touch test
+  does not converge beyond about 45 deg to the side; the sweeps use `drive.py`'s IK.
+- Nothing of this is in the scene file or the sim node (Daniel to decide how, as in E17). The bowl and
+  block are still off the mat.

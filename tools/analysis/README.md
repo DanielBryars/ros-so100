@@ -1,4 +1,4 @@
-One-off analysis scripts behind `docs/experiments.md` E16 and E17 (why a policy trained on the real arm
+One-off analysis scripts behind `docs/experiments.md` E16 to E18 (why a policy trained on the real arm
 fails in the sim, and what was measured on the arm about it). Run from the repo root with the Windows training venv (mujoco, lerobot, torch, scipy); they
 have the dataset root `F:/lerobot_data/danbhf/so100_real_teleop_v0_clean` and the T7 checkpoint written
 in. The maintained tools are `tools/sim_replay.py`, `sim_gap.py`, `sim_look.py`, `sim_look_fit.py`,
@@ -16,6 +16,22 @@ in. The maintained tools are `tools/sim_replay.py`, `sim_gap.py`, `sim_look.py`,
 - `touch_droop_fit.py "<logs>" [--plot out.png]`: which shape fits those height differences (line or
   curve in reach, sideways term, joint compliance under gravity, fixed angle or height errors), and a
   3D figure of them.
+- `touch_points.py "<logs>" [--csv out.csv] [--trace tag]`: the same touch tests from logs that carry the
+  joints at every step (expert from 9 Dec): three estimators of the touch side by side. E18 shows why
+  none of them is reliable at far reach; kept for the comparison.
+- `bench/sweep_touch.py <out dir> <list file>`: the touch test that replaced it (E18). Lowers the tip by
+  one joint moving one way at a constant rate until the motors' load has reversed, records the way back
+  up, one CSV per touch. List lines: `tag x y pitch_deg [sl|el] [roll]`.
+- `sweep_points.py "<csvs>" [--csv out.csv] [--trace tag]`: per sweep, the model height at the touch (two
+  independent corners), at lift-off, and at zero motor load (way down, way up, midway).
+- `sweep_fit.py <points.csv>`: repeatability, elbow against shoulder sweeps, +y against -y, pitch, and
+  fixed-error against compliance models for the touch height and its two parts.
+- `sweep_plot.py <points.csv> <out dir>`: the two figures of E18.
+- `bench/hover_frames.py <out dir>`, `frame_shift.py <ref.png> <others> --roi name:x0,y0,x1,y1`: overhead
+  frames of the arm held clear of the mat at five reaches, and how far a region of the image moves
+  between frames (to 0.05 px; `--selftest` moves the reference by known amounts).
+- `bench/bowl_place.py <reference.png> <live.png> [overlay.png]`: where the bowl's rim is in a live
+  overhead frame against a reference frame, in mm and as a direction to move it.
 - `jaw_opening.py <folder>`: unloaded jaw opening, real against sim, from overhead photos of the gripper
   held flat.
 - `bench/jaw_view.py <out folder>`, `bench/grip_closed.py`: the two scripts that drove the real follower
