@@ -94,8 +94,10 @@ class Detection:
     studs: bool = True
 
 
-def _components(hsv, lo, hi, min_area):
+def _components(hsv, lo, hi, min_area, close=False):
     mask = cv2.inRange(hsv, np.array(lo), np.array(hi))
+    if close:      # bridge the print of a label before the opening eats what is left between its letters
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
     n, lab, stats, cent = cv2.connectedComponentsWithStats(mask)
     out = []
@@ -138,6 +140,12 @@ class Perception:
             return 'side', 0.0
         g = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
         u, v = int(round(det.pixel[0])), int(round(det.pixel[1]))
+        # one long side face carries a red-printed label: red inside the outline means that face is up
+        # (10 and 19 % of the blob on 10 Dec; at most 1.6 % in 39 pictures of the block lying flat)
+        r = int(max(det.size_px) / 2) + 3
+        w = cv2.cvtColor(bgr[max(0, v - r):v + r, max(0, u - r):u + r], cv2.COLOR_BGR2HSV).reshape(-1, 3).astype(int)
+        if (((w[:, 0] < 12) | (w[:, 0] > 168)) & (w[:, 1] > 90) & (w[:, 2] > 80)).sum() > 0.05 * max(1, det.area_px):
+            return 'side', 0.0
         x0, y0 = max(0, u - 50), max(0, v - 50)
         win = g[y0:v + 50, x0:u + 50]
         _, th = cv2.threshold(win, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
@@ -172,7 +180,12 @@ class Perception:
         ppm = self.cam.pixels_per_metre(z)
         expect = DUPLO_LENGTH * DUPLO_WIDTH * ppm * ppm
         best = None
-        for i, lab, st, c in _components(hsv, *self.block_hsv, min_area=int(0.3 * expect)):
+        comps = _components(hsv, *self.block_hsv, min_area=int(0.3 * expect))
+        if not any(self._block_like(lab, i, st, c, z, expect, exclude_xy, exclude_radius) for i, lab, st, c in comps):
+            # nothing: the block may lie on its side with its labelled face up (red print on white, 10 Dec),
+            # which the white mask breaks into pieces. Look again with the gaps closed
+            comps = _components(hsv, *self.block_hsv, min_area=int(0.3 * expect), close=True)
+        for i, lab, st, c in comps:
             p, yaw, (long, short) = _world_rect(self.cam, lab, i, c, z)
             if p is None or not self.in_workspace(p):
                 continue
@@ -192,6 +205,14 @@ class Perception:
                     det.upright, det.width, det.height, det.studs = False, DUPLO_HEIGHT, DUPLO_WIDTH, False
                 best = (score, det)
         return best[1] if best else None
+
+    def _block_like(self, lab, i, st, c, z, expect, exclude_xy, exclude_radius):
+        p, yaw, (long, short) = _world_rect(self.cam, lab, i, c, z)
+        if p is None or not self.in_workspace(p):
+            return False
+        if exclude_xy is not None and np.linalg.norm(p[:2] - exclude_xy) < exclude_radius:
+            return False
+        return 0.25 * expect <= st[cv2.CC_STAT_AREA] <= 2.0 * expect and short > 0 and 1.3 <= long / short <= 3.8
 
     def find_bowl(self, bgr):
         """Largest blue blob inside the workspace; its centroid at table height."""
