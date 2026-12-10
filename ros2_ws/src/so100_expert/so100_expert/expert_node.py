@@ -103,6 +103,7 @@ class Expert(Node):
         self.robot_reset = p('robot_reset', False).value    # between episodes, pick the block out of the bowl and put it down at a random spot (not recorded)
         self.reset_area = p('reset_area', [0.17, 0.30, -0.05, 0.20]).value   # x0 x1 y0 y1 (m) for the random spot
         self.reset_to = p('reset_to', [0.0, 0.0, 0.0]).value   # non-zero x, y (m) and block yaw (deg): the reset puts the block there instead of at a random spot
+        self.reset_lead = p('reset_lead', 0.028).value      # with reset_to: how far along the jaw heading the block comes to lie from where the fixed jaw tip is sent (half its width and the grasp margin; 26 and 32 mm measured on 10 Dec)
         self.bowl_floor_z = p('bowl_floor_z', 0.01).value   # height of the bowl's floor the block rests on (the descent stops on contact anyway)
         self.bowl_pick_pitch_deg = p('bowl_pick_pitch_deg', 0.0).value   # gripper straight down for the in-bowl pick: the wrist camera bracket stays over the bowl's middle
         self.bowl_look = p('bowl_look', True).value         # wrist look before the in-bowl grasp. Off for a while on 3 Dec (the bowl's shiny interior passed as the block); back on with the silhouette prior, since the overhead estimate alone put the jaw on the block 2 of 5 times (the floor height is a guess and curved)
@@ -1031,8 +1032,12 @@ class Expert(Node):
         given = bool(self.reset_to[0] or self.reset_to[1])
         for attempt in range(1 if given else 30):
             if given:      # the jaws close across the block's width: their heading is a quarter turn from its long side
-                xy = np.array(self.reset_to[:2], float)
+                spot = np.array(self.reset_to[:2], float)
                 heading = math.radians(self.reset_to[2]) + math.pi / 2
+                r0 = self.kin.roll_for_heading([*spot, DUPLO_HEIGHT / 2], pitch, heading)
+                self.kin.ik([*spot, 0.004], pitch, r0, GRIPPER_CLOSED, seed=q_lift)
+                h0 = self.kin.jaw_heading()      # the heading asked for or its opposite, whichever the wrist reaches
+                xy = spot - self.reset_lead * np.array([math.cos(h0), math.sin(h0)])     # the tip goes here, the block's middle to the spot
             else:
                 xy = np.array([self.rng.uniform(x0, x1), self.rng.uniform(y0, y1)])
                 if np.linalg.norm(xy - bowl.xy) < self.bowl_radius + 0.08:
@@ -1082,7 +1087,8 @@ class Expert(Node):
         q_up, _ = self.kin.ik([*xy_up, self.carry_z], pitch, roll2, self.open_angle, seed=q)
         self.move(q_up, speed=speed, floor=-0.02)
         self.move(self.home, speed=speed)
-        self.log.info('reset: block put down near (%.3f, %.3f) heading %.0f deg, released at tip z %.3f%s' % (xy[0], xy[1], math.degrees(heading), z, self.truth_note()))
+        at = spot if given else xy
+        self.log.info('reset: block put down near (%.3f, %.3f) heading %.0f deg, released at tip z %.3f%s' % (at[0], at[1], math.degrees(heading), z, self.truth_note()))
         self.show(self.dbg_overhead, self.fresh_image(), 'reset%03d_after' % n)
 
     def run(self):
