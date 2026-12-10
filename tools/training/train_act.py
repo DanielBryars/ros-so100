@@ -53,6 +53,9 @@ def parse_args():
     p.add_argument('--amp', action='store_true', help='bfloat16 autocast for the forward pass (about twice the speed when GPU-bound; validate the checkpoint)')
     p.add_argument('--frame_cache', default=None, help='directory built by frame_cache.py: read pre-decoded frames instead of decoding video')
     p.add_argument('--val_every', type=int, default=10, help='hold out every Nth episode of each dataset for validation (0: train on everything)')
+    p.add_argument('--hold', action='append', default=[], help="more held-out episodes, scored with the every-Nth ones: 'repo=3,7' (repo as given or its last path part; repeat the option or join with ';')")
+    p.add_argument('--drop', action='append', default=[], help='episodes neither trained on nor scored, same form as --hold')
+    p.add_argument('--dataset_weights', default=None, help='share of the training draws taken from each dataset, comma-separated in dataset order (default: by frame count); frames are drawn with replacement')
     p.add_argument('--val_freq', type=int, default=2000, help='steps between validation passes')
     p.add_argument('--val_samples', type=int, default=512, help='held-out frames per validation pass (evenly spaced, the same ones every time)')
     p.add_argument('--no_tensorboard', action='store_true', help='do not write TensorBoard event files to <output_dir>/tb')
@@ -75,6 +78,20 @@ def episode_spans(repo_ids, metas, dataset, frame_cache):
                 spans.append((k, int(e), base + int(a), base + int(b)))
         base += m.total_frames
     return spans
+
+
+def episode_lists(texts, repo_ids):
+    """['repo=1,2;other=5', ...] -> {dataset number: {episodes}}"""
+    out = {}
+    for part in (s.strip() for t in texts for s in t.split(';')):
+        if not part:
+            continue
+        name, _, eps = part.partition('=')
+        ks = [k for k, r in enumerate(repo_ids) if name.strip() in (r, r.split('/')[-1])]
+        if len(ks) != 1:
+            sys.exit(f'{name!r} names {len(ks)} of the datasets {repo_ids}')
+        out.setdefault(ks[0], set()).update(int(e) for e in eps.split(',') if e.strip())
+    return out
 
 
 @torch.no_grad()
@@ -205,13 +222,28 @@ def main():
     # hold out whole episodes (every Nth of each dataset); normalisation stats still cover all of them
     spans = episode_spans(repo_ids, metas, dataset, args.frame_cache)
     assert spans[-1][3] == len(dataset), (spans[-1], len(dataset))
-    held = [sp for sp in spans if args.val_every > 0 and sp[1] % args.val_every == args.val_every - 1]
-    val_loader, val_episodes = None, {}
+    hold, drop = episode_lists(args.hold, repo_ids), episode_lists(args.drop, repo_ids)
+    for what, lists in (('--hold', hold), ('--drop', drop)):
+        for k, eps in lists.items():
+            missing = eps - {e for kk, e, _, _ in spans if kk == k}
+            if missing:
+                sys.exit(f'{what}: {repo_ids[k]} has no episodes {sorted(missing)}')
+    held = [sp for sp in spans if (args.val_every > 0 and sp[1] % args.val_every == args.val_every - 1) or sp[1] in hold.get(sp[0], ())]
+    dropped = [sp for sp in spans if sp[1] in drop.get(sp[0], ()) and sp not in held]
+    val_loader, val_episodes, dropped_episodes = None, {}, {}
     train_set = dataset
+    keep = np.ones(len(dataset), bool)
+    for k, e, a, b in dropped:
+        keep[a:b] = False
+        dropped_episodes.setdefault(repo_ids[k], []).append(e)
+    if dropped:
+        print(f'dropped (not trained on, not scored): {dropped_episodes}, {int((~keep).sum())} frames')
     if held:
         held_frames = np.concatenate([np.arange(a, b) for _, _, a, b in held])
-        keep = np.ones(len(dataset), bool); keep[held_frames] = False
+        keep[held_frames] = False
+    if not keep.all():
         train_set = torch.utils.data.Subset(dataset, np.where(keep)[0].tolist())
+    if held:
         pick = held_frames[np.linspace(0, len(held_frames) - 1, min(args.val_samples, len(held_frames))).astype(int)]
         nw = 0 if args.frame_cache else min(2, args.num_workers)
         val_loader = torch.utils.data.DataLoader(torch.utils.data.Subset(dataset, pick.tolist()), batch_size=args.batch_size,
@@ -219,7 +251,22 @@ def main():
         for k, e, _, _ in held:
             val_episodes.setdefault(repo_ids[k], []).append(e)
         print(f'validation: {len(held)} held-out episodes {val_episodes}, {len(held_frames)} frames, {len(pick)} scored each pass; training on {len(train_set)} frames')
-    loader = torch.utils.data.DataLoader(train_set, batch_size=args.batch_size, shuffle=True, drop_last=True,
+    # frames trained on per dataset; with --dataset_weights, draw each dataset at its given share
+    of = np.zeros(len(dataset), int)
+    for k, _, a, b in spans:
+        of[a:b] = k
+    of = of[keep]
+    train_frames = np.bincount(of, minlength=len(repo_ids))
+    shares, sampler = (train_frames / train_frames.sum()), None
+    if args.dataset_weights:
+        w = np.array([float(x) for x in args.dataset_weights.split(',')])
+        if len(w) != len(repo_ids) or (w < 0).any() or (w[train_frames == 0] > 0).any():
+            sys.exit(f'--dataset_weights needs {len(repo_ids)} shares, none for a dataset with no training frames')
+        shares = w / w.sum()
+        sampler = torch.utils.data.WeightedRandomSampler(torch.as_tensor(shares[of] / train_frames[of], dtype=torch.double),
+                                                         num_samples=len(of), replacement=True)
+    print('training frames ' + ', '.join(f"{r.split('/')[-1]} {n} ({100 * sh:.1f} % of the draws)" for r, n, sh in zip(repo_ids, train_frames, shares)))
+    loader = torch.utils.data.DataLoader(train_set, batch_size=args.batch_size, shuffle=sampler is None, sampler=sampler, drop_last=True,
                                          num_workers=args.num_workers, pin_memory=device.type != 'cpu',
                                          persistent_workers=args.num_workers > 0)
 
@@ -253,7 +300,8 @@ def main():
         'state_names': state_names, 'action_names': meta.features['action'].get('names'),
         'action_dim': output_features['action'].shape[0], 'chunk_size': args.chunk_size,
         'model_type': 'act_resnet18', 'lr': args.lr, 'weight_decay': args.weight_decay, 'batch_size': args.batch_size,
-        'steps': args.steps, 'seed': args.seed, 'amp': args.amp, 'val_episodes': val_episodes, 'train_frames': len(train_set),
+        'steps': args.steps, 'seed': args.seed, 'amp': args.amp, 'val_episodes': val_episodes, 'dropped_episodes': dropped_episodes, 'train_frames': len(train_set),
+        'train_frames_per_dataset': dict(zip(repo_ids, train_frames.tolist())), 'draw_share_per_dataset': dict(zip(repo_ids, np.round(shares, 4).tolist())),
         'scene': SCENE, 'urdf': URDF, 'ros_so100_commit': git_commit(), 'lerobot_version': lerobot.__version__,
         'torch_version': torch.__version__, 'command': ' '.join(sys.argv), 'started': datetime.now().isoformat(timespec='seconds'),
     }
