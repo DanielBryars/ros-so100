@@ -104,6 +104,9 @@ class Expert(Node):
         self.reset_area = p('reset_area', [0.17, 0.30, -0.05, 0.20]).value   # x0 x1 y0 y1 (m) for the random spot
         self.reset_to = p('reset_to', [0.0, 0.0, 0.0]).value   # non-zero x, y (m) and block yaw (deg): the reset puts the block there instead of at a random spot
         self.move_block = p('move_block', False).value      # with reset_to: an episode puts the block down at that place instead of in the bowl (table to table; never recorded)
+        self.place_tol = p('place_tol', 0.0).value          # > 0: after a put-down the overhead camera checks where the block lies; farther than this (m) from its place it is picked up again where the jaws let go and put down shifted by the miss
+        self.place_tries = p('place_tries', 2).value        # at most this many such corrections per put-down
+        self.place_yaw_tol_deg = p('place_yaw_tol_deg', 15.0).value   # ... or turned by more than this from the heading asked for
         self.reset_lead = p('reset_lead', 0.028).value      # with reset_to: how far along the jaw heading the block comes to lie from where the fixed jaw tip is sent (half its width and the grasp margin; 26 and 32 mm measured on 10 Dec)
         self.bowl_floor_z = p('bowl_floor_z', 0.01).value   # height of the bowl's floor the block rests on (the descent stops on contact anyway)
         self.bowl_pick_pitch_deg = p('bowl_pick_pitch_deg', 0.0).value   # gripper straight down for the in-bowl pick: the wrist camera bracket stays over the bowl's middle
@@ -120,7 +123,8 @@ class Expert(Node):
         self.truth_topic = p('truth_topic', '').value       # sim: PointStamped with the block's true pose; verifies the drop instead of the image
 
         self.kin = Kinematics(self.scene)
-        self.per = Perception(Camera(self.extrinsics, self.camera_info or None))
+        ws = p('workspace', [0.10, 0.42, -0.33, 0.33]).value   # x0 x1 y0 y1 (m): where the overhead detector accepts the block and the bowl. Wider (from x = 0) to fetch a block left beside the base
+        self.per = Perception(Camera(self.extrinsics, self.camera_info or None), workspace=((ws[0], ws[1]), (ws[2], ws[3])))
         self.rng = random.Random(self.seed or None)
         self.wcam = WristCamera(self.wrist_info) if (self.servo and self.wrist_info) else None
         import mujoco
@@ -1038,6 +1042,23 @@ class Expert(Node):
         self.put_down(plan, 'reset')
         self.show(self.dbg_overhead, self.fresh_image(), 'reset%03d_after' % n)
 
+    def roll_near(self, xy, pitch, jaw_heading, seed=None):
+        """(wrist roll, the jaw heading it gives) with the jaw tip at xy: of the two rolls that line the
+        jaws up with the heading (kin.roll_for_heading takes the smaller, which changes sides from one
+        place to the next), the one that points them along it and not against it, when the wrist has it."""
+        p3 = [xy[0], xy[1], DUPLO_HEIGHT / 2]
+        r = self.kin.roll_for_heading(p3, pitch, jaw_heading)
+        best = None
+        for c in (r, r + math.pi, r - math.pi):
+            if abs(c) > ROLL_MAX:
+                continue
+            self.kin.ik(p3, pitch, c, GRIPPER_CLOSED, seed=seed)
+            h = self.kin.jaw_heading()
+            miss = abs(np.angle(np.exp(1j * (h - jaw_heading))))
+            if best is None or miss < best[0] - 1e-3:
+                best = (miss, c, h)
+        return best[1], best[2]
+
     def put_down_plan(self, bowl, seed):
         """Where the held block goes down: the given place (reset_to) or a random reachable spot in
         reset_area clear of the bowl, with a random heading. Returns (at, xy, heading, roll, z_above,
@@ -1057,13 +1078,18 @@ class Expert(Node):
                 r0 = self.kin.roll_for_heading([*at, DUPLO_HEIGHT / 2], pitch, heading)
                 self.kin.ik([*at, 0.004], pitch, r0, GRIPPER_CLOSED, seed=seed)
                 h0 = self.kin.jaw_heading()      # the heading asked for or its opposite, whichever the wrist reaches
-                xy = at - self.reset_lead * np.array([math.cos(h0), math.sin(h0)])     # the tip goes here, the block's middle to the place
+                for _ in range(2):               # the tip goes a lead short of the place, the jaws the same way round there
+                    xy = at - self.reset_lead * np.array([math.cos(h0), math.sin(h0)])
+                    roll2, h_act = self.roll_near(xy, pitch, h0, seed)
+                    if abs(np.angle(np.exp(1j * (h_act - h0)))) < 0.3:
+                        break
+                    h0 = h_act
             else:
                 xy = at = np.array([self.rng.uniform(x0, x1), self.rng.uniform(y0, y1)])
                 if np.linalg.norm(xy - bowl.xy) < self.bowl_radius + 0.08:
                     continue
                 heading = self.rng.uniform(-math.pi, math.pi)
-            roll2 = self.kin.roll_for_heading([*xy, DUPLO_HEIGHT / 2], pitch, heading)
+                roll2 = self.kin.roll_for_heading([*xy, DUPLO_HEIGHT / 2], pitch, heading)
             z_above = self.carry_z
             q_above, err = self.kin.ik([*xy, z_above], pitch, roll2, GRIPPER_CLOSED, seed=seed)
             while given and err > 0.0015 and z_above > 0.115:
@@ -1079,11 +1105,10 @@ class Expert(Node):
             return at, xy, heading, roll2, z_above, q_above
         raise Failure('(%.3f, %.3f) cannot be reached' % (xy[0], xy[1]) if given else 'no reachable spot in reset_area')
 
-    def put_down(self, plan, what):
-        """Carry the held block to the planned place, lower it to the table, let go and go home."""
-        at, xy, heading, roll2, z_above, q_above = plan
+    def lower_and_release(self, xy, roll2, z_above, q_above):
+        """Carry the held block over xy, lower it until it meets the table and open. Returns the pose and
+        the tip height at which the jaws let go."""
         pitch = self.pitch_deg
-        speed = self.speed
         self.move(q_above, speed=self.carry_speed, floor=-0.01)
         q, z = self.descend(xy, z_above, -0.02, pitch, roll2, GRIPPER_CLOSED)
         if self.last_contact[0] is not None and self.tip_z_measured() > 0.015:
@@ -1100,19 +1125,108 @@ class Expert(Node):
             q, _ = self.kin.ik([*xy, z], pitch, roll2, GRIPPER_CLOSED, seed=q)
             self.hold(q, 0.2)
         self.set_gripper(q, self.open_angle, until_still=True)
-        self.kin.set(q)
-        h2 = self.kin.jaw_heading()
-        xy_up = xy + self.release_step * np.array([math.cos(h2), math.sin(h2)])
-        q_side, err = self.kin.ik([*xy_up, z + 0.010], pitch, roll2, self.open_angle, seed=q)
-        if err < 0.005:
-            self.move(q_side, speed=speed, floor=-0.02)
-        else:
-            xy_up = xy
-        q_up, _ = self.kin.ik([*xy_up, self.carry_z], pitch, roll2, self.open_angle, seed=q)
-        self.move(q_up, speed=speed, floor=-0.02)
-        self.move(self.home, speed=speed)
-        self.sleep(0.3)
-        self.log.info('%s: block put down near (%.3f, %.3f) heading %.0f deg, released at tip z %.3f%s' % (what, at[0], at[1], math.degrees(heading), z, self.truth_note()))
+        return q, z
+
+    def put_down(self, plan, what):
+        """Carry the held block to the planned place, lower it to the table, let go and go home.
+
+        With place_tol > 0 the overhead camera then checks where the block lies. Where in the jaws the
+        block is held along its length is not known to better than 2 to 3 cm (10 Dec: the put-downs
+        missed by 5 to 29 mm, nearly all of it across the jaws), but the overhead camera sees where it
+        ended. So a block that lies too far from its place is picked up again blind, exactly where the
+        jaws let go of it: it then sits in them as it did before, and put down with the jaw tip shifted
+        by the miss it lands on its place."""
+        at, xy, heading, roll2, z_above, q_above = plan
+        pitch = self.pitch_deg
+        speed = self.speed
+        tries = self.place_tries if self.place_tol > 0 else 0
+        want_yaw = heading - math.pi / 2      # the block's long side; the jaw heading below changes with the corrections
+        for go in range(tries + 1):
+            q, z = self.lower_and_release(xy, roll2, z_above, q_above)
+            self.kin.set(q)
+            h_rel = self.kin.jaw_heading()
+            xy_up = xy + self.release_step * np.array([math.cos(h_rel), math.sin(h_rel)])
+            q_side, err = self.kin.ik([*xy_up, z + 0.010], pitch, roll2, self.open_angle, seed=q)
+            if err < 0.005:
+                self.move(q_side, speed=speed, floor=-0.02)
+            else:
+                xy_up = xy
+            q_up, _ = self.kin.ik([*xy_up, self.carry_z], pitch, roll2, self.open_angle, seed=q)
+            self.move(q_up, speed=speed, floor=-0.02)
+            self.move(self.home, speed=speed)
+            self.sleep(0.3)
+            self.log.info('%s: block put down near (%.3f, %.3f) heading %.0f deg, released at tip z %.3f%s' % (what, at[0], at[1], math.degrees(heading), z, self.truth_note()))
+            if not tries:
+                return
+            img = self.fresh_image()
+            bowl = self.find_bowl(img)
+            blk = self.per.find_block(img, exclude_xy=bowl.xy if bowl else None, exclude_radius=self.bowl_radius + 0.03)
+            if blk is None:
+                self.log.warning('%s: block not seen on the table after the put-down' % what)
+                return
+            miss = blk.xy - at
+            turned = (blk.yaw - want_yaw + math.pi / 2) % math.pi - math.pi / 2     # the block looks the same turned half round
+            near = np.linalg.norm(miss) <= self.place_tol and abs(turned) <= math.radians(self.place_yaw_tol_deg)
+            self.log.info('%s: block lies at (%.3f, %.3f) yaw %.0f deg: %.0f mm from its place, turned %.0f deg%s' % (
+                what, blk.xy[0], blk.xy[1], math.degrees(blk.yaw), np.linalg.norm(miss) * 1000, math.degrees(turned),
+                '' if near else '; left there' if go == tries else '; picking it up again'))
+            if near or go == tries:
+                return
+            # back to where the jaws let go, the fixed jaw a margin clear of the block's side as for any
+            # grasp; closing pushes the block against it again
+            along = np.array([math.cos(h_rel), math.sin(h_rel)])
+            xy_g = xy - self.grasp_margin * along
+            q_g, err = self.kin.ik([*xy_g, z_above], pitch, roll2, self.open_angle, seed=q_above)
+            if err > 0.003:
+                self.log.warning('%s: cannot get back over the block (%.1f mm); left there' % (what, err * 1000))
+                return
+            self.move(q_g, speed=speed)
+            # to the table and 4 mm back up before closing, as for any grasp: closed with the tip on the
+            # table the block's bottom is level with the tip, the next put-down presses the jaws into the
+            # table and the block is shoved aside as they let go (sim, 10 Dec: 11 mm became 17 and 25)
+            q, zg = self.descend(xy_g, z_above, z - 0.02, pitch, roll2, self.open_angle)
+            if self.last_contact[0] is not None:
+                z_meas = self.tip_z_measured()
+                zg = (zg if z_meas > zg else z_meas) + 0.004
+                q, _ = self.kin.ik([*xy_g, zg], pitch, roll2, self.open_angle, seed=q)
+                self.hold(q, 0.2)
+            q = self.set_gripper(q, GRIPPER_CLOSED, until_still=True)
+            grip = float(self.q[5])
+            if not (self.closed_on_air < grip < self.grip_max):
+                self.set_gripper(q, self.open_angle, 0.4)
+                self.move(q_g, speed=speed, floor=-0.02)
+                self.move(self.home, speed=speed)
+                raise Failure('%s: picking the block up again %s (gripper %.3f rad)' % (what, 'closed on air' if grip <= self.closed_on_air else 'closed on more than the block', grip))
+            q_lift, _ = self.kin.ik([*xy_g, z_above], pitch, roll2, GRIPPER_CLOSED, seed=q)
+            self.move(q_lift, speed=self.carry_speed, floor=-0.02)
+            if float(self.q[5]) <= self.closed_on_air:
+                self.move(self.home, speed=speed)
+                raise Failure('%s: the block slipped out when picked up again (gripper %.3f rad when closed)' % (what, grip))
+            self.log.info('%s: picked up again where it was let go (gripper %.3f rad)%s' % (what, float(self.q[5]), self.truth_note()))
+            # the block landed at blk.xy with the tip at xy: it will land the same way off the tip again,
+            # turned with the jaws if their heading changes
+            off = blk.xy - xy
+            heading2 = heading - turned if abs(turned) > math.radians(self.place_yaw_tol_deg) / 2 else heading
+            h_want = h_rel + (heading2 - heading)
+            for _ in range(2):
+                d = h_want - h_rel
+                xy2 = at - np.array([[math.cos(d), -math.sin(d)], [math.sin(d), math.cos(d)]]) @ off
+                r2, h_act = self.roll_near(xy2, pitch, h_want, q_lift)
+                if abs(np.angle(np.exp(1j * (h_act - h_want)))) < 0.3:
+                    break
+                h_want = h_act      # here the wrist only has the jaws the other way round: the block's offset turns with them
+            z2 = self.carry_z
+            q2, err = self.kin.ik([*xy2, z2], pitch, r2, GRIPPER_CLOSED, seed=q_lift)
+            while err > 0.0015 and z2 > 0.115:
+                z2 -= 0.01
+                q2, err = self.kin.ik([*xy2, z2], pitch, r2, GRIPPER_CLOSED, seed=q_lift)
+            q_down, err_down = self.kin.ik([*xy2, 0.004], pitch, r2, GRIPPER_CLOSED, seed=q2)
+            if err > 0.0015 or err_down > 0.0015 or self.kin.check(q_down, -0.01):
+                self.log.warning('%s: the corrected put-down at (%.3f, %.3f) is out of reach; putting the block back where it lay' % (what, xy2[0], xy2[1]))
+                xy, q_above = xy_g, q_lift      # straight down again; one more look, no more corrections
+                tries = go + 1
+                continue
+            xy, heading, roll2, z_above, q_above = xy2, heading2, r2, z2, q2
 
     def run(self):
         self.log.info('scene %s' % self.scene)

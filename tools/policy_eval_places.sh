@@ -13,12 +13,14 @@
 #   -> teleop relay on (the follower goes to the leader's rest pose) -> a still block on the table
 #   -> relay off -> policy for 450 ticks, filmed from overhead (<prefix>_trial.mp4) -> relay on
 #   -> overhead scoring as policy_eval_teleop.sh.
-# The block is put down up to three times, until it lies within TOL_MM of its place: a block picked out of
-# the bowl is held anywhere along its length and lands up to 3 cm off (10 Dec), one picked off the table
-# is held by its middle; a move that still misses is repeated aimed off by its miss. Every put-down is
-# listed in placements.csv. If the block is still elsewhere the trial is run from where it lies
-# (placed = 0), or skipped if it is in the bowl. If the overhead camera finds the block neither on the
-# table nor in the bowl (lost from a policy's jaws it can end outside the picture), the wrist camera looks around
+# Where in the jaws the block is held along its length is not known to better than 2 to 3 cm, and it is
+# put down off by that much (10 Dec). So the expert checks every put-down from overhead and, when the
+# block lies more than TOL_MM from its place, picks it up again exactly where the jaws let go and puts it
+# down shifted by the miss (place_tol; up to two corrections, and the whole thing is tried twice). Every
+# put-down attempt is a row of placements.csv. If the block is still elsewhere the trial is run from where
+# it lies (placed = 0), or skipped if it is in the bowl. A block the policy left beside the base, outside
+# the detector's usual workspace (x from 0.10 m), is fetched with the workspace widened. If the overhead
+# camera finds the block nowhere (it can end outside the picture), the wrist camera looks around
 # (tools/look_around.py) and the run stops with where it lies, unless that brought it back into view.
 # Every wait is bounded. Leaves the relay on and the follower at the leader's rest pose, or holding at
 # the expert's home pose after a stop: stop the relay and park the follower afterwards.
@@ -29,27 +31,31 @@ cd ~/git/ros-so100
 PY=$HOME/venvs/so100/bin/python
 OUT=${OUT:-$HOME/claude-scratch/places_eval_${TAG}_$(date +%Y%m%d_%H%M%S)}; mkdir -p "$OUT"
 CSV=$OUT/trials.csv; TOL_MM=${TOL_MM:-10}
-[ -f "$OUT/placements.csv" ] || echo "place,policy,go,how,target_x,target_y,target_yaw_deg,aim_x,aim_y,block_x,block_y,block_yaw_deg,miss_mm" > "$OUT/placements.csv"
+PTOL=$(awk -v t="$TOL_MM" 'BEGIN{printf "%.4f", 0.8*t/1000}')      # the expert corrects to a little inside the tolerance
+WIDE="0.0,0.44,-0.36,0.35"      # the mat in the overhead picture, from the base outward (x0,x1,y0,y1)
+[ -f "$OUT/placements.csv" ] || echo "place,policy,go,how,target_x,target_y,target_yaw_deg,put_downs,block_x,block_y,block_yaw_deg,miss_mm" > "$OUT/placements.csv"
 [ -f "$CSV" ] || echo "place,policy,target_x,target_y,target_yaw_deg,placed,block_x,block_y,block_yaw_deg,after_on_table,in_bowl_px_before,in_bowl_px_after,ticks,success" > "$CSV"
 say() { for w in "$@"; do pw-play "$HOME/.cache/so100_cues/$w.wav" 2>/dev/null; done; }
 grab() { (cd ~/claude-scratch && timeout 20 python3 grab_frame.py /overhead_cam/image_raw "$1" > /dev/null 2>&1); }
-score() {      # -> block x, y, yaw on the table (- if none) and the bright pixels in the bowl
-  "$PY" - "$1" <<PYEOF 2>/dev/null | grep -v -i warn
+score() {      # picture [workspace x0,x1,y0,y1] -> block x, y, yaw on the table (- if none) and the bright pixels in the bowl
+  "$PY" - "$1" "${2:-}" <<PYEOF 2>/dev/null | grep -v -i warn
 import sys, math
 sys.path.insert(0, 'ros2_ws/src/so100_expert')
 import cv2
 from so100_expert.perception import Perception, Camera, DUPLO_HEIGHT
 per = Perception(Camera('ros2_ws/src/so100_telemetry/config/overhead_cam_extrinsics.yaml'))
 img = cv2.imread(sys.argv[1]); bowl = per.find_bowl(img)
+if sys.argv[2]:
+    w = [float(v) for v in sys.argv[2].split(',')]; per.workspace = ((w[0], w[1]), (w[2], w[3]))
 blk = per.find_block(img, exclude_xy=bowl.xy if bowl else None, exclude_radius=0.13)
 inb = per.find_block_in_bowl(img, bowl.xy, 0.10, 0.02 + DUPLO_HEIGHT) if bowl else None
 print('%s %s %s %s' % (*((round(float(blk.xy[0]), 3), round(float(blk.xy[1]), 3), round(math.degrees(blk.yaw))) if blk else ('-', '-', '-')), inb.area_px if inb else 0))
 PYEOF
 }
-look() { local f=$1; rm -f "$f"; grab "$f"; set -- $(score "$f"); BX=${1:--}; BY=${2:--}; BYAW=${3:--}; INB=${4:-0}; }
+look() { local f=$1 w=${2:-}; rm -f "$f"; grab "$f"; set -- $(score "$f" "$w"); BX=${1:--}; BY=${2:--}; BYAW=${3:--}; INB=${4:-0}; }
 relay_off() { pkill -TERM -f "ros2 launch so100_lerobot teleop_real"; pkill -TERM -f "so100_sim/teleop_relay"; sleep 1; }
 relay_on() { setsid nohup ros2 launch so100_lerobot teleop_real.launch.py > "$OUT/teleop.log" 2>&1 & sleep 4; }
-expert() { timeout 240 tools/expert.sh real -p bowl_floor_z:=0.02 "$@" 2>&1 | grep -v -i "warning:" | sed -E "s/^\[(INFO|WARN)\] \[[0-9.]+\] \[expert\]: //" | cut -c1-220; }
+expert() { timeout 300 tools/expert.sh real -p bowl_floor_z:=0.02 "$@" 2>&1 | grep -v -i "warning:" | sed -E "s/^\[(INFO|WARN)\] \[[0-9.]+\] \[expert\]: //" | cut -c1-220; }
 still_block() {      # 0 once the block is seen twice within 5 mm on the table, 1 after about 40 s without
   local prev="" i
   for i in $(seq 1 16); do
@@ -60,31 +66,31 @@ still_block() {      # 0 once the block is seen twice within 5 mm on the table, 
   done
   return 1
 }
-put_block() {      # x y yaw file-prefix -> 0: the block lies within TOL_MM of the place; 1: elsewhere, or in the bowl; 2: gone
-  local x=$1 y=$2 yaw=$3 pre=$4 go ax=$1 ay=$2 how log miss
+put_block() {      # x y yaw file-prefix -> 0: the block lies within TOL_MM of the place; 1: elsewhere, or in the bowl; 2: nowhere to be seen
+  local x=$1 y=$2 yaw=$3 pre=$4 go how log miss ws
   relay_off
-  for go in 1 2 3; do
-    look "${pre}_at$go.png"
+  for go in 1 2; do
+    look "${pre}_at$go.png"; ws=""
+    if [ "$BX" = "-" ] && [ "${INB:-0}" -lt 1000 ]; then      # not where blocks usually lie: beside the base?
+      look "${pre}_at$go.png" "$WIDE"; ws="-p workspace:=[$WIDE]"
+      [ "$BX" = "-" ] && return 2
+      echo "   block outside the usual workspace at $BX $BY"
+    fi
     if [ "$BX" != "-" ]; then      # on the table: straight to the place
       how=move; log=${pre}_move$go.log
       echo "   block on the table at $BX $BY: across the table to the place"
-      expert -p episodes:=1 -p move_block:=true -p "reset_to:=[$ax, $ay, $yaw]" -p save_images:="${pre}_move$go" > "$log"
-    elif [ "${INB:-0}" -ge 1000 ]; then
-      how=reset; log=${pre}_reset$go.log
-      expert -p episodes:=0 -p robot_reset:=true -p "reset_to:=[$ax, $ay, $yaw]" -p save_images:="${pre}_reset$go" > "$log"
+      expert -p episodes:=1 -p move_block:=true -p "reset_to:=[$x, $y, $yaw]" -p place_tol:=$PTOL $ws -p save_images:="${pre}_move$go" > "$log"
     else
-      return 2
+      how=reset; log=${pre}_reset$go.log
+      expert -p episodes:=0 -p robot_reset:=true -p "reset_to:=[$x, $y, $yaw]" -p place_tol:=$PTOL -p save_images:="${pre}_reset$go" > "$log"
     fi
-    grep -E "block put down|FAILED" "$log" | cut -c1-140 | sed 's/^/   /'
+    grep -E "block lies at|FAILED|slipped|out of reach" "$log" | cut -c1-150 | sed 's/^/   /'
     look "${pre}_put$go.png"
-    [ "$BX" = "-" ] && continue      # still in the bowl, or gone: the next go finds out which
+    [ "$BX" = "-" ] && continue      # still in the bowl, beside the base, or gone: the next go finds out which
     miss=$(awk -v a="$BX" -v b="$BY" -v x="$x" -v y="$y" 'BEGIN{printf "%.0f", 1000*sqrt((a-x)^2+(b-y)^2)}')
-    echo "$pi,$name,$go,$how,$x,$y,$yaw,$ax,$ay,$BX,$BY,$BYAW,$miss" >> "$OUT/placements.csv"
+    echo "$pi,$name,$go,$how,$x,$y,$yaw,$(grep -c "block put down" "$log"),$BX,$BY,$BYAW,$miss" >> "$OUT/placements.csv"
     echo "   block at $BX $BY yaw $BYAW: $miss mm from the place"
     [ "$miss" -le "$TOL_MM" ] && return 0
-    if [ "$how" = move ] && [ "$miss" -le 40 ] && grep -q "block put down" "$log"; then      # a move's miss repeats: aim off by it
-      ax=$(awk -v a="$ax" -v b="$BX" -v t="$x" 'BEGIN{printf "%.4f", a-(b-t)}'); ay=$(awk -v a="$ay" -v b="$BY" -v t="$y" 'BEGIN{printf "%.4f", a-(b-t)}')
-    fi
   done
   return 1
 }
@@ -92,7 +98,7 @@ find_lost() {      # directory -> 0 if the overhead camera sees the block again 
   relay_off
   echo "   block neither on the table nor in the bowl: looking around with the wrist camera"
   "$PY" tools/look_around.py "$1" 2>&1 | grep -E "^seen|^nothing|refused|no joint" | head -4 | sed 's/^/   /'
-  look "$1/overhead.png"
+  look "$1/overhead.png" "$WIDE"
   [ "$BX" != "-" ] || [ "${INB:-0}" -ge 1000 ]
 }
 vid=""
