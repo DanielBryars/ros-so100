@@ -118,6 +118,14 @@ class Kinematics:
             r = least_squares(res, np.clip(s, ARM_LOW + 1e-3, ARM_HIGH - 1e-3), bounds=(ARM_LOW, ARM_HIGH))
             if best is None or r.cost < best.cost:
                 best = r
+        if best.cost > 0.5:
+            # more than 1 mm out. The pan joint turns against the azimuth, so the seeds above start on
+            # the wrong side; in front of the arm the solver crosses over, beside the base (azimuth
+            # beyond about 80 deg) it does not (10 Dec: a block 10 cm to the side of the base)
+            for s in ([-pan, 0.0, 0.5, 1.0], [-pan, -0.5, 1.0, 1.0], [-pan, 0.5, 0.0, 1.2], [-pan, -1.0, 1.5, 1.0]):
+                r = least_squares(res, np.clip(s, ARM_LOW + 1e-3, ARM_HIGH - 1e-3), bounds=(ARM_LOW, ARM_HIGH))
+                if r.cost < best.cost:
+                    best = r
         q = np.array([*best.x, roll, grip])
         self.set(q)
         return q, float(np.linalg.norm(self.point(local) - xyz))

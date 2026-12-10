@@ -107,7 +107,8 @@ class Expert(Node):
         self.place_tol = p('place_tol', 0.0).value          # > 0: after a put-down the overhead camera checks where the block lies; farther than this (m) from its place it is picked up again where the jaws let go and put down shifted by the miss
         self.place_tries = p('place_tries', 2).value        # at most this many such corrections per put-down
         self.place_yaw_tol_deg = p('place_yaw_tol_deg', 15.0).value   # ... or turned by more than this from the heading asked for
-        self.reset_lead = p('reset_lead', 0.028).value      # with reset_to: how far along the jaw heading the block comes to lie from where the fixed jaw tip is sent (half its width and the grasp margin; 26 and 32 mm measured on 10 Dec)
+        self.put_step = p('put_step', -0.006).value         # put-down on the table: after opening, move the fixed jaw this far along the jaw heading before lifting. Negative backs it off the block; the release_step used until 10 Dec (+12 mm) pushed the block that far by its top and turned it
+        self.reset_lead = p('reset_lead', 0.016).value      # with reset_to: how far along the jaw heading the block's middle lies from the fixed jaw tip (half its width: the block is held against that jaw; 26 and 32 mm were measured on 10 Dec with the 12 mm push of release_step)
         self.bowl_floor_z = p('bowl_floor_z', 0.01).value   # height of the bowl's floor the block rests on (the descent stops on contact anyway)
         self.bowl_pick_pitch_deg = p('bowl_pick_pitch_deg', 0.0).value   # gripper straight down for the in-bowl pick: the wrist camera bracket stays over the bowl's middle
         self.bowl_look = p('bowl_look', True).value         # wrist look before the in-bowl grasp. Off for a while on 3 Dec (the bowl's shiny interior passed as the block); back on with the silhouette prior, since the overhead estimate alone put the jaw on the block 2 of 5 times (the floor height is a guess and curved)
@@ -1145,8 +1146,8 @@ class Expert(Node):
             q, z = self.lower_and_release(xy, roll2, z_above, q_above)
             self.kin.set(q)
             h_rel = self.kin.jaw_heading()
-            xy_up = xy + self.release_step * np.array([math.cos(h_rel), math.sin(h_rel)])
-            q_side, err = self.kin.ik([*xy_up, z + 0.010], pitch, roll2, self.open_angle, seed=q)
+            xy_up = xy + self.put_step * np.array([math.cos(h_rel), math.sin(h_rel)])
+            q_side, err = self.kin.ik([*xy_up, z + (0.010 if self.put_step > 0 else 0.002)], pitch, roll2, self.open_angle, seed=q)
             if err < 0.005:
                 self.move(q_side, speed=speed, floor=-0.02)
             else:
@@ -1206,7 +1207,7 @@ class Expert(Node):
             # the block landed at blk.xy with the tip at xy: it will land the same way off the tip again,
             # turned with the jaws if their heading changes
             off = blk.xy - xy
-            heading2 = heading - turned if abs(turned) > math.radians(self.place_yaw_tol_deg) / 2 else heading
+            heading2 = heading - turned if abs(turned) > math.radians(self.place_yaw_tol_deg) else heading
             h_want = h_rel + (heading2 - heading)
             for _ in range(2):
                 d = h_want - h_rel

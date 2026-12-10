@@ -4,6 +4,7 @@ jaws and it came to rest 0.35 m past the bowl, off the overhead picture). Pans t
 block-sized blob on the table plane and reports the places seen from several pan angles.
 
   tools/look_around.py <out dir> [--pans=-1.6,-1.2,...] [--speed 0.5]
+  tools/look_around.py --home          # no looking: open the gripper where it is and go to the home pose
 
 Needs the follower's driver and the wrist camera running and nothing else commanding the follower. Every
 pose is checked in the arm model first. The follower ends at the expert's home pose, holding (torque on).
@@ -31,13 +32,17 @@ REACH = 0.375                     # the model's jaw tip reaches the table this f
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('out')
+    ap.add_argument('out', nargs='?')
+    ap.add_argument('--home', action='store_true', help='only open the gripper where it is and go to the home pose, so that the overhead camera sees the whole mat and nothing stays in the jaws')
     ap.add_argument('--pans', default='-1.6,-1.2,-0.8,-0.4,0,0.4,0.8,1.2,1.6')
     ap.add_argument('--speed', type=float, default=0.5, help='joint speed, rad/s')
     ap.add_argument('--arm', default='follower')
     a = ap.parse_args()
     pans = [float(v) for v in a.pans.split(',')]
-    os.makedirs(a.out, exist_ok=True)
+    if not a.home:
+        if not a.out:
+            ap.error('an output directory is needed')
+        os.makedirs(a.out, exist_ok=True)
     kin = Kinematics(os.path.join(REPO, 'scenes', 'so100_with_wrist_cam.xml'))
     cam = mujoco.mj_name2id(kin.m, mujoco.mjtObj.mjOBJ_CAMERA, 'wrist_cam')
 
@@ -102,6 +107,16 @@ def main():
     fut = cli.call_async(SetBool.Request(data=True))
     rclpy.spin_until_future_complete(node, fut, timeout_sec=3)
     send(st['q'])
+    if a.home:
+        held = float(st['q'][5])
+        for _ in range(24):      # let go of whatever is in the jaws before moving: carried home it would be out of sight
+            send([*st['q'][:5], 0.5])
+            spin(1 / 30)
+        move([*HOME[:5], 0.5], 0.025)
+        print('gripper read %.3f rad before opening%s; follower holding at home, gripper open' % (held, ' (something was in the jaws)' if 0.03 < held < 0.35 else ''))
+        node.destroy_node()
+        rclpy.shutdown()
+        return
     move(HOME, 0.025)
     move([0.0, *LOOK, HOME[5]], 0.06)
 
