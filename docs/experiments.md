@@ -39,7 +39,7 @@ the folded rest pose. Demonstrations: 49 teleoperated real episodes (`so100_real
 | T7 | 45 real episodes | 7 of 8 (8 Dec), 3 of 5 (9 Dec) | 18 | 12 | 4 of 20 |
 | T9 | 36 sim twins of them | not run | 38 | 30 | |
 | T8 | 45 real + 36 sim twins | 7 of 14 (10 Dec, E28, E29) | 43 (40 to 44 over four runs) | 31 (24 to 35) | 45 of 70 |
-| T10 | T8's data + 130 sim copies at new block places | 6 of 16 (seed 3; 10 Dec, E28, E29), none of 8 on the side away from the bowl | 42 (41 to 45) | 42 (37 to 44) | 53 of 70 |
+| T10 | T8's data + 130 sim copies at new block places | 6 of 15 (seed 3; 10 Dec, E28, E29), none of 7 on the side away from the bowl | 42 (41 to 45) | 42 (37 to 44) | 53 of 70 |
 
 - A policy trained on real pictures alone works on the arm and not in the sim; trained on the real
   episodes and their sim twins together (T8) it works in the sim, and on real frames it plans as T7
@@ -64,14 +64,15 @@ the day, each with the same policy run in the sim with the block where it really
 | policy | real arm | sim, same spots | same outcome, trial by trial | real, block at y < 0.12 m | real, y >= 0.12 m (the side away from the bowl) |
 |---|---|---|---|---|---|
 | T8 | 7 of 14 | 8 of 14 | 5 of 14 | 4 of 8 | 3 of 6 |
-| T10 seed 3 | 6 of 16 | 15 of 16 | 5 of 16 | 6 of 8 | 0 of 8 (sim: 8 of 8) |
+| T10 seed 3 | 6 of 15 | 14 of 15 | 5 of 15 | 6 of 8 | 0 of 7 (sim: 7 of 7) |
 
 - T8's rate on the arm is the sim's; which trials succeed is not (5 of 14 the same).
-- T10 seed 3 does much worse on the arm than in the sim (10 trials the sim delivers and the arm does not,
-  1 the other way, p = 0.012), all of it on the side away from the bowl, where 23 of the 49 real
+- T10 seed 3 does much worse on the arm than in the sim (9 trials the sim delivers and the arm does not,
+  1 the other way, p = 0.021), all of it on the side away from the bowl, where 23 of the 49 real
   demonstrations lie. The sim copies at new places that lift the sim result (E26, E27) did not lift the
-  arm's, and on that side T10 did worse than T8 (0 of 8 against 3 of 6, p = 0.055). One seed, one day,
-  and the split at y = 0.12 m was chosen after seeing the results.
+  arm's, and on that side T10 did worse than T8 (0 of 7 against 3 of 6, p = 0.07). One seed, one day,
+  and the split at y = 0.12 m was chosen after seeing the results. (One more T10 trial is left out: the
+  block lay on its side when it started, which the detector had not seen.)
 - Every failure filmed is a missed grasp: the arm goes to the block, on to the bowl with nothing in the
   jaws, and back for another go. Where the jaws close relative to the block is not recorded yet.
 - So "the same policy works in the sim and on the bench" stands for T8 as a rate, and not for T10. Not
@@ -2272,9 +2273,9 @@ expert's pitch and to 0.43 m at any pitch.
 **Question.** E28's, with the run carried through: do T8 and T10 put the block in the bowl on the real
 arm, and does the sim say the same when the block lies where it really lay?
 
-**Answer.** T8 7 of 14, T10 seed 3 6 of 16 on the arm (all trials of the day); in the sim at the same
-spots 8 of 14 and 15 of 16. For T8 the rates agree and the trials do not (same outcome in 5 of 14). T10
-seed 3 fails on the arm where the sim delivers, and only on the side away from the bowl: none of 8 with
+**Answer.** T8 7 of 14, T10 seed 3 6 of 15 on the arm (all trials of the day but one, which started
+with the block on its side); in the sim at the same spots 8 of 14 and 14 of 15. For T8 the rates agree and the trials do not (same outcome in 5 of 14). T10
+seed 3 fails on the arm where the sim delivers, and only on the side away from the bowl: none of 7 with
 the block at y >= 0.12 m, 6 of 8 nearer the bowl. Every failure filmed is a missed grasp. Why the grasps
 miss, and whether this is T10, its seed or the day, is not known.
 
@@ -2315,10 +2316,23 @@ along the radius (sd 8 mm); about that mean the placements scatter by 11 mm (med
 inward would about halve the miss: not applied. The two policies met the block 3 to 37 mm apart at
 the same place (median 16 mm, place 5 left out).
 
-**The expert's own picks in e28c.** Off the table 15: five ended closed on air after its two retries
-(three of them at one spot, gripper -0.016 to -0.030 rad, just short of fully shut at -0.153), two more
-needed a retry. Out of the bowl 10: two failed, one needed a retry. E3 had the same kind of misses (10
-in-bowl grasps closed on air in 20 episodes). The wrist camera's estimate of the block lay 7 to 27 mm
+**The expert's own picks in e28c.** Off the table 15: five ended "closed on air" after its two retries,
+two more needed a retry. Out of the bowl 10: two failed, one needed a retry. E3 had the same kind of
+misses (10 in-bowl grasps closed on air in 20 episodes). Most of these were not air: see the next
+paragraph.
+
+**A block on its side is held at a gripper reading of -0.02 rad, which the expert took for air, and the
+overhead detector can take it for upright** (found at 17:45, on the control run below). The gripper's
+readings at every closing the expert called "on air" in e28c and the control run fall in two groups:
+eight at -0.144 to -0.153 rad (shut on nothing) and fourteen at -0.010 to -0.030; real grasps across
+the block's 32 mm read 0.088 to 0.139 (twelve). Direct check: with the block on its side in the bowl
+(overhead close-up) and the threshold lowered (`closed_on_air:=-0.08`), the reset lifted it out at
+-0.021 rad and put it down 6 mm from its place, still on its side. So at -0.02 the jaws hold the block
+by its 19 mm side. The expert let go each time, shifted 12 mm and tried again. And the overhead detector
+called that block upright on the table (1283 px, 32 mm across: seen at a slant its side face and studs
+widen the blob), as it did at place 5 (1301 and 1325 px); it got it right at place 12 and before the
+T10 trial at place 5 (533 and 760 px, 19 mm across). The blocks before all other trials of e28c measure
+1430 to 1619 px and were put down from a 32 mm grasp, so they stood upright: 21 of the 22 trials count. The wrist camera's estimate of the block lay 7 to 27 mm
 from the overhead one at the first look (10th to 90th percentile, median 12 mm, the day's 26 looks) and was ignored above 15 mm; the few
 logs kept from 4 and 8 Dec show 30 to 60 mm, so this is not new today.
 
@@ -2331,41 +2345,41 @@ look, driver limits, block at the spot and heading the overhead camera found on 
 | 2 | 0.172, 0.153, 149 | 0.181, 0.161, -30 | **yes** / no | 0.175, 0.181, -26 | no / yes |
 | 3 | 0.249, 0.132, 16 | 0.240, 0.157, 0 | no / yes | 0.268, 0.143, 15 | no / yes |
 | 4 | 0.193, 0.166, 15 | 0.193, 0.175, 17 | **yes** / yes | 0.195, 0.177, 15 | no / yes |
-| 5 | 0.250, 0.046, 179 | 0.270, 0.056, -4 | **yes** / yes | 0.213, 0.222, -23 (not placed) | no / yes |
+| 5 | 0.250, 0.046, 179 | 0.270, 0.056, -4 | **yes** / yes | 0.213, 0.222, -23 (not placed, and on its side: not counted) | (no / yes) |
 | 6 | 0.260, 0.047, -131 | 0.284, 0.057, 49 | **yes** / no | 0.279, 0.048, 44 | **yes** / yes |
 | 7 | 0.264, 0.081, -68 | 0.280, 0.087, -69 | **yes** / no | 0.267, 0.100, -71 | **yes** / no |
 | 8 | 0.233, 0.172, 156 | 0.224, 0.195, -24 | no / yes | 0.234, 0.189, -22 | no / yes |
 | 9 | 0.247, 0.035, -39 | 0.251, 0.045, -37 | no / yes | 0.263, 0.043, -36 | **yes** / yes |
 | 10 | 0.286, 0.007, 44 | 0.314, 0.012, 43 | **yes** / no | 0.301, 0.006, 42 | no / yes |
 | 11 | 0.181, 0.158, 103 | 0.197, 0.159, -84 | no / yes | 0.196, 0.184, -82 | no / yes |
-| | | | 6 of 11 / 6 | | 4 of 11 / 10 |
+| | | | 6 of 11 / 6 | | 4 of 10 / 9 |
 
 The score from the overhead picture, taken with the arm at home, agrees with the last frame of each
-film (bowl blob 1188 to 3405 px in the ten successes, 0 in the twelve failures). At the same place:
-both delivered at 2, T8 alone at 4, T10 alone at 2, neither at 3.
+film (bowl blob 1188 to 3405 px in the ten successes, 0 in the twelve failures). At the ten
+places where both trials count: both delivered at 2, T8 alone at 3, T10 alone at 2, neither at 3.
 
-**All trials of the day** (these 22, E28's five and the three of e28 and e28b; figure
+**All trials of the day** (21 of these 22, E28's five and the three of e28 and e28b; figure
 `outputs/sim_t11/e28/e29_real_vs_sim.png`, table `all_trials.csv`, script `plot_e28.py`).
 
 | policy | real arm | sim, same spots | both | real only | sim only | neither | real, y < 0.12 m | real, y >= 0.12 m | sim, y >= 0.12 m |
 |---|---|---|---|---|---|---|---|---|---|
 | T8 | 7 of 14 | 8 | 3 | 4 | 5 | 2 | 4 of 8 | 3 of 6 | 5 of 6 |
-| T10 seed 3 | 6 of 16 | 15 | 5 | 1 | 10 | 0 | 6 of 8 | 0 of 8 | 8 of 8 |
+| T10 seed 3 | 6 of 15 | 14 | 5 | 1 | 9 | 0 | 6 of 8 | 0 of 7 | 7 of 7 |
 
-- **T10 seed 3, real against sim:** 10 trials the sim delivers and the arm does not, 1 the other way
-  (exact McNemar p = 0.012). T8: 5 and 4.
-- **T10 seed 3 by side:** 0 of 8 against 6 of 8 (Fisher p = 0.007). The split at y = 0.12 m was chosen
-  after seeing the map, so the p-value flatters it; the eight failures are eight different spots in
+- **T10 seed 3, real against sim:** 9 trials the sim delivers and the arm does not, 1 the other way
+  (exact McNemar p = 0.021). T8: 5 and 4.
+- **T10 seed 3 by side:** 0 of 7 against 6 of 8 (Fisher p = 0.007). The split at y = 0.12 m was chosen
+  after seeing the map, so the p-value flatters it; the seven failures are seven different spots in
   three runs. 23 of the 49 real demonstrations have the block on that side.
-- **T10 seed 3 against T8:** over all trials 6 of 16 against 7 of 14 (p = 0.71); on the far side 0 of 8
-  against 3 of 6 (p = 0.055). Not shown that the sim copies hurt on the arm; shown that they did not help.
-- **The sim does not say which trial succeeds:** same outcome in 10 of 30. E23 found the outcome fixed
+- **T10 seed 3 against T8:** over all trials 6 of 15 against 7 of 14 (p = 0.72); on the far side 0 of 7
+  against 3 of 6 (p = 0.07). Not shown that the sim copies hurt on the arm; shown that they did not help.
+- **The sim does not say which trial succeeds:** same outcome in 10 of 29. E23 found the outcome fixed
   by the place within the sim; it does not carry over to the arm.
 
-**How the trials fail** (film strips of 11 of e28c's 12 failures, `fails_T10s3.png`, `fails_T8.png` in
+**How the trials fail** (film strips of the 11 failures of e28c that count, `fails_T10s3.png`, `fails_T8.png` in
 the run directory). The same in all: the arm is at the block within 6 s, moves on to the bowl at about
 10 s with the block still on the table, comes back to the block, and in most goes to the bowl a second
-time before tick 450. The block moved 0 to 14 mm in eight of the twelve failures, 35 to 102 mm in the
+time before tick 450. The block moved 0 to 14 mm in seven of the eleven failures, 35 to 102 mm in the
 other four, and T8 left it lying on its side twice (places 8 and 11). No trial failed by not reaching the
 block or by missing the bowl. From overhead it cannot be told whether the jaws shut beside the block,
 above it, or on it and lost it, and the policy's log has the pose only every 5 s.
