@@ -2295,7 +2295,7 @@ T10 seed 3 and T8 at each, 450 ticks, every trial filmed from overhead.
   moving jaw before lifting (`release_step`), which took the block along by its top: at place 1 the
   block landed 24 mm on in x and turned 16 to 23 deg, four times running. Now the fixed jaw backs off
   6 mm (`put_step`), and `reset_lead` is the half width of the block, 16 mm. In e28c the block's yaw is
-  within 1 to 7 deg of the one asked for in all 20 placements.
+  within 7 deg of the one asked for after all 19 put-downs that a trial was run from.
 - *Corrected put-downs are off* (`place_tol`, `CORRECT=1` to turn on). The expert looked after a
   put-down, picked the block up again where the jaws let go and set it down shifted by the miss. In the
   sim four of four ended 1 to 6 mm from the place. On the arm, at place 1: 25 -> 12 -> 13 mm, 12 -> 23
@@ -2307,18 +2307,19 @@ T10 seed 3 and T8 at each, 450 ticks, every trial filmed from overhead.
 - `kinematics.ik` also starts from seeds with the pan joint on the correct side beside the base (the
   pan joint turns against the azimuth; the usual seeds do not cross over).
 
-**How well the block is placed** (e28c, the 20 placements a trial was run from; two more trials ran
-with the block elsewhere, after the expert's pick failed). 8 to 30 mm from the place, median 18. The
+**How well the block is placed** (e28c, the 20 trials run with the block within 30 mm of its place: 19
+put-downs, and one failed pick that left it 25 mm off; two more trials ran with the block elsewhere,
+after the expert's pick failed). 8 to 30 mm from the place, median 18. The
 miss has a constant part: +10 mm in x and +11 mm in y on average, which is 15 mm away from the base
 along the radius (sd 8 mm); about that mean the placements scatter by 11 mm (median). A constant 15 mm
 inward would about halve the miss: not applied. The two policies met the block 3 to 37 mm apart at
-the same place (median 14 mm, place 5 apart).
+the same place (median 16 mm, place 5 left out).
 
 **The expert's own picks in e28c.** Off the table 15: five ended closed on air after its two retries
 (three of them at one spot, gripper -0.016 to -0.030 rad, just short of fully shut at -0.153), two more
 needed a retry. Out of the bowl 10: two failed, one needed a retry. E3 had the same kind of misses (10
 in-bowl grasps closed on air in 20 episodes). The wrist camera's estimate of the block lay 7 to 27 mm
-from the overhead one at the first look (median 12 mm, 26 looks) and was ignored above 15 mm; the few
+from the overhead one at the first look (10th to 90th percentile, median 12 mm, the day's 26 looks) and was ignored above 15 mm; the few
 logs kept from 4 and 8 Dec show 30 to 60 mm, so this is not new today.
 
 **The trials of e28c** (yes = block in the bowl; sim = the same policy in the offline evaluator, bench
@@ -2364,14 +2365,14 @@ both delivered at 2, T8 alone at 4, T10 alone at 2, neither at 3.
 **How the trials fail** (film strips of 11 of e28c's 12 failures, `fails_T10s3.png`, `fails_T8.png` in
 the run directory). The same in all: the arm is at the block within 6 s, moves on to the bowl at about
 10 s with the block still on the table, comes back to the block, and in most goes to the bowl a second
-time before tick 450. The block moved 0 to 14 mm in seven of the twelve failures, 35 to 102 mm in the
-others, and T8 left it lying on its side twice (places 8 and 11). No trial failed by not reaching the
+time before tick 450. The block moved 0 to 14 mm in eight of the twelve failures, 35 to 102 mm in the
+other four, and T8 left it lying on its side twice (places 8 and 11). No trial failed by not reaching the
 block or by missing the bowl. From overhead it cannot be told whether the jaws shut beside the block,
 above it, or on it and lost it, and the policy's log has the pose only every 5 s.
 
 **Checked and ruled out.** Light: the bare mat in today's overhead pictures has the colour of the
 demonstrations' (median R, G, B 46 to 48, 41, 36 against 48, 42, 37 in 60 frames of the real set). The
-bowl stands where it stood (0.261, -0.183, every look). Not checked: the wrist camera's picture against
+bowl stayed where it stood (within 1 mm of (0.261, -0.183) at each of the expert's 18 looks in e28c). Not checked: the wrist camera's picture against
 the demonstrations', and whether the arm stands where it stood on 8 Dec at the same joint readings.
 
 **Not done / open.**
