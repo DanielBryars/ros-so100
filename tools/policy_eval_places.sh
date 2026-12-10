@@ -7,8 +7,8 @@
 #   OUT=<dir> ...                                                      # carry on in the directory of an earlier run
 #   TOL_MM=30 ...                                                      # how near its place the block has to lie
 #   CORRECT=1 ...                                                      # the expert corrects its put-downs (place_tol; not reliable on the arm yet)
-#   ANY_FACE=1 ...                                                     # run the trial whichever face of the block is up (default: studs up)
-#   FLIPS=5 ...                                                        # how many drops into the bowl to turn a block lying wrong way up
+#   ANY_FACE=1 ...                                                     # never try to turn the block
+#   FLIPS=1 ...                                                        # how many drops into the bowl to turn a block lying hollow side up
 # Needs the drivers and cameras running and the leader lying at rest. Nobody has to be at the bench: it says
 # "keep clear" before it starts and "hands clear" before every policy run.
 # Per place, for each policy (their order alternates from place to place):
@@ -16,11 +16,12 @@
 #   -> teleop relay on (the follower goes to the leader's rest pose) -> a still block on the table
 #   -> relay off -> policy for 450 ticks, filmed from overhead (<prefix>_trial.mp4), joint readings and commands logged (<prefix>_joints.csv) -> arm home
 #   -> overhead scoring as policy_eval_teleop.sh.
-# The block has to lie studs up, as in the demonstrations (47 of 49): the reset keeps whichever face is up
-# and a policy's drop into the bowl turns the block over about half the time (E29: 16 of 29 trials had
-# started hollow side up before this was checked). The face is read from the overhead picture
-# (perception.block_face); a block lying hollow side up or on its side is dropped into the bowl again and
-# taken out, until it lies studs up. The face is a column of trials.csv and placements.csv.
+# Which face of the block is up is read from the overhead picture (perception.block_face) and written to
+# trials.csv and placements.csv: the reset keeps whichever face is up, a policy's drop into the bowl turns
+# the block over about half the time, and the demonstrations show studs (47 of 49; E29: 16 of 29 trials
+# had started hollow side up before this was checked). A block lying hollow side up is dropped into the
+# bowl once more and taken out again, which turns it in about a third of the drops; one on its side until
+# it lies flat. No sure way of turning it is known yet: count the studs-up trials.
 # The block does not land exactly on its place: 1 to 3 cm off, but within about 1 cm of where it landed
 # the last time at that place (10 Dec), so both policies meet it at nearly the same spot, and where it
 # really lay is in trials.csv. A put-down farther than TOL_MM from the place is tried once more. Every
@@ -76,7 +77,7 @@ still_block() {      # 0 once the block is seen twice within 5 mm on the table, 
   done
   return 1
 }
-put_block() {      # x y yaw file-prefix -> 0: the block lies within TOL_MM of the place, studs up; 1: elsewhere, wrong way up, or in the bowl; 2: nowhere to be seen
+put_block() {      # x y yaw file-prefix -> 0: the block lies within TOL_MM of the place; 1: elsewhere, or in the bowl; 2: nowhere to be seen. FACE: which face is up
   local x=$1 y=$2 yaw=$3 pre=$4 go=0 tries=0 flips=0 how log miss ws
   while [ $tries -lt 2 ] && [ $go -lt 9 ]; do
     go=$((go+1))
@@ -103,12 +104,16 @@ put_block() {      # x y yaw file-prefix -> 0: the block lies within TOL_MM of t
     echo "   block at $BX $BY yaw $BYAW: $miss mm from the place, $FACE up"
     if [ "$FACE" != studs ] && [ "${ANY_FACE:-0}" != 1 ]; then
       # The reset keeps whichever face is up and the demonstrations show studs (47 of 49, E29). A drop into the
-      # bowl from 14 cm turns the block at random: studs up in about half (4 of 8, 10 Dec). So drop it in again
-      if [ $flips -ge "${FLIPS:-5}" ]; then echo "   still $FACE up after $flips drops into the bowl"; return 1; fi
-      flips=$((flips+1)); echo "   wrong way up: into the bowl again to turn it (drop $flips)"
-      expert -p episodes:=1 -p place_z:=0.0 -p bowl_drop_z:=0.14 -p closed_on_air:=-0.08 -p save_images:="${pre}_drop$flips" > "${pre}_drop$flips.log"
-      grep -E "FAILED" "${pre}_drop$flips.log" | cut -c1-150 | sed 's/^/   /'
-      continue
+      # bowl from 14 cm turns the block now and then: studs up after 5 of 15 drops on 10 Dec. Hollow side up
+      # gets FLIPS drops and is then left (the face goes into trials.csv); on its side, up to four in all
+      if { [ "$FACE" = hollow ] && [ $flips -ge "${FLIPS:-1}" ]; } || [ $flips -ge 4 ]; then
+        echo "   left $FACE up after $flips drops into the bowl"
+      else
+        flips=$((flips+1)); echo "   $FACE up: into the bowl again to turn it (drop $flips)"
+        expert -p episodes:=1 -p place_z:=0.0 -p bowl_drop_z:=0.14 -p closed_on_air:=-0.08 -p save_images:="${pre}_drop$flips" > "${pre}_drop$flips.log"
+        grep -E "FAILED" "${pre}_drop$flips.log" | cut -c1-150 | sed 's/^/   /'
+        continue
+      fi
     fi
     [ "$miss" -le "$TOL_MM" ] && return 0
     tries=$((tries+1))

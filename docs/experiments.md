@@ -74,9 +74,11 @@ with the block where it really lay (the sim's block is always studs up):
 - Every failure filmed, with either face up, is a missed grasp: the arm goes to the block, on to the bowl
   with nothing in the jaws, and back for another go. Where the jaws close relative to the block is now
   logged for every trial (`tools/joint_log.py`).
-- Fixed since: the detector tells the face (`perception.block_face`, none wrong of 85 leaving each out),
-  a block on its side is recognised by the gripper's reading and no longer let go, and a block lying
-  wrong way up is dropped into the bowl again until it lies studs up (4 of 8 drops).
+- Since then: the detector tells the face (`perception.block_face`, none wrong of 85 leaving each out)
+  and every trial records it; a block on its side is recognised by the gripper's reading and no longer
+  let go. **Not solved: turning the block studs up without a hand.** Dropping it into the bowl again
+  turns it in a third of the drops (5 of 15). Until there is a sure way, or the demonstrations show both
+  faces (Daniel to say), about half of a hands-free run's trials start hollow side up.
 - A control run with T7 and the first T10 training run had done 3 of 3 (one on the far side, one hollow
   side up) when a block on its side stopped it.
 
@@ -2365,10 +2367,14 @@ falls on the wrong side (nearest 0.11 from the middle; medians 0.37 and 0.40). S
 -0.54 to -0.16; a block on its side that the size test misses scores -0.07 to 0.10 and is reported as
 unclear.
 
-*Turning the block over.* The expert's own delivery drops the block into the bowl from 14 cm. Eight
-times dropped, taken out again and put on the table: studs up 4, hollow side up 2, on its side 2; all
-eight drops landed in the bowl and all eight came out again (two held by the thin side). So a block
-lying wrong is dropped in again until it lies studs up, about two goes on average, 75 s each.
+*Turning the block over: no sure way yet.* The expert's own delivery drops the block into the bowl from
+14 cm. Eight times dropped, taken out again and put on the table: studs up 4, hollow side up 2, on its
+side 2; all eight drops landed in the bowl and all eight came out again (two held by the thin side). On
+the first rerun that relied on it (18:09) seven drops in a row gave hollow, hollow, hollow, side, hollow,
+side, studs: eight minutes for one placement, and the run was stopped. Over the 15 drops the block came
+out studs up 5 times; a flat block mostly lands as it was held. So the evaluation gives a hollow-up
+block one more drop and then runs the trial as it lies, with the face recorded; a block on its side is
+dropped until it lies flat.
 
 **The trials of e28c** (yes = block in the bowl; sim = the same policy in the offline evaluator, bench
 look, driver limits, block at the spot and heading the overhead camera found on the arm).
