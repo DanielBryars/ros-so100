@@ -127,6 +127,43 @@ class Perception:
         (x0, x1), (y0, y1) = self.workspace
         return x0 <= p[0] <= x1 and y0 <= p[1] <= y1
 
+    def block_face(self, bgr, det):
+        """Which way up the block found by find_block lies: ('studs' | 'hollow' | 'side' | 'unclear', score).
+        The reset keeps whichever face was up, a block dropped into the bowl lands on either, and the
+        demonstrations show studs in 47 of 49 (E29). The block is cut out along its fitted rectangle,
+        turned level, averaged with itself turned half round, its shading removed, and scored along the
+        direction between the two faces' averages (block_face_model)."""
+        from so100_expert import block_face_model as fm
+        if not det.upright:
+            return 'side', 0.0
+        g = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+        u, v = int(round(det.pixel[0])), int(round(det.pixel[1]))
+        x0, y0 = max(0, u - 50), max(0, v - 50)
+        win = g[y0:v + 50, x0:u + 50]
+        _, th = cv2.threshold(win, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        n, lab, stats, _ = cv2.connectedComponentsWithStats(th)
+        if n < 2:
+            return 'unclear', 0.0
+        k = lab[min(v - y0, lab.shape[0] - 1), min(u - x0, lab.shape[1] - 1)]
+        if k == 0:
+            k = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+        pts = (np.argwhere(lab == k)[:, ::-1] + np.array([x0, y0])).astype(np.float32).reshape(-1, 1, 2).copy()
+        (cx, cy), (w, h), ang = cv2.minAreaRect(pts)
+        if w < h:
+            w, h, ang = h, w, ang + 90
+        if h < 8:
+            return 'unclear', 0.0
+        M = cv2.getRotationMatrix2D((cx, cy), ang, 1.0)
+        M[0, 2] += w / 2 - cx
+        M[1, 2] += h / 2 - cy
+        patch = cv2.warpAffine(g, M, (int(round(w)), int(round(h))), flags=cv2.INTER_CUBIC)
+        patch = cv2.resize(patch, (64, 32), interpolation=cv2.INTER_AREA).astype(np.float32)
+        patch = (patch - patch.mean()) / (patch.std() + 1e-6)
+        patch = (patch + patch[::-1, ::-1]) / 2
+        hp = (patch - cv2.GaussianBlur(patch, (0, 0), fm.SIGMA))[4:28, 5:59]
+        score = float((hp / (np.linalg.norm(hp) + 1e-9) * fm.WEIGHTS).sum() - fm.OFFSET)
+        return ('studs' if score > fm.STUDS_ABOVE else 'hollow' if score < fm.HOLLOW_BELOW else 'unclear'), score
+
     def find_block(self, bgr, exclude_xy=None, exclude_radius=0.0):
         """The Duplo: a white blob of about the right size and aspect, inside the workspace, not
         within exclude_radius of exclude_xy (used to ignore the bowl). None if not found."""

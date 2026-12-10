@@ -81,6 +81,8 @@ class Expert(Node):
         self.open_angle = p('open_angle', 0.7).value
         self.grasp_margin = p('grasp_margin', 0.008).value  # gap between the fixed jaw tip point and the block face (3 mm put the jaw on the block's edge)
         self.closed_on_air = p('closed_on_air', 0.03).value # gripper angle below which nothing was grasped
+        self.thin_hold = p('thin_hold', -0.08).value       # ... except that between this and closed_on_air the jaws hold the block by its 19 mm side: it lies on its side (10 Dec, E29: fourteen closings at -0.010 to -0.030 rad, on nothing -0.144 to -0.153). A grasp for the reset and for move_block, which only have to get the block somewhere; not for a recorded episode
+        self._in_reset = False
         self.contact_guard = p('contact_guard', 0.006).value
         self.load_guard = p('load_guard', 0.05).value       # contact when the shoulder_lift + elbow_flex loads (fraction of full torque, joint_states effort) move this far away from their gravity-holding direction relative to a few samples earlier, on two consecutive samples; 0 disables
         self.load_guard_elbow = p('load_guard_elbow', 0.02).value   # ... and the elbow alone by this much: the shoulder's gravity load also falls as the arm reaches down, the elbow's does not (real traces); 0 for the sim, whose elbow does not push on a touch
@@ -496,6 +498,15 @@ class Expert(Node):
             self.send(q)
             self.sleep(1.0 / self.rate)
 
+    def air_below(self):
+        """Gripper angle at or below which a closing got nothing. The reset and move_block also take a
+        block held by its thin side (thin_hold); a recorded episode does not."""
+        return self.thin_hold if (self.move_block or self._in_reset) else self.closed_on_air
+
+    def note_side(self, what, grip):
+        if grip <= self.closed_on_air:
+            self.log.warning('%s: the jaws hold the block by its 19 mm side (gripper %.3f rad): the block lies on its side' % (what, grip))
+
     def descend(self, xy, z_from, z_to, pitch, roll, grip, press=0.0, seed=None):
         """Straight down with the fixed jaw tip, re-solving IK each step; stops early on contact.
 
@@ -824,7 +835,7 @@ class Expert(Node):
                     self.log.warning('grasp descent reached %.3f without a contact: closing there' % z)
                 q = self.set_gripper(q, GRIPPER_CLOSED, until_still=True)
                 grip = float(self.q[5])
-                if grip <= self.closed_on_air and not on_block and attempt < 2:
+                if grip <= self.air_below() and not on_block and attempt < 2:
                     self.log.warning('closed on air (gripper %.3f): the block is not between the jaws; moving the tip 12 mm inward' % grip)
                     self.set_gripper(q, self.open_angle, 0.4)
                     self.move(q_hover, speed=speed)
@@ -840,15 +851,16 @@ class Expert(Node):
             q = self.set_gripper(q, GRIPPER_CLOSED, until_still=True)
             grip = float(self.q[5])
         self.show(self.dbg_wrist, self.fresh_wrist_image(), 'ep%03d_grasp_wrist' % n)
-        if not (self.closed_on_air < grip < self.grip_max):
+        if not (self.air_below() < grip < self.grip_max):
             self.set_gripper(q, self.open_angle, 0.4)
             self.move(q_hover, speed=speed)
-            raise Failure('grasp %s (gripper %.3f rad)' % ('closed on air' if grip <= self.closed_on_air else 'closed on more than the block', grip))
+            raise Failure('grasp %s (gripper %.3f rad)' % ('closed on air' if grip <= self.air_below() else 'closed on more than the block', grip))
         self.log.info('grasped: gripper %.3f rad at tip z %.3f, block estimate (%.3f, %.3f)%s' % (grip, z, block.xy[0], block.xy[1], self.truth_note()))
+        self.note_side('episode %d' % n, grip)
         q_lift, _ = self.kin.ik([*tip_xy, self.carry_z], pitch, roll, GRIPPER_CLOSED, seed=q)
         self.move(q_lift, speed=self.carry_speed, floor=-0.01, watch=bool(self.truth_topic))
         self.log.info('after lift: gripper %.3f rad%s' % (float(self.q[5]), self.truth_note()))
-        if float(self.q[5]) <= self.closed_on_air:
+        if float(self.q[5]) <= self.air_below():
             raise Failure('block lost during the lift')
         self.show(self.dbg_wrist, self.fresh_wrist_image(), 'ep%03d_lift_wrist' % n)
         self.show(self.dbg_overhead, self.fresh_image(), 'ep%03d_lift_overhead' % n)
@@ -1002,18 +1014,19 @@ class Expert(Node):
         if not on_block:
             q = self.set_gripper(q, GRIPPER_CLOSED, until_still=True)
             grip = float(self.q[5])
-        if on_block or not (self.closed_on_air < grip < self.grip_max):
+        if on_block or not (self.air_below() < grip < self.grip_max):
             self.set_gripper(q, self.open_angle, 0.4)
             for q_back in [q_top] + path + [q_high]:
                 self.move(q_back, speed=self.speed, floor=-0.01, settle=0.05)
             self.move(self.home, speed=self.speed)
-            raise Failure('fetch: %s' % ('the jaw came down on the block (contact at tip z %.3f)' % z_meas if on_block else 'grasp closed on %s (gripper %.3f rad)' % ('air' if grip <= self.closed_on_air else 'more than the block', grip)))
+            raise Failure('fetch: %s' % ('the jaw came down on the block (contact at tip z %.3f)' % z_meas if on_block else 'grasp closed on %s (gripper %.3f rad)' % ('air' if grip <= self.air_below() else 'more than the block', grip)))
         self.log.info('fetch: grasped, gripper %.3f rad at tip z %.3f%s' % (grip, z, self.truth_note()))
+        self.note_side('fetch', grip)
         for q_out in [q_top] + path:
             self.move(closed(q_out), speed=self.carry_speed, floor=-0.01, settle=0.05)
         self.move(closed(q_high), speed=self.carry_speed, floor=-0.01, watch=bool(self.truth_topic))
         self.log.info('fetch: drawn out and lifted: gripper %.3f rad%s' % (float(self.q[5]), self.truth_note()))
-        if float(self.q[5]) <= self.closed_on_air:
+        if float(self.q[5]) <= self.air_below():
             raise Failure('fetch: block lost while it was drawn out')
         self.put_down(plan, 'move')
         self.show(self.dbg_overhead, self.fresh_image(), 'ep%03d_after' % n)
@@ -1045,6 +1058,13 @@ class Expert(Node):
         return r, h, along, np.array(xy, float) - (width / 2 + self.grasp_margin) * along
 
     def reset_block(self, n):
+        self._in_reset = True
+        try:
+            return self._reset_block(n)
+        finally:
+            self._in_reset = False
+
+    def _reset_block(self, n):
         """Pick the block out of the bowl and put it down somewhere random on the table, with a random
         heading. Not recorded. Raises Failure if there is nothing to do or the pick fails."""
         img = self.fresh_image()
@@ -1116,19 +1136,20 @@ class Expert(Node):
                 self.hold(q, 0.2)
             q = self.set_gripper(q, GRIPPER_CLOSED, until_still=True)
             grip = float(self.q[5])
-            if grip > self.closed_on_air:
+            if grip > self.air_below():
                 break
         self.show(self.dbg_wrist, self.fresh_wrist_image(), 'reset%03d_grasp_wrist' % n)
-        if not (self.closed_on_air < grip < self.grip_max):
+        if not (self.air_below() < grip < self.grip_max):
             self.set_gripper(q, self.open_angle, 0.4)
             self.move(q_hover, speed=speed, floor=-0.05)
             self.move(self.home, speed=speed)
-            raise Failure('reset: grasp %s (gripper %.3f rad)' % ('closed on air' if grip <= self.closed_on_air else 'closed on more than the block', grip))
+            raise Failure('reset: grasp %s (gripper %.3f rad)' % ('closed on air' if grip <= self.air_below() else 'closed on more than the block', grip))
         q_lift, _ = self.kin.ik([*tip_xy, self.carry_z], pitch, roll, GRIPPER_CLOSED, seed=q)
         self.move(q_lift, speed=self.carry_speed, floor=-0.05)
-        if float(self.q[5]) <= self.closed_on_air:
+        if float(self.q[5]) <= self.air_below():
             raise Failure('reset: block lost during the lift')
         self.log.info('reset: picked the block out of the bowl (gripper %.3f rad)%s' % (float(self.q[5]), self.truth_note()))
+        self.note_side('reset', float(self.q[5]))
         try:
             plan = self.put_down_plan(bowl, q_lift)
         except Failure as e:
@@ -1287,14 +1308,14 @@ class Expert(Node):
                 self.hold(q, 0.2)
             q = self.set_gripper(q, GRIPPER_CLOSED, until_still=True)
             grip = float(self.q[5])
-            if not (self.closed_on_air < grip < self.grip_max):
+            if not (self.air_below() < grip < self.grip_max):
                 self.set_gripper(q, self.open_angle, 0.4)
                 self.move(q_g, speed=speed, floor=-0.02)
                 self.move(self.home, speed=speed)
-                raise Failure('%s: picking the block up again %s (gripper %.3f rad)' % (what, 'closed on air' if grip <= self.closed_on_air else 'closed on more than the block', grip))
+                raise Failure('%s: picking the block up again %s (gripper %.3f rad)' % (what, 'closed on air' if grip <= self.air_below() else 'closed on more than the block', grip))
             q_lift, _ = self.kin.ik([*xy_g, z_above], pitch, roll2, GRIPPER_CLOSED, seed=q)
             self.move(q_lift, speed=self.carry_speed, floor=-0.02)
-            if float(self.q[5]) <= self.closed_on_air:
+            if float(self.q[5]) <= self.air_below():
                 self.move(self.home, speed=speed)
                 raise Failure('%s: the block slipped out when picked up again (gripper %.3f rad when closed)' % (what, grip))
             self.log.info('%s: picked up again where it was let go (gripper %.3f rad)%s' % (what, float(self.q[5]), self.truth_note()))

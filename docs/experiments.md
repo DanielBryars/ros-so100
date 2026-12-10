@@ -38,8 +38,8 @@ the folded rest pose. Demonstrations: 49 teleoperated real episodes (`so100_real
 |---|---|---|---|---|---|
 | T7 | 45 real episodes | 7 of 8 (8 Dec), 3 of 5 (9 Dec) | 18 | 12 | 4 of 20 |
 | T9 | 36 sim twins of them | not run | 38 | 30 | |
-| T8 | 45 real + 36 sim twins | 7 of 14 (10 Dec, E28, E29) | 43 (40 to 44 over four runs) | 31 (24 to 35) | 45 of 70 |
-| T10 | T8's data + 130 sim copies at new block places | 6 of 15 (seed 3; 10 Dec, E28, E29), none of 7 on the side away from the bowl | 42 (41 to 45) | 42 (37 to 44) | 53 of 70 |
+| T8 | 45 real + 36 sim twins | 2 of 5 with the block studs up, 5 of 9 hollow side up (10 Dec, E29) | 43 (40 to 44 over four runs) | 31 (24 to 35) | 45 of 70 |
+| T10 | T8's data + 130 sim copies at new block places | 3 of 8 studs up, none of 4 on the side away from the bowl; 3 of 7 hollow side up (seed 3; 10 Dec, E29) | 42 (41 to 45) | 42 (37 to 44) | 53 of 70 |
 
 - A policy trained on real pictures alone works on the arm and not in the sim; trained on the real
   episodes and their sim twins together (T8) it works in the sim, and on real frames it plans as T7
@@ -57,31 +57,31 @@ the folded rest pose. Demonstrations: 49 teleoperated real episodes (`so100_real
 - Weak spots of the baseline: block places in the strip next to the bowl (10 of the 49 demonstrations)
   and under the resting gripper.
 
-**The check on the arm is done, and it does not bear the sim out for T10** (E29, 10 Dec; hands-free,
-the scripted expert putting the block at each place, `tools/policy_eval_places.sh`). All real trials of
-the day, each with the same policy run in the sim with the block where it really lay:
+**The check on the arm has been run and is not clean yet** (E29, 10 Dec; hands-free, the scripted expert
+putting the block at each place, `tools/policy_eval_places.sh`). The reset keeps whichever face of the
+block is up and a block dropped into the bowl lands on either: in 16 of the 29 trials the block lay
+hollow side up, which 2 of the 49 demonstrations show. Each real trial against the same policy in the sim
+with the block where it really lay (the sim's block is always studs up):
 
-| policy | real arm | sim, same spots | same outcome, trial by trial | real, block at y < 0.12 m | real, y >= 0.12 m (the side away from the bowl) |
+| policy | real, studs up | sim, same spots | real, studs up, y < 0.12 m | real, studs up, y >= 0.12 m (away from the bowl) | real, hollow side up |
 |---|---|---|---|---|---|
-| T8 | 7 of 14 | 8 of 14 | 5 of 14 | 4 of 8 | 3 of 6 |
-| T10 seed 3 | 6 of 15 | 14 of 15 | 5 of 15 | 6 of 8 | 0 of 7 (sim: 7 of 7) |
+| T8 | 2 of 5 | 4 of 5 | 0 of 1 | 2 of 4 | 5 of 9 |
+| T10 seed 3 | 3 of 8 | 8 of 8 | 3 of 4 | 0 of 4 | 3 of 7 |
 
-- T8's rate on the arm is the sim's; which trials succeed is not (5 of 14 the same).
-- T10 seed 3 does much worse on the arm than in the sim (9 trials the sim delivers and the arm does not,
-  1 the other way, p = 0.021), all of it on the side away from the bowl, where 23 of the 49 real
-  demonstrations lie. The sim copies at new places that lift the sim result (E26, E27) did not lift the
-  arm's, and on that side T10 did worse than T8 (0 of 7 against 3 of 6, p = 0.07). One seed, one day,
-  and the split at y = 0.12 m was chosen after seeing the results. (One more T10 trial is left out: the
-  block lay on its side when it started, which the detector had not seen.)
-- Every failure filmed is a missed grasp: the arm goes to the block, on to the bowl with nothing in the
-  jaws, and back for another go. Where the jaws close relative to the block is not recorded yet.
-- So "the same policy works in the sim and on the bench" stands for T8 as a rate, and not for T10. Not
-  known: whether it is T10, its seed 3, or the bench on the day (T7, the real-data policy, and the other
-  T10 seeds have not been run at these places; the overhead picture's light is that of the demonstrations).
+- Too few studs-up trials to say how either policy does on the arm, or whether the sim says the same.
+  What they show so far: T10 seed 3 failed at all four studs-up places on the side away from the bowl
+  (and at three more hollow side up), where the sim delivers every one.
+- Every failure filmed, with either face up, is a missed grasp: the arm goes to the block, on to the bowl
+  with nothing in the jaws, and back for another go. Where the jaws close relative to the block is now
+  logged for every trial (`tools/joint_log.py`).
+- Fixed since: the detector tells the face (`perception.block_face`, none wrong of 85 leaving each out),
+  a block on its side is recognised by the gripper's reading and no longer let go, and a block lying
+  wrong way up is dropped into the bowl again until it lies studs up (4 of 8 drops).
+- A control run with T7 and the first T10 training run had done 3 of 3 (one on the far side, one hollow
+  side up) when a block on its side stopped it.
 
-Proposed before the paper's experiment, Daniel to say: (1) T7 and a second T10 seed at the same places
-with the joint readings recorded at 30 Hz, so that a missed grasp can be laid beside the demonstrations'
-grasps; (2) the reset made to fetch a block lying beside the base, which is what stopped the run (E29).
+Next on the arm: the same twelve places again with the block studs up in every trial, T8, T10 seed 3,
+T7 and the first T10 run together.
 
 **Next: the paper's experiment** (Daniel, 10 Dec; vACT+, see the CoRL 2026 paper for the method).
 
@@ -2273,11 +2273,14 @@ expert's pitch and to 0.43 m at any pitch.
 **Question.** E28's, with the run carried through: do T8 and T10 put the block in the bowl on the real
 arm, and does the sim say the same when the block lies where it really lay?
 
-**Answer.** T8 7 of 14, T10 seed 3 6 of 15 on the arm (all trials of the day but one, which started
-with the block on its side); in the sim at the same spots 8 of 14 and 14 of 15. For T8 the rates agree and the trials do not (same outcome in 5 of 14). T10
-seed 3 fails on the arm where the sim delivers, and only on the side away from the bowl: none of 7 with
-the block at y >= 0.12 m, 6 of 8 nearer the bowl. Every failure filmed is a missed grasp. Why the grasps
-miss, and whether this is T10, its seed or the day, is not known.
+**Answer.** Not a clean one. The reset keeps whichever face of the block is up, the policies' drops into
+the bowl turn it over about half the time, and 16 of the 29 trials that count started with the block
+hollow side up, which 2 of the 49 demonstrations show (found at 18:30, see "Which face is up" below).
+Studs up: T8 2 of 5 on the arm (sim at the same spots 4), T10 seed 3 3 of 8 (sim 8), none of 4 on the
+side away from the bowl. Both faces together: T8 7 of 14 (sim 8), T10 seed 3 6 of 15 (sim 14), none of
+7 on the far side. Every failure filmed is a missed grasp, with either face up. Why the grasps miss, and
+whether the far side is T10, its seed or the day, is not known. **The tables and tests below count
+both faces unless they say otherwise.**
 
 **Runs.** `tools/policy_eval_places.sh` as in E28, the twelve places of `outputs/sim_t11/real_places.txt`,
 T10 seed 3 and T8 at each, 450 ticks, every trial filmed from overhead.
@@ -2336,6 +2339,37 @@ T10 trial at place 5 (533 and 760 px, 19 mm across). The blocks before all other
 from the overhead one at the first look (10th to 90th percentile, median 12 mm, the day's 26 looks) and was ignored above 15 mm; the few
 logs kept from 4 and 8 Dec show 30 to 60 mm, so this is not new today.
 
+**Which face is up** (found on the control run, 18:30). After a move on which the block had been
+gripped by its thin side it lay hollow side up, three tubes showing, and the detector called it
+upright: the footprint is the same. Close-ups of the block in the picture before every trial of the
+day, and of the first frame of every demonstration:
+
+- demonstrations: studs up in 47 of 49, hollow side up in 2 (episodes 24 and 25);
+- trials: studs up 13, hollow side up 16, on its side 1 (left out above).
+
+| policy | studs up: real | sim, same spots | far side, real | hollow side up: real | sim, same spots | far side, real |
+|---|---|---|---|---|---|---|
+| T8 | 2 of 5 | 4 | 2 of 4 | 5 of 9 | 4 | 1 of 2 |
+| T10 seed 3 | 3 of 8 | 8 | 0 of 4 | 3 of 7 | 6 | 0 of 3 |
+
+Neither policy does visibly worse with the hollow side up, but those trials are not the task the
+policies were trained on, and the sim trials beside them had the block studs up. In e28c's table below,
+hollow side up were: T8 at places 1 and 5 to 10, T10 seed 3 at places 4 and 7 to 10; of the earlier
+trials, E28's test and trials 1 to 3 (`all_trials.csv`, column `face_up`).
+
+*A detector for the face* (`perception.block_face`, `block_face_model.py`): the block cut out along its
+fitted rectangle, turned level, averaged with itself turned half round, the shading taken off, and
+scored along the direction between the average studs-up and the average hollow-up block. On the 61
+studs-up and 24 hollow-up blocks of the demonstrations and of today, leaving each out in turn, none
+falls on the wrong side (nearest 0.11 from the middle; medians 0.37 and 0.40). Scores 0.13 to 0.66 and
+-0.54 to -0.16; a block on its side that the size test misses scores -0.07 to 0.10 and is reported as
+unclear.
+
+*Turning the block over.* The expert's own delivery drops the block into the bowl from 14 cm. Eight
+times dropped, taken out again and put on the table: studs up 4, hollow side up 2, on its side 2; all
+eight drops landed in the bowl and all eight came out again (two held by the thin side). So a block
+lying wrong is dropped in again until it lies studs up, about two goes on average, 75 s each.
+
 **The trials of e28c** (yes = block in the bowl; sim = the same policy in the offline evaluator, bench
 look, driver limits, block at the spot and heading the overhead camera found on the arm).
 
@@ -2392,12 +2426,19 @@ the demonstrations', and whether the arm stands where it stood on 8 Dec at the s
 **Not done / open.**
 
 - Place 12 (the block ended out of the expert's reach beside the base). A block beside the base stopped
-  two of the three runs; the model says it can be gripped low there and drawn outward, which is not written.
+  two of the three runs. Written since: the expert grips it low and draws it outward before lifting
+  (`fetch_close`, commit ae3dd4b); from 0.11 to 0.12 m off the pan axis four of four in the sim, ending
+  8 to 18 mm from the place. Not yet met on the arm.
 - Why the grasps miss: the joint readings and commands of a trial at 30 Hz, so that where the jaws shut
   relative to the block can be laid beside the demonstrations' grasps at nearby places (same arm, same
   readings, no model needed).
 - T7 (real episodes only) and another T10 seed at the same places by the same procedure, to tell T10
   from its seed and from the bench on the day. No real trial has been repeated at the same spot, except
   place 1: T10 seed 3 three of four, T8 none of three.
-- State at the end: follower parked, torque off; no relay, policy, expert or sim running; the block lies
-  beside the base at (0.097, 0.05).
+- The run again with the block studs up in every trial (the evaluation checks the face from 10 Dec
+  evening on), with T7 and the first T10 run beside T8 and T10 seed 3.
+- Control run begun at 17:28 (T7 and the first T10 training run, same places): T7 at place 1 in the bowl
+  (studs up), T10 at place 1 in the bowl (hollow side up) and at place 2, on the far side, in the bowl
+  (studs up); then the block landed on its side in the bowl, the reset let it go four times and the
+  run was stopped.
+- State at the end: follower parked, torque off; no relay, policy, expert or sim running.
