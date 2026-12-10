@@ -1039,7 +1039,13 @@ class Expert(Node):
                     continue
                 heading = self.rng.uniform(-math.pi, math.pi)
             roll2 = self.kin.roll_for_heading([*xy, DUPLO_HEIGHT / 2], pitch, heading)
-            q_above, err = self.kin.ik([*xy, self.carry_z], pitch, roll2, GRIPPER_CLOSED, seed=q_lift)
+            z_above = self.carry_z
+            q_above, err = self.kin.ik([*xy, z_above], pitch, roll2, GRIPPER_CLOSED, seed=q_lift)
+            while given and err > 0.0015 and z_above > 0.115:
+                # a given place may lie at the edge of what the arm reaches at carry height with this
+                # pitch (a third of the reset area on 10 Dec): come in over it lower, still well above the bowl's rim
+                z_above -= 0.01
+                q_above, err = self.kin.ik([*xy, z_above], pitch, roll2, GRIPPER_CLOSED, seed=q_lift)
             if err > 0.0015:     # the descent re-solves every step and gives up above 2 mm
                 continue
             q_down, err = self.kin.ik([*xy, 0.004], pitch, roll2, GRIPPER_CLOSED, seed=q_above)
@@ -1050,7 +1056,7 @@ class Expert(Node):
             self.set_gripper(q_lift, self.open_angle, 0.6)   # still over the bowl: let it fall back in, deliberately
             raise Failure('reset: (%.3f, %.3f) cannot be reached' % (xy[0], xy[1]) if given else 'reset: no reachable spot in reset_area')
         self.move(q_above, speed=self.carry_speed, floor=-0.01)
-        q, z = self.descend(xy, self.carry_z, -0.02, pitch, roll2, GRIPPER_CLOSED)
+        q, z = self.descend(xy, z_above, -0.02, pitch, roll2, GRIPPER_CLOSED)
         if self.last_contact[0] is not None and self.tip_z_measured() > 0.015:
             # the block's bottom is 4 mm below the tip, so a touch this high is a load transient, not
             # the table; released from there the block fell on its side (3 Dec). Carry on down.
