@@ -12,7 +12,7 @@
 # Per place, for each policy (their order alternates from place to place):
 #   block to the place (expert with reset_to: out of the bowl, or straight across the table with move_block)
 #   -> teleop relay on (the follower goes to the leader's rest pose) -> a still block on the table
-#   -> relay off -> policy for 450 ticks, filmed from overhead (<prefix>_trial.mp4) -> relay on
+#   -> relay off -> policy for 450 ticks, filmed from overhead (<prefix>_trial.mp4), joint readings and commands logged (<prefix>_joints.csv) -> arm home
 #   -> overhead scoring as policy_eval_teleop.sh.
 # The block does not land exactly on its place: 1 to 3 cm off, but within about 1 cm of where it landed
 # the last time at that place (10 Dec), so both policies meet it at nearly the same spot, and where it
@@ -105,7 +105,7 @@ find_lost() {      # directory -> 0 if the overhead camera sees the block again 
   [ "$BX" != "-" ] || [ "${INB:-0}" -ge 1000 ]
 }
 vid=""
-trap 'pkill -TERM -f "so100_lerobot.policy_node"; [ -n "$vid" ] && kill $vid 2>/dev/null; exit' INT TERM
+trap 'pkill -TERM -f "so100_lerobot.policy_node"; [ -n "$vid" ] && kill $vid $jl 2>/dev/null; exit' INT TERM
 IFS=';' read -ra PL <<< "$PLACES"
 n=${#POL[@]}
 echo "evaluating ${POL[*]%%=*} at ${#PL[@]} places -> $OUT"
@@ -133,11 +133,12 @@ for P in "${PL[@]}"; do
     say "hands clear"; sleep 1
     relay_off
     "$PY" tools/topic_video.py /overhead_cam/image_raw "${pre}_trial.mp4" > /dev/null 2>&1 & vid=$!
+    "$PY" tools/joint_log.py "${pre}_joints.csv" > /dev/null 2>&1 & jl=$!      # readings and commands, every message
     bash tools/policy.sh real "$ck" -p max_steps:=450 -p log_every:=5.0 $EXTRA > "${pre}_policy.log" 2>&1 & pol=$!
     for i in $(seq 1 90); do grep -q "after [0-9]* ticks" "${pre}_policy.log" && break; kill -0 $pol 2>/dev/null || break; sleep 0.5; done
     ticks=$(grep -o "after [0-9]* ticks" "${pre}_policy.log" | awk '{print $2}')
     pkill -TERM -f "so100_lerobot.policy_node"; sleep 2      # the film runs on a moment: where the block comes to rest
-    kill $vid 2>/dev/null; wait $vid 2>/dev/null; vid=""
+    kill $vid $jl 2>/dev/null; wait $vid $jl 2>/dev/null; vid=""; jl=""
     home      # scored with the arm out of the way: at the rest pose the gripper hides a block lying under it, and the relay shut the jaws on one (10 Dec)
     look "${pre}_after.png"
     on_table=$([ "$BX" = "-" ] && echo 0 || echo 1); gain=$(( ${INB:-0} - ${inb0:-0} ))

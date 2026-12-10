@@ -108,6 +108,7 @@ class Expert(Node):
         self.place_tries = p('place_tries', 2).value        # at most this many such corrections per put-down
         self.place_yaw_tol_deg = p('place_yaw_tol_deg', 15.0).value   # ... or turned by more than this from the heading asked for
         self.put_step = p('put_step', -0.006).value         # put-down on the table: after opening, move the fixed jaw this far along the jaw heading before lifting. Negative backs it off the block; the release_step used until 10 Dec (+12 mm) pushed the block that far by its top and turned it
+        self.fetch_out = p('fetch_out', 0.20).value         # with move_block, a block too near the base for the hover pose is gripped low and drawn outward along the radius until the jaw tip is this far from the pan axis; lifted there
         self.reset_lead = p('reset_lead', 0.016).value      # with reset_to: how far along the jaw heading the block's middle lies from the fixed jaw tip (half its width: the block is held against that jaw; 26 and 32 mm were measured on 10 Dec with the 12 mm push of release_step)
         self.bowl_floor_z = p('bowl_floor_z', 0.01).value   # height of the bowl's floor the block rests on (the descent stops on contact anyway)
         self.bowl_pick_pitch_deg = p('bowl_pick_pitch_deg', 0.0).value   # gripper straight down for the in-bowl pick: the wrist camera bracket stays over the bowl's middle
@@ -495,7 +496,7 @@ class Expert(Node):
             self.send(q)
             self.sleep(1.0 / self.rate)
 
-    def descend(self, xy, z_from, z_to, pitch, roll, grip, press=0.0):
+    def descend(self, xy, z_from, z_to, pitch, roll, grip, press=0.0, seed=None):
         """Straight down with the fixed jaw tip, re-solving IK each step; stops early on contact.
 
         Two contact guards run together. Load: on a touch the position loop pushes, so the
@@ -514,7 +515,7 @@ class Expert(Node):
         command still (the stick-slip at the start of a descent lags 10-15 mm and then catches up;
         a touch does not). The chain deflects 1-2 cm under 10 % torque, so the measured height
         keeps following the command after a touch and the lag guard is late: it is the backup."""
-        q, _ = self.kin.ik([xy[0], xy[1], z_from], pitch, roll, grip)
+        q, _ = self.kin.ik([xy[0], xy[1], z_from], pitch, roll, grip, seed=seed)
         lags, loads, pushes = [], [], []
         z = z_from
         self.trace = []
@@ -703,6 +704,8 @@ class Expert(Node):
             grasp_z = block.height - 0.015
         q_hover, err = self.kin.ik([*tip_xy, hover_z], pitch, roll, self.open_angle)
         if err > 0.003:
+            if self.move_block:
+                return self.fetch_close(n, block, bowl)
             raise Failure('hover pose unreachable (%.1f mm)' % (err * 1000))
         q_grasp, err = self.kin.ik([*tip_xy, grasp_z], pitch, roll, self.open_angle, seed=q_hover)
         if err > 0.003:
@@ -923,6 +926,97 @@ class Expert(Node):
         # either test: the brightness gain misses a block that lands on the bowl's own highlight (2 of 39)
         if bright1 - bright0 < 0.3 * expect and in_bowl is None:
             raise Failure('block not seen in the bowl')
+        return grip, z
+
+    def fetch_close(self, n, block, bowl):
+        """With move_block: a block too near the base for the hover pose (about 0.13 m from the pan axis
+        and nearer; the trials of 10 Dec left it there twice, E29). The arm cannot get above it, so:
+        come in along the radius with the open jaws at the height the arm reaches over the block, go
+        down, grip, draw the block outward at that height, lift where the arm can, and put it down at
+        its place. No wrist look, one go: on a miss the caller looks again."""
+        grasp_z = self.grasp_tip_z if block.upright else block.height - 0.015
+        need = 0.03 if block.upright else 0.04      # jaw tips over the block on the way in
+        r_block = float(np.linalg.norm(block.xy))
+        best = None
+        for pitch in (self.pitch_deg, 0.0, 20.0, -10.0, 30.0, -20.0):
+            centre = np.array([block.xy[0], block.xy[1], block.height / 2])
+            r0 = self.kin.roll_for_heading(centre, pitch, block.yaw + math.pi / 2)
+            for roll in [r0] + [r for r in (r0 + math.pi, r0 - math.pi) if -ROLL_MAX <= r <= ROLL_MAX]:
+                q, err = self.kin.ik(centre, pitch, roll, self.open_angle)
+                if err > 0.005:
+                    continue
+                h = self.kin.jaw_heading()
+                along = np.array([math.cos(h), math.sin(h)])
+                tip = block.xy - (block.width / 2 + self.grasp_margin) * along
+                q, err = self.kin.ik([*tip, grasp_z], pitch, roll, self.open_angle)
+                if err > 0.003 or self.kin.check(q, -0.01):
+                    continue
+                top, q_top = grasp_z, q
+                for z in (0.02, 0.03, 0.04, 0.05, 0.06, 0.08):
+                    if z <= top:
+                        continue
+                    qz, err = self.kin.ik([*tip, z], pitch, roll, self.open_angle, seed=q_top)
+                    if err > 0.003 or self.kin.check(qz, -0.01):
+                        break
+                    top, q_top = z, qz
+                if top < need - 1e-6:
+                    continue
+                u = tip / np.linalg.norm(tip)
+                path, s, qp = [], 0.0, q_top
+                while np.linalg.norm(tip + s * u) < self.fetch_out:
+                    s += 0.01
+                    qp, err = self.kin.ik([*(tip + s * u), top], pitch, roll, self.open_angle, seed=qp)
+                    if err > 0.003 or self.kin.check(qp, -0.005):
+                        path = None
+                        break
+                    path.append(qp)
+                if not path:
+                    continue
+                q_high, err = self.kin.ik([*(tip + s * u), self.carry_z], pitch, roll, self.open_angle, seed=path[-1])
+                if err > 0.004:
+                    continue
+                if best is None or top > best[0] + 1e-6:
+                    best = (top, pitch, roll, tip, q_top, path, q_high)
+        if best is None:
+            raise Failure('block at (%.3f, %.3f), %.2f m from the pan axis, cannot be reached, not even low' % (block.xy[0], block.xy[1], r_block))
+        top, pitch, roll, tip, q_top, path, q_high = best
+        plan = self.put_down_plan(bowl, q_high)     # Failure before anything moves if the place is out of reach
+        self.log.info('fetch: block %.2f m from the pan axis, no hover pose there: gripping it low (pitch %.0f, roll %.2f, jaw tip at (%.3f, %.3f)) and drawing it out %d cm at tip z %.2f' % (
+            r_block, pitch, roll, tip[0], tip[1], len(path), top))
+        if self.dry_run:
+            return 0.0, grasp_z
+        closed = lambda q: np.array([*q[:5], GRIPPER_CLOSED])    # noqa: E731
+        self.move(self.home)
+        self.set_gripper(self.q, self.open_angle, 0.3)
+        self.move(q_high, speed=self.speed)
+        for q in path[::-1] + [q_top]:              # down at the far end, then inward along the radius
+            self.move(q, speed=self.speed, floor=-0.01, settle=0.05)
+        q, z = self.descend(tip, top, grasp_z - (0.025 if block.upright else 0.0), pitch, roll, self.open_angle, seed=q_top)
+        z_meas = self.tip_z_measured()
+        on_block = self.last_contact[0] is not None and z_meas > grasp_z + 0.010
+        if self.last_contact[0] is not None and block.upright and not on_block:
+            z = (z if z_meas > z else z_meas) + 0.004
+            q, _ = self.kin.ik([*tip, z], pitch, roll, self.open_angle, seed=q)
+            self.hold(q, 0.2)
+        grip = -1.0
+        if not on_block:
+            q = self.set_gripper(q, GRIPPER_CLOSED, until_still=True)
+            grip = float(self.q[5])
+        if on_block or not (self.closed_on_air < grip < self.grip_max):
+            self.set_gripper(q, self.open_angle, 0.4)
+            for q_back in [q_top] + path + [q_high]:
+                self.move(q_back, speed=self.speed, floor=-0.01, settle=0.05)
+            self.move(self.home, speed=self.speed)
+            raise Failure('fetch: %s' % ('the jaw came down on the block (contact at tip z %.3f)' % z_meas if on_block else 'grasp closed on %s (gripper %.3f rad)' % ('air' if grip <= self.closed_on_air else 'more than the block', grip)))
+        self.log.info('fetch: grasped, gripper %.3f rad at tip z %.3f%s' % (grip, z, self.truth_note()))
+        for q_out in [q_top] + path:
+            self.move(closed(q_out), speed=self.carry_speed, floor=-0.01, settle=0.05)
+        self.move(closed(q_high), speed=self.carry_speed, floor=-0.01, watch=bool(self.truth_topic))
+        self.log.info('fetch: drawn out and lifted: gripper %.3f rad%s' % (float(self.q[5]), self.truth_note()))
+        if float(self.q[5]) <= self.closed_on_air:
+            raise Failure('fetch: block lost while it was drawn out')
+        self.put_down(plan, 'move')
+        self.show(self.dbg_overhead, self.fresh_image(), 'ep%03d_after' % n)
         return grip, z
 
     def grasp_plan(self, xy, yaw, pitch, z0=0.0, prefer_toward=None, width=DUPLO_WIDTH):
