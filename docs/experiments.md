@@ -2188,16 +2188,19 @@ twelve.
 
 **The trials** (block places as the overhead camera found them before the policy started).
 
-| trial | policy | place asked for (x, y, yaw) | block lay at | from its place | result |
-|---|---|---|---|---|---|
-| test | T10 s3 | 0.249, 0.132, 16 | 0.251, 0.164, 25 | 32 mm (before `reset_lead`) | no: at tick 450 the arm was still on its way, jaws open; block untouched |
-| 1 | T10 s3 | 0.253, 0.017, -165 | 0.281, 0.024, 30 | 28 mm | **in the bowl** |
-| 2 | T8 | 0.253, 0.017, -165 | 0.262, 0.017, 30 | 9 mm | no: block pushed 5 cm, to (0.304, -0.012) |
-| 3 | T8 | 0.172, 0.153, 149 | 0.172, 0.158, -31 | 5 mm | **in the bowl** |
-| 4 | T10 s3 | 0.172, 0.153, 149 | 0.153, 0.167, -32 | 24 mm | no: block lost out of the jaws, gone from the picture |
+| trial | policy | place asked for (x, y, yaw) | block lay at | from its place | real arm | sim, same policy, block where it really lay |
+|---|---|---|---|---|---|---|
+| test | T10 s3 | 0.249, 0.132, 16 | 0.251, 0.164, 25 | 32 mm (before `reset_lead`) | no: at tick 450 the arm was still on its way, jaws open; block untouched | in the bowl |
+| 1 | T10 s3 | 0.253, 0.017, -165 | 0.281, 0.024, 30 | 28 mm | **in the bowl** | in the bowl |
+| 2 | T8 | 0.253, 0.017, -165 | 0.262, 0.017, 30 | 9 mm | no: block pushed 5 cm, to (0.304, -0.012) | no: block pushed 3 cm, to (0.266, -0.011) |
+| 3 | T8 | 0.172, 0.153, 149 | 0.172, 0.158, -31 | 5 mm | **in the bowl** | in the bowl |
+| 4 | T10 s3 | 0.172, 0.153, 149 | 0.153, 0.167, -32 | 24 mm | no: block lost out of the jaws, gone from the picture | in the bowl |
 
-All five places are ones where both policies deliver in the sim. Five trials say nothing about T10
-against T8. The trials were not replayed in the sim at the places the block really lay at.
+Sim: the offline evaluator with the bench look and the driver limits, one trial per place
+(`sim_policy_eval.py --at`, `outputs/sim_t11/T8_e28_at.csv`, `T10s3_e28_at.csv`). Real and sim agree in
+three of the five, among them T8's one failure, which is the same failure in both: the block pushed a
+few centimetres towards the bowl and not picked up. T10's two real failures are deliveries in the sim.
+Five trials say nothing about T10 against T8, nor about how often the sim and the arm agree.
 
 **The put-down misses its place by up to 3 cm, along the block's length.** With `reset_lead` the four
 put-downs ended 28, 9, 5 and 24 mm from the place. Split along and across the jaw heading: along the
