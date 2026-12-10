@@ -102,6 +102,7 @@ class Expert(Node):
         self.release_step = p('release_step', 0.012).value  # after opening, move this far toward the moving jaw before lifting (0 disables)
         self.robot_reset = p('robot_reset', False).value    # between episodes, pick the block out of the bowl and put it down at a random spot (not recorded)
         self.reset_area = p('reset_area', [0.17, 0.30, -0.05, 0.20]).value   # x0 x1 y0 y1 (m) for the random spot
+        self.reset_to = p('reset_to', [0.0, 0.0, 0.0]).value   # non-zero x, y (m) and block yaw (deg): the reset puts the block there instead of at a random spot
         self.bowl_floor_z = p('bowl_floor_z', 0.01).value   # height of the bowl's floor the block rests on (the descent stops on contact anyway)
         self.bowl_pick_pitch_deg = p('bowl_pick_pitch_deg', 0.0).value   # gripper straight down for the in-bowl pick: the wrist camera bracket stays over the bowl's middle
         self.bowl_look = p('bowl_look', True).value         # wrist look before the in-bowl grasp. Off for a while on 3 Dec (the bowl's shiny interior passed as the block); back on with the silhouette prior, since the overhead estimate alone put the jaw on the block 2 of 5 times (the floor height is a guess and curved)
@@ -1027,11 +1028,16 @@ class Expert(Node):
         # failed "no reachable spot" with the pick's pitch)
         pitch = self.pitch_deg
         x0, x1, y0, y1 = self.reset_area
-        for attempt in range(30):
-            xy = np.array([self.rng.uniform(x0, x1), self.rng.uniform(y0, y1)])
-            if np.linalg.norm(xy - bowl.xy) < self.bowl_radius + 0.08:
-                continue
-            heading = self.rng.uniform(-math.pi, math.pi)
+        given = bool(self.reset_to[0] or self.reset_to[1])
+        for attempt in range(1 if given else 30):
+            if given:      # the jaws close across the block's width: their heading is a quarter turn from its long side
+                xy = np.array(self.reset_to[:2], float)
+                heading = math.radians(self.reset_to[2]) + math.pi / 2
+            else:
+                xy = np.array([self.rng.uniform(x0, x1), self.rng.uniform(y0, y1)])
+                if np.linalg.norm(xy - bowl.xy) < self.bowl_radius + 0.08:
+                    continue
+                heading = self.rng.uniform(-math.pi, math.pi)
             roll2 = self.kin.roll_for_heading([*xy, DUPLO_HEIGHT / 2], pitch, heading)
             q_above, err = self.kin.ik([*xy, self.carry_z], pitch, roll2, GRIPPER_CLOSED, seed=q_lift)
             if err > 0.0015:     # the descent re-solves every step and gives up above 2 mm
@@ -1042,7 +1048,7 @@ class Expert(Node):
             break
         else:
             self.set_gripper(q_lift, self.open_angle, 0.6)   # still over the bowl: let it fall back in, deliberately
-            raise Failure('reset: no reachable spot in reset_area')
+            raise Failure('reset: (%.3f, %.3f) cannot be reached' % (xy[0], xy[1]) if given else 'reset: no reachable spot in reset_area')
         self.move(q_above, speed=self.carry_speed, floor=-0.01)
         q, z = self.descend(xy, self.carry_z, -0.02, pitch, roll2, GRIPPER_CLOSED)
         if self.last_contact[0] is not None and self.tip_z_measured() > 0.015:
