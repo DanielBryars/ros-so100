@@ -22,7 +22,7 @@ from std_srvs.srv import SetBool
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'ros2_ws', 'src', 'so100_expert'))
-from so100_expert.kinematics import Kinematics, JOINTS, PAN_AXIS_X, interpolate   # noqa: E402
+from so100_expert.kinematics import Kinematics, JOINTS, PAN_AXIS_X, interpolate, self_tol_on_path   # noqa: E402
 
 HOME = [0.0, -1.6, 0.2, 1.25, 0.0, -0.15]
 LOOK = [-1.0, 0.6, 0.4, 1.57]     # lift, elbow, wrist flex, wrist roll: camera 0.29 m up, 0.2 m out, looking 42 deg down and outward
@@ -77,8 +77,9 @@ def main():
         path = interpolate(st['q'], target, a.speed / 30.0)
         kin.set(st['q'])
         z0 = kin.zmin()      # leaving a low pose (parked): the floor rises with the path
+        d0 = kin.self_depth()      # leaving a pose pressed into the rest: the allowance shrinks with the path
         for k, q in enumerate(path):
-            why = kin.check(q, floor if z0 >= floor else z0 + (floor - z0) * (k + 1) / len(path) - 0.004)
+            why = kin.check(q, floor if z0 >= floor else z0 + (floor - z0) * (k + 1) / len(path) - 0.004, self_tol_on_path(d0, k, len(path)))
             if why:
                 raise SystemExit('pose refused (%s) on the way to %s' % (why, np.round(target, 2)))
         for q in path:

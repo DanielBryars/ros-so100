@@ -85,10 +85,20 @@ really lay:
   studs up without a hand** (a drop into the bowl does it in 10 of 48). For Daniel: demonstrations with
   both faces, or studs up only and a hand, or a flip routine.
 
-Next on the arm, each a change of one thing against E30's 48 trials at the same places: a look every 25
-actions in place of every 100 (the jaws are now put where a picture from a second before the closing
-said); and the two things not yet checked against the day of the demonstrations, the wrist camera's
-picture and the arm's pose at given readings.
+- **Looking more often does not mend the aim and cannot be used as it is** (E31, 10 Dec): with a look
+  every 25 actions the same policies at the same places delivered 3 of 36 (21 of 36 at one look per
+  100). The demonstrations rest for their first second and pause over the block; a plan made in a
+  pause begins with the pause, and a policy that looks again before the pause is over starts it afresh:
+  the arm never left its rest pose in 19 trials and hung over the block in 12. One look per 100 actions
+  carries the arm through both pauses. The sim does not show this (its arm creeps at rest, the real one
+  lies still).
+- Against the day of the demonstrations: the arm sits where it did in the overhead picture (within
+  4 px); the rest pose differs in wrist roll (83 deg against 85 to 98), which makes no difference in
+  the sim.
+
+Next on the arm: plan averaging (ACT's temporal ensembling, a look at every tick with the old plans
+still counting; `-p ensemble:=0.01` on the policy node), which is how the ACT paper runs on a real arm
+and should carry a pause; and the wrist camera's picture against 8 Dec.
 
 **Next: the paper's experiment** (Daniel, 10 Dec; vACT+, see the CoRL 2026 paper for the method).
 
@@ -2609,4 +2619,110 @@ picture and the arm's zero against 8 Dec are not).
   real ones do, and lift as late?).
 - A sure way to turn the block studs up without a hand; or demonstrations with both faces (Daniel).
 - `fetch_close` was not needed: no block ended beside the base.
+- State at the end: follower parked, torque off; no relay, policy, expert or sim running.
+
+## E31. A look every 25 actions on the real arm: the arm stays at its rest pose (10 Dec 2026, 20:36-22:08)
+
+**Asked.** E30's first open point: every policy there carried out 100 actions per look, so the jaws were
+put where a picture from a second before the closing said. Does looking every 25 actions put them
+better? Run while Daniel was away from the bench, as E30.
+
+**Answer.** No, and for a reason that has nothing to do with the aim: **3 of 36 delivered, against 21 of
+36 for the same three policies at the same places in E30.** In 19 of the 36 trials the arm never left
+its rest pose; in 12 more it went out to the block and did not close there. Looking again every 25
+actions cannot be used with these policies as they are.
+
+| | E30, a look every 100 | E31, a look every 25 | never left the rest pose (E31) | went out, no closing at the block | closed at the block |
+|---|---|---|---|---|---|
+| T7 | 8 of 12 | 0 | 11 | 1 | 0 |
+| T10 first run | 5 of 12 | 3 | 1 | 6 | 5 (4 on it) |
+| T10 seed 3 | 8 of 12 | 0 | 7 | 5 | 0 |
+| all three | 21 of 36 | 3 | 19 | 12 | 5 |
+
+Same place and policy: delivered in E30 and not here 19, the other way 1 (exact McNemar p = 0.00004).
+Figure `outputs/sim_t11/e32/e31_rest_pose.png` (`plot_e32.py` beside it): the jaw tip's distance from
+where it started against time, every trial of both runs, with the demonstrations' range.
+
+**How.** `EXTRA="-p n_action_steps:=25" ~/claude-scratch/places_run.sh e32 "<the twelve places of E30>"
+T10s3=... T10s1=... T7=...` (T8 left out to keep the run to 85 minutes); everything else as E30: the
+scripted expert puts the block at each place, 450 ticks per trial, film and joint log per trial. Run
+directory `places_eval_e32_20261210_203638` on the desktop, copied to `outputs/sim_t11/e32/` (git-ignored).
+That the setting took effect: the policy process carries the parameter, and the commands have a kink
+every 25 ticks (median 0.066 rad over five joints at multiples of 25, 0.017 at other ticks; in E30 0.061
+at multiples of 100 and 0.039 elsewhere). A look costs 9 ms on the desktop (42 ms between commands at
+a look, 33 ms otherwise; none over 59 ms), so the timing of the commands is not what changed.
+
+Placements: 33 of 36 within 30 mm (median 18 mm), 30 drops into the bowl; faces as the detector gave
+them, not checked by eye this time: 21 studs, 14 hollow, 1 unclear. Block a median 9 mm from where it
+lay for the same place and policy in E30.
+
+**Why the arm stays.**
+
+- The demonstrations rest for their first second: the leader (the action) has moved the jaw tip 2 cm at
+  tick 33 (median; 30 to 41 over the 49), never within the first 25 actions.
+- A plan made from the rest pose says the same. With 100 actions per look the command has the jaw tip
+  2 cm out at tick 26 to 29 (medians per policy; 23 to 35 over the trials logged from the start).
+- So the first 25 actions of a plan made at rest are the rest pose. Carried out, they leave the arm and
+  both pictures as they were; the second look gives the same plan; and so on for the 15 s. In a trial
+  where the arm stays, the command sits at the leader's rest pose throughout (T10 seed 3 at place 7:
+  the command moves 0.01 to 0.07 rad per joint over the whole trial, the readings 0 to 0.025 rad).
+- Which policy stays goes with when its plan begins to move. T10 first run starts earliest (2 cm out at
+  tick 22 to 23, inside the first 25 actions) and stayed in 1 trial of 12; T10 seed 3 (tick 27 to 31)
+  in 7; T7 (tick 26 to 27) in 11.
+- **The sim does not show this**: with a look every 25, no trial of any policy stayed at rest there
+  (0 of 48; E30's table: T10 seed 3 delivers 12 of 12, T10 first run 10). In the sim the arm follows
+  the rest command, which is the leader's rest pose and not the follower's: by the second look it has
+  moved 5 deg in the lift (0.09 rad; wrist flex 0.04, roll 0.04), and the plan from there goes on. The
+  real arm lies on its rest and does not move (0.002 rad in the lift). T7 in the sim leaves at tick 5,
+  as in E24 (it reads the rendered arm at rest as an arm in mid-reach).
+- After the rest pose the same thing happens at the block. Of the 17 trials in which the arm went out,
+  5 closed the jaws at the block, all T10 first run: 4 on the block (3 delivered, the fourth 13 s in,
+  too late to carry) and 1 beside it at the very end (55 mm off; the gripper read -0.11 rad half a
+  second later, which `closing_points.py` takes for a hold by one wall: at that distance it is not one,
+  the class needs the distance as well). In the other 12 the jaw tip came within 9 to 52 mm of the block (median 26 mm) and the arm
+  stayed there to the end, the gripper open or half open in nine (0.1 to 1.0 rad) and shut away from
+  the block in three. The operator pauses over the block before closing, and a plan made in the pause
+  begins with the pause.
+
+This is the known weakness that ACT's chunks are there to cover: a pause in the demonstrations looks the
+same at its start and at its end, and a policy that looks again inside the pause starts the pause over.
+One look per 100 actions carries the arm through both pauses; that is how the baseline works at all.
+
+**Also checked, against the day of the demonstrations (8 Dec).**
+
+- The arm in the overhead picture at rest: its green outline in the first frame of the 49 demonstrations
+  and in the 48 `before` pictures of E30 lies 0.4 px and 3.6 px apart (middle of the outline; about 4 mm
+  at the arm's height), its far end 2.3 and 2.2 px; the demonstrations among themselves spread 1 to 4 px.
+  The arm is where it was in the camera's picture.
+- The rest pose as read: within 0.7 deg in pan, lift, elbow, wrist flex and gripper; **wrist roll 83.3
+  deg against 90.7 (85.3 to 97.9 in the demonstrations)**, a start no demonstration has. In the sim it
+  makes no difference: the four policies from today's rest readings deliver 35 of 48 at E30's spots
+  (5, 7, 11, 12) against 37 from the sim's usual start, closings a median 17.6 mm from the
+  demonstrations' middle against 17.7 (`simroll_*` in `outputs/sim_t11/e31/`).
+- Not checked: the wrist camera's picture against 8 Dec.
+
+**The reset failed once, and is fixed.** After T7's trial at place 4 the arm was left pressed into its
+rest pose (lift -1.727, wrist flex 1.310 rad against the usual -1.664, 1.233: T7 held it there for 15 s).
+The arm model has the wrist 2.6 mm into the shoulder in that pose, over the 2 mm it allows, so the move
+home and the next four moves of the expert were refused ("self collision"), the block stayed where it
+lay, 144 mm from place 5, and T10 first run's trial at place 5 ran there (`placed` 0 in `trials.csv`).
+By the next trial the arm had settled and everything went on. Now a move may start as deep in itself
+as the arm already is (up to 6 mm), the allowance shrinking to the usual 2 mm by the end of the path
+(`kinematics.self_tol_on_path`, used by the expert's `move` and by `tools/look_around.py`). In the
+model: the refused move is allowed and is clear of itself from step 6 of 72; moves into a collision,
+and from a pose 8 mm into itself, are refused as before.
+
+**Not done / open.**
+
+- Looking again only after the arm is under way: the policy node and `tools/sim_policy_eval.py` now take
+  a length for the first plan (`-p first_action_steps:=50`, `--first-action-steps 50`). It deals with
+  the rest pose and not with the pause at the block. In the sim at E30's spots it delivers as a look
+  every 25 does (T7 0, T8 7, T10 first run 9, T10 seed 3 12 of 12; `sim50then25_*` in
+  `outputs/sim_t11/e31/`); not run on the arm.
+- Averaging overlapping plans (ACT's temporal ensembling), the way the ACT paper runs on a real arm: a
+  look at every tick, old plans still count, so a pause is carried through. 9 ms per look allows it at
+  30 Hz; the policy node takes `-p ensemble:=0.01`. In the sim it broke T7 (E24); not tried with the
+  T10 runs or on the arm.
+- Demonstrations without the rest at the start (cut the first second) and with no pause over the block
+  would remove the cause; that is a change to the data.
 - State at the end: follower parked, torque off; no relay, policy, expert or sim running.

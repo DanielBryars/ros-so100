@@ -27,6 +27,23 @@ def opening_to_angle(opening_m):
     return float(np.interp(opening_m, xs, ys))
 
 
+SELF_TOL = 0.002      # m: the arm's own parts may be this far into each other in the model
+SELF_START_MOST = 0.006
+
+
+def self_tol_on_path(d0, k, n):
+    """Overlap of the arm's own parts allowed at step k of an n-step path that starts d0 into itself.
+
+    A policy can leave the arm pressed into its rest pose a little further than the model allows (wrist
+    against the shoulder, 2.6 mm in the model, E31); the arm is there, so the pose is not a collision,
+    and every move out of it used to be refused. Such a path may start as deep as it is plus 1 mm and
+    must come back to the usual allowance by its end. Deeper than 6 mm at the start is still refused.
+    """
+    if d0 <= SELF_TOL or d0 > SELF_START_MOST:
+        return SELF_TOL
+    return max(SELF_TOL, d0 + 0.001 + (SELF_TOL - d0 - 0.001) * (k + 1) / max(1, n))
+
+
 class Kinematics:
     def __init__(self, scene_xml):
         self.m = mujoco.MjModel.from_xml_path(str(scene_xml))
@@ -78,21 +95,30 @@ class Kinematics:
             z = min(z, float((v @ R[2]).min() + self.d.geom_xpos[g][2]))
         return z
 
-    def self_contacts(self):
+    def self_contacts(self, tol=SELF_TOL):
         n = 0
         for c in self.d.contact[:self.d.ncon]:
             b1, b2 = self.m.geom_bodyid[c.geom1], self.m.geom_bodyid[c.geom2]
-            if b1 in self.robot_bodies and b2 in self.robot_bodies and c.dist < -0.002:
+            if b1 in self.robot_bodies and b2 in self.robot_bodies and c.dist < -tol:
                 n += 1
         return n
 
-    def check(self, q, floor):
+    def self_depth(self):
+        """How far (m) two of the arm's own parts are into each other for the pose last set; 0 if none touch."""
+        d = 0.0
+        for c in self.d.contact[:self.d.ncon]:
+            b1, b2 = self.m.geom_bodyid[c.geom1], self.m.geom_bodyid[c.geom2]
+            if b1 in self.robot_bodies and b2 in self.robot_bodies:
+                d = max(d, -float(c.dist))
+        return d
+
+    def check(self, q, floor, self_tol=SELF_TOL):
         """None if the pose is acceptable, else why not."""
         self.set(q)
         z = self.zmin()
         if z < floor:
             return 'too low: %.0f mm' % (z * 1000)
-        if self.self_contacts():
+        if self.self_contacts(self_tol):
             return 'self collision'
         return None
 

@@ -32,7 +32,7 @@ from sensor_msgs.msg import Image, JointState
 from std_srvs.srv import SetBool, Trigger
 from std_msgs.msg import Float64
 
-from so100_expert.kinematics import (JOINTS, JAW_TIP, GRIPPER_CLOSED, Kinematics, interpolate)
+from so100_expert.kinematics import (JOINTS, JAW_TIP, GRIPPER_CLOSED, Kinematics, interpolate, self_tol_on_path)
 from so100_expert.perception import (Camera, Perception, WristCamera, scene_camera_matrix, DUPLO_LENGTH, DUPLO_WIDTH, DUPLO_HEIGHT, DUPLO_STUD)
 
 ROLL_MAX = 2.7           # wrist_roll range in the model is +-2.79
@@ -454,9 +454,10 @@ class Expert(Node):
         path = interpolate(start, target, (speed or self.speed) / self.rate)
         self.kin.set(start)
         z0 = self.kin.zmin()
+        d0 = self.kin.self_depth()      # leaving a pose pressed into the rest: see self_tol_on_path
         for k, q in enumerate(path):
             allowed = floor if z0 >= floor else min(floor, z0 + (floor - z0) * (k + 1) / len(path) - 0.004)
-            why = self.kin.check(q, allowed)
+            why = self.kin.check(q, allowed, self_tol_on_path(d0, k, len(path)))
             if why:
                 raise Failure('move refused at %d/%d: %s' % (k, len(path), why))
         last = time.time()

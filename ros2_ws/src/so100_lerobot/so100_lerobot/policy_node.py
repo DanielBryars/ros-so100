@@ -57,6 +57,13 @@ class PolicyNode(Node):
         self.max_step = g('max_step', 0.05)            # rad per tick per joint after the ramp (1.5 rad/s)
         self.ramp_steps = g('ramp_steps', 30)
         self.n_action_steps = g('n_action_steps', 0)   # 0: the checkpoint's (the whole chunk); smaller replans more often
+        # Actions carried out from the first plan (0: as n_action_steps). The demonstrations rest for their first
+        # second, so a policy that looks again after 25 actions has only been told to stay, sees the same pictures
+        # and stays for good (E31); a first plan of 50 takes the arm away from its rest pose.
+        self.first_action_steps = g('first_action_steps', 0)
+        # > 0: a look at every tick, the overlapping plans averaged (ACT's temporal ensembling; 0.01 in the ACT paper).
+        # Old plans keep their say, so a pause in the demonstrations is carried through.
+        self.ensemble = g('ensemble', 0.0)
         self.stale = g('stale', 0.5)                   # s; older inputs pause the loop
         self.log_every = g('log_every', 5.0)           # s between progress lines
         if not self.checkpoint:
@@ -64,7 +71,10 @@ class PolicyNode(Node):
 
         self.meta = load_metadata(self.checkpoint)
         overrides = {'n_action_steps': self.n_action_steps} if self.n_action_steps > 0 else None
+        if self.ensemble > 0:
+            overrides, self.first_action_steps = {'n_action_steps': 1, 'temporal_ensemble_coeff': float(self.ensemble)}, 0
         self.policy, self.pre, self.post = load_act(self.checkpoint, self.device, overrides=overrides)
+        self.look_every = int(self.policy.config.n_action_steps)
         self.cameras = self.meta['cameras']
         topics = dict(c.split(':', 1) for c in cams.split(',') if ':' in c)
         missing = [c for c in self.cameras if c not in topics]
@@ -129,7 +139,12 @@ class PolicyNode(Node):
         return resp
 
     def _start(self):
-        self.policy.reset()
+        if self.first_action_steps > 0:      # the queue is made at reset and must hold the longer of the two
+            self.policy.config.n_action_steps = max(self.first_action_steps, self.look_every)
+            self.policy.reset()
+            self.policy.config.n_action_steps = self.first_action_steps
+        else:
+            self.policy.reset()
         self.step = 0
         self.ramp_from = None
         self.last_cmd = None
@@ -139,7 +154,10 @@ class PolicyNode(Node):
             else:
                 self.get_logger().warning('enable service %s not available' % self.enable_service)
         self.running = True
-        self.get_logger().info('running: %d ticks at %.0f Hz%s' % (self.max_steps, self.rate, ' (dry run, no commands)' if self.dry_run else ''))
+        self.get_logger().info('running: %d ticks at %.0f Hz, a look every %d actions%s%s' % (
+            self.max_steps, self.rate, self.look_every,
+            ' (plans averaged, ensemble %g)' % self.ensemble if self.ensemble > 0 else ' (the first plan: %d)' % self.first_action_steps if self.first_action_steps > 0 else '',
+            ' (dry run, no commands)' if self.dry_run else ''))
 
     def _stop(self, why):
         if self.running:
@@ -168,6 +186,8 @@ class PolicyNode(Node):
         with torch.no_grad():
             a = self.post(self.policy.select_action(self.pre(obs))).squeeze(0).float().cpu().numpy()
         self.t_infer.append(time.time() - t0)
+        if self.step == 0 and self.first_action_steps > 0:
+            self.policy.config.n_action_steps = self.look_every      # every plan after the first
         target = a.astype(np.float64)
         # ramp in from where the arm is, then rate-limit every joint
         if self.last_cmd is None:

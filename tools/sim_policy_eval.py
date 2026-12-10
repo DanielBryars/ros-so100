@@ -48,6 +48,7 @@ def main():
     ap.add_argument('--jitter', default='', help='"mm,deg": move every start by up to this much (uniform)'); ap.add_argument('--csv', default='')
     ap.add_argument('--heading', default='', help='deg: lay every block at this heading, keeping the places')
     ap.add_argument('--n-action-steps', type=int, default=0, help="actions carried out per look (0: the checkpoint's)")
+    ap.add_argument('--first-action-steps', type=int, default=0, help='actions carried out from the first plan (0: as --n-action-steps); as the policy node')
     ap.add_argument('--ensemble', type=float, default=0.0, help='look at every tick and average the overlapping plans with this coefficient (0: off)')
     ap.add_argument('--picture-delay', type=int, default=0, help='ticks by which the pictures given to the policy are old (the joint state stays current), as cameras and transport make them')
     ap.add_argument('--traj', default='', help='npz: per trial and tick, the joints as read (6), the command sent (6), the block (x, y, z, yaw) and the midpoint of the two jaw pads (x, y, z)')
@@ -62,7 +63,8 @@ def main():
     dev = 'cuda' if torch.cuda.is_available() else 'cpu'
     overrides = {'n_action_steps': 1, 'temporal_ensemble_coeff': a.ensemble} if a.ensemble > 0 else ({'n_action_steps': a.n_action_steps} if a.n_action_steps > 0 else None)
     policy, pre, post = load_act(a.checkpoint, dev, overrides)
-    looks = ('ensemble %.3g' % a.ensemble if a.ensemble > 0 else 'look every %d' % policy.config.n_action_steps) + (', pictures %d ticks old' % a.picture_delay if a.picture_delay else '')
+    look_every = int(policy.config.n_action_steps)
+    looks = ('ensemble %.3g' % a.ensemble if a.ensemble > 0 else 'look every %d' % look_every) + (' (first plan %d)' % a.first_action_steps if a.first_action_steps else '') + (', pictures %d ticks old' % a.picture_delay if a.picture_delay else '')
     home = np.array(HOMES[a.home] if a.home in HOMES else [float(v) for v in a.home.split(',')])
     rng = np.random.default_rng(a.seed)
     if a.at:
@@ -90,7 +92,11 @@ def main():
         ok_n = 0; lifted_n = 0; touched_n = 0; strips = []; rows = []; trajs = []
         pads = [sim.model.geom(n).id for n in ('fixed_pad', 'moving_pad')]
         for n, (bx, by, byaw) in enumerate(starts):
-            sim.reset(home, [bx, by], byaw); policy.reset()
+            sim.reset(home, [bx, by], byaw)
+            if a.first_action_steps > 0 and a.ensemble <= 0:      # the queue is made at reset and must hold the longer of the two
+                policy.config.n_action_steps = max(a.first_action_steps, look_every); policy.reset(); policy.config.n_action_steps = a.first_action_steps
+            else:
+                policy.reset()
             last_cmd = sim.q; ramp_from = sim.q; drv = sim.q; maxz = 0.0; b0 = sim.block; frames = []; tr = []; past = []
             for step in range(a.steps):
                 im = {c: look.render(sim, c) for c in CAMERAS}
@@ -101,6 +107,7 @@ def main():
                     obs['observation.images.' + c] = torch.from_numpy(im[c]).permute(2, 0, 1).float().div(255.0).unsqueeze(0)
                 with torch.no_grad():
                     target = post(policy.select_action(pre(obs))).squeeze(0).float().cpu().numpy().astype(np.float64)
+                if step == 0 and a.first_action_steps > 0 and a.ensemble <= 0: policy.config.n_action_steps = look_every
                 cmd = ramp_from + (step + 1) / 30.0 * (target - ramp_from) if step < 30 else target
                 cmd = last_cmd + np.clip(cmd - last_cmd, -0.05, 0.05); last_cmd = cmd
                 if a.max_velocity > 0:
