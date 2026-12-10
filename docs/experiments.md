@@ -36,10 +36,10 @@ the folded rest pose. Demonstrations: 49 teleoperated real episodes (`so100_real
 
 | policy | trained on | real arm | sim, the 49 demonstrated places | sim, 49 places anywhere in the reset area | ROS sim, reset area |
 |---|---|---|---|---|---|
-| T7 | 45 real episodes | 7 of 8 (8 Dec), 3 of 5 (9 Dec) | 18 | 12 | 4 of 20 |
+| T7 | 45 real episodes | 7 of 8 (8 Dec), 3 of 5 (9 Dec); hands-free 10 Dec (E30): 2 of 5 studs up, 6 of 7 hollow side up | 18 | 12 | 4 of 20 |
 | T9 | 36 sim twins of them | not run | 38 | 30 | |
-| T8 | 45 real + 36 sim twins | 2 of 5 with the block studs up, 5 of 9 hollow side up (10 Dec, E29) | 43 (40 to 44 over four runs) | 31 (24 to 35) | 45 of 70 |
-| T10 | T8's data + 130 sim copies at new block places | 3 of 8 studs up, none of 4 on the side away from the bowl; 3 of 7 hollow side up (seed 3; 10 Dec, E29) | 42 (41 to 45) | 42 (37 to 44) | 53 of 70 |
+| T8 | 45 real + 36 sim twins | studs up 2 of 5 (E29) and 4 of 8 (E30); hollow side up 5 of 9 and 3 of 4 | 43 (40 to 44 over four runs) | 31 (24 to 35) | 45 of 70 |
+| T10 | T8's data + 130 sim copies at new block places | seed 3: studs up 3 of 8 (E29) and 4 of 7 (E30), hollow side up 3 of 7 and 4 of 5; first run: 4 of 9 and 1 of 3 (E30) | 42 (41 to 45) | 42 (37 to 44) | 53 of 70 |
 
 - A policy trained on real pictures alone works on the arm and not in the sim; trained on the real
   episodes and their sim twins together (T8) it works in the sim, and on real frames it plans as T7
@@ -57,33 +57,38 @@ the folded rest pose. Demonstrations: 49 teleoperated real episodes (`so100_real
 - Weak spots of the baseline: block places in the strip next to the bowl (10 of the 49 demonstrations)
   and under the resting gripper.
 
-**The check on the arm has been run and is not clean yet** (E29, 10 Dec; hands-free, the scripted expert
-putting the block at each place, `tools/policy_eval_places.sh`). The reset keeps whichever face of the
-block is up and a block dropped into the bowl lands on either: in 16 of the 29 trials the block lay
-hollow side up, which 2 of the 49 demonstrations show. Each real trial against the same policy in the sim
-with the block where it really lay (the sim's block is always studs up):
+**On the arm the baseline delivers about half the blocks, and the reason is known** (E29, E30, 10 Dec;
+hands-free, the scripted expert putting the block at each place, `tools/policy_eval_places.sh`). Four
+policies at twelve places, each real trial against the same policy in the sim with the block where it
+really lay:
 
-| policy | real, studs up | sim, same spots | real, studs up, y < 0.12 m | real, studs up, y >= 0.12 m (away from the bowl) | real, hollow side up |
-|---|---|---|---|---|---|
-| T8 | 2 of 5 | 4 of 5 | 0 of 1 | 2 of 4 | 5 of 9 |
-| T10 seed 3 | 3 of 8 | 8 of 8 | 3 of 4 | 0 of 4 | 3 of 7 |
+| | real, block studs up | sim, same spots | real, block hollow side up |
+|---|---|---|---|
+| T7, T8, T10 first run, T10 seed 3 (E30) | 2 of 5, 4 of 8, 4 of 9, 4 of 7 | 3, 5, 8, 7 | 6 of 7, 3 of 4, 1 of 3, 4 of 5 |
+| all four | 14 of 29 | 23 of 29 | 14 of 19 |
 
-- Too few studs-up trials to say how either policy does on the arm, or whether the sim says the same.
-  What they show so far: T10 seed 3 failed at all four studs-up places on the side away from the bowl
-  (and at three more hollow side up), where the sim delivers every one.
-- Every failure filmed, with either face up, is a missed grasp: the arm goes to the block, on to the bowl
-  with nothing in the jaws, and back for another go. Where the jaws close relative to the block is now
-  logged for every trial (`tools/joint_log.py`).
-- Since then: the detector tells the face (`perception.block_face`, none wrong of 85 leaving each out)
-  and every trial records it; a block on its side is recognised by the gripper's reading and no longer
-  let go. **Not solved: turning the block studs up without a hand.** Dropping it into the bowl again
-  turns it in a third of the drops (5 of 15). Until there is a sure way, or the demonstrations show both
-  faces (Daniel to say), about half of a hands-free run's trials start hollow side up.
-- A control run with T7 and the first T10 training run had done 3 of 3 (one on the far side, one hollow
-  side up) when a block on its side stopped it.
+- **Every failure is a missed grasp.** All 48 trials reached the block and closed the jaws there; every
+  hold ended in the bowl. The jaws close a median 36 mm from where the demonstrations close them (the
+  demonstrations themselves 7 mm, the same policies in the sim 18 mm), and that distance decides it:
+  within 15 mm 12 of 13 closings took the block, beyond 45 mm none of 26
+  (`tools/analysis/closing_points.py`, figure `outputs/closing_points/e30_closing_points.png`).
+- The arm is where it was sent (8 mm from its command); the aim is off, by the same amount for T7
+  (real episodes only) as for the policies trained with sim data. On the side away from the bowl the
+  misses stand 43 mm short in x. The policies also start to lift before the jaws have shut (the tip
+  rises 8 mm during the closing; in the demonstrations 1 mm).
+- No policy stands out on the arm; in the sim T10 seed 3 aims as well as the demonstrations (10 mm).
+  The sim does not show the arm's weakness.
+- **The block's face is not controlled.** The reset keeps whichever face is up and a drop into the bowl
+  turns the block at random; the demonstrations show studs (47 of 49). The detector tells the face
+  (`perception.block_face`; all 48 labels of E30 right by eye) and every trial records it. Hollow side
+  up the block is the easier one to take (it can be pinched by a wall). **Not solved: turning the block
+  studs up without a hand** (a drop into the bowl does it in 10 of 48). For Daniel: demonstrations with
+  both faces, or studs up only and a hand, or a flip routine.
 
-Next on the arm: the same twelve places again with the block studs up in every trial, T8, T10 seed 3,
-T7 and the first T10 run together.
+Next on the arm, each a change of one thing against E30's 48 trials at the same places: a look every 25
+actions in place of every 100 (the jaws are now put where a picture from a second before the closing
+said); and the two things not yet checked against the day of the demonstrations, the wrist camera's
+picture and the arm's pose at given readings.
 
 **Next: the paper's experiment** (Daniel, 10 Dec; vACT+, see the CoRL 2026 paper for the method).
 
@@ -2447,4 +2452,161 @@ the demonstrations', and whether the arm stands where it stood on 8 Dec at the s
   (studs up), T10 at place 1 in the bowl (hollow side up) and at place 2, on the far side, in the bowl
   (studs up); then the block landed on its side in the bowl, the reset let it go four times and the
   run was stopped.
+- State at the end: follower parked, torque off; no relay, policy, expert or sim running.
+
+## E30. Four policies at twelve places on the real arm, hands-free; where the jaws close against the demonstrations (10 Dec 2026, 18:21-20:16)
+
+**Asked (Daniel):** "can you reset the block yourself, if the reset fails improve it?", and the open items
+of E29: T7 and another T10 run beside T8 and T10 seed 3, the block's face known in every trial, and why
+the grasps miss.
+
+**Answer.** On the arm the four policies deliver about half the blocks that lie studs up (14 of 29; the
+sim at the same spots 23 of 29) and none stands out. Every failure is a missed grasp and nothing else:
+all 48 trials reached the block and closed the jaws there, every hold ended in the bowl, and whether a
+closing takes the block follows from how far the jaws stand from where the demonstrations close them:
+within 15 mm, 12 of 13; beyond 45 mm, none of 26. The policies' closings on the arm lie a median 36 mm
+from that point, the demonstrations' own 7 mm, the same policies' in the sim 18 mm. The arm does what it
+is told (8 mm between the commanded and the read jaws): it is the aim that is off.
+
+**How.** `tools/policy_eval_places.sh` (commit cd1e7be) with the twelve places of
+`outputs/sim_t11/real_places.txt`, each policy once at each place in rotating order: T7 (45 real
+episodes), T8 (+ 36 sim twins), the first T10 run ("T10s1", + 130 turned sim copies) and T10 seed 3.
+Before every trial the expert puts the block at the place, the arm goes home, the overhead picture gives
+the block's place and face; a block on its side is dropped into the bowl again until it lies flat, one
+lying hollow side up gets one more drop and the trial then runs as it lies. 450 ticks from the leader's
+rest pose, filmed from overhead, joint readings and commands logged at 30 Hz. Nobody at the bench. Run
+directory `~/claude-scratch/places_eval_e31_20261210_182055` (copy of the records, films and logs:
+`outputs/sim_t11/e31/`). 48 trials in 115 min, 2.4 min a trial. Afterwards each policy in the offline sim
+with the block where it lay (`sim_policy_eval.py --look bench --max-velocity 1.5 --max-lag 0.2 --at ...
+--traj`; `outputs/sim_t11/e31/sim_<policy>.{csv,npz}`). Figures `outputs/sim_t11/e31/e30_real_vs_sim.png`
+(`plot_e31.py`) and `outputs/closing_points/e30_closing_points.png`.
+
+**The placements.** All 48 trials started with the block within 30 mm of the place asked (median 15 mm).
+82 put-downs, 33 drops into the bowl to turn the block, 5 grasps of the expert on air (each made good by
+the next try), no block lost, no stop. The drop is a poor way to turn the block: of 16 dropped hollow
+side up, 3 came back studs up, 3 on their side and 10 hollow side up again. With the afternoon's 15, 10 of 48 drops
+ended studs up. The face in the picture before each trial, looked at one by one (48 close-ups): studs up
+29, hollow side up 19 (one of them the detector called "unclear"), none on its side.
+
+**In the bowl** (real arm; sim = the same policy with the block at the same spot, always studs up):
+
+| policy | real, all | sim, all | real, studs up | sim at those | real, hollow side up | real, y < 0.12 m | real, y >= 0.12 m |
+|---|---|---|---|---|---|---|---|
+| T7 | 8 of 12 | 6 | 2 of 5 | 3 | 6 of 7 | 4 of 6 | 4 of 6 |
+| T8 | 7 of 12 | 9 | 4 of 8 | 5 | 3 of 4 | 4 of 6 | 3 of 6 |
+| T10 first run | 5 of 12 | 10 | 4 of 9 | 8 | 1 of 3 | 4 of 6 | 1 of 6 |
+| T10 seed 3 | 8 of 12 | 12 | 4 of 7 | 7 | 4 of 5 | 5 of 6 | 3 of 6 |
+| all four | 28 of 48 | 37 | 14 of 29 | 23 | 14 of 19 | 17 of 24 | 11 of 24 |
+
+- Studs up, real against sim trial by trial: 11 the sim delivers and the arm does not, 2 the other way
+  (exact McNemar p = 0.022). Over all 48: 14 and 5 (p = 0.064).
+- Between the policies on the arm nothing can be told: 2 of 5 to 4 of 7 studs up.
+- Hollow side up the block was delivered more often than studs up (14 of 19 against 14 of 29, Fisher
+  p = 0.13): it offers holds the studs-up block does not (below). T7's 8 of 12 are 6 of 7 hollow side
+  up and 2 of 5 studs up.
+- By place: all four delivered at places 1, 5 and 6; none at place 8 (0.24, 0.19) nor at place 10
+  (0.30, 0.01); one of four at place 4. The sim delivers 4 of 4 at places 8 and 4, 2 of 4 at place 10.
+- T10 seed 3 on the side away from the bowl: 3 of 6 here, after 0 of 7 in E29. Over both runs 3 of 13
+  against 11 of 14 near the bowl.
+
+**Where the jaws close** (`tools/analysis/closing_points.py`, `closing_points_plot.py`; CSVs in
+`outputs/closing_points/`). A closing: the gripper's reading falls at least 0.15 rad from where it stood
+open and comes to rest, with the fixed jaw's tip below 6 cm and within 9 cm of the block. At that tick,
+from the joint readings through the arm model: where the block's middle lies as seen from the gripper,
+sideways and along the opening (the room between the fixed jaw and the block's near face). The block is
+taken as it lay before the arm came: the first frame of a demonstration; in a trial the overhead film, the
+block as last seen a second or more before the closing (the arm hides it for the last 2 to 3 s); in the sim
+the block 2 s before. The same model serves demonstrations, trials and sim, so its error against the arm
+drops out between demonstrations and trials. What the jaws hold is read from the gripper half a second
+later (real: across the 32 mm 0.06 to 0.2 rad, "thin" about -0.02, "rim" -0.12 to -0.13, nothing -0.144
+to -0.153; sim: whether the block rises).
+
+Checks of the measurement: the 49 demonstrations give one closing each, all on the block. Film and joint
+log are lined up by their lengths (both recorders stop together); the best match of picture change and
+joint speed agrees within 0.13 s in all 48 trials (lining them up on the first motion was up to 0.7 s
+out and is not used). A sighting of the block counts only if a neighbouring frame has it at the same
+place: single frames with the arm over the mat gave blocks 15 cm away. On the arm the count closes: 28
+closings on the block, 28 trials in the bowl.
+
+| | closings at the block | on the block | first closing on the block | from the demonstrations' middle, median (mm) | within 20 mm |
+|---|---|---|---|---|---|
+| demonstrations | 49 | 49 | 49 of 49 | 6.9 (furthest 17.9) | 49 |
+| real, T7 | 17 | 8 | 7 of 12 | 35.5 | 5 |
+| real, T8 | 18 | 7 | 5 of 12 | 31.8 | 5 |
+| real, T10 first run | 22 | 5 | 2 of 12 | 43.9 | 3 |
+| real, T10 seed 3 | 15 | 8 | 8 of 12 | 29.4 | 3 |
+| real, all four | 72 | 28 | 22 of 48 | 36.0 | 16 |
+| sim, T7 | 13 | 10 | 9 of 11 | 17.0 | 9 |
+| sim, T8 | 17 | 11 | 8 of 12 | 28.9 | 4 |
+| sim, T10 first run | 13 | 12 | 12 of 12 | 17.5 | 7 |
+| sim, T10 seed 3 | 13 | 12 | 11 of 12 | 9.7 | 11 |
+| sim, all four | 56 | 45 | 40 of 47 | 17.7 | 31 |
+
+| distance from the demonstrations' middle | real: on the block | sim: on the block |
+|---|---|---|
+| under 15 mm | 12 of 13 | 20 of 20 |
+| 15 to 30 mm | 10 of 16 | 17 of 20 |
+| 30 to 45 mm | 6 of 17 | 8 of 14 |
+| over 45 mm | 0 of 26 | 0 of 2 |
+
+- **A trial is decided by its closings.** The first closing took the block in 22 of the 48 trials and
+  all 22 ended in the bowl; of the 26 that began with a miss, 6 took it at a later closing and ended in
+  the bowl, 20 never did. No block was lost between the table and the bowl.
+- **The demonstrations close in one spot**: the block's middle 4.6 mm to the side of the jaws and 1.6 mm
+  of room at the fixed jaw (medians; 10th to 90th percentile -2.5 to 9.8 and -5.5 to 10.0 mm), jaws
+  square to the block within 8 deg, the tip 10 to 21 mm up by the model.
+- **Which way the arm misses.** On the side away from the bowl the closings on nothing (28) stand a
+  median 43 mm nearer the base than the block in x and 11 mm further out in y: at place 8 every one of
+  ten closings by the four policies, 33 to 75 mm short in x. Near the bowl (16 misses) 15 mm beyond in x
+  and 7 mm in y. How far the block lay from the nearest demonstrated place does not tell the outcome of
+  the first closing (within 10 mm: 5 of 12 on the block; 10 to 20 mm: 13 of 31; 20 to 40 mm: 4 of 5).
+- **The arm is where it was sent.** At the closings the jaws' middle by the command lies 8.4 mm from the
+  one read (median; 90th percentile 12.7; demonstrations 4.8). The far-side misses are as short by the
+  command (-34 mm in x) as by the reading (-43 mm).
+- **The policies lift while the jaws close.** From the moment the reading starts to fall to the moment it
+  rests, the tip rises a median 8.1 mm in the trials (over 10 mm in 30 of 72 closings; the misses 9.8 mm,
+  the holds 4.2 mm) and 0.9 mm in the demonstrations (never over 3 mm in nine of ten, none over 10 mm).
+  The closing takes 0.90 s against 0.70 s, and the tip's lowest point before it is 10.8 mm against
+  15.5 mm by the model: the policies come down further than the operator did and are on the way up
+  before the jaws have shut. 25 of the 72 closings come to rest with the tip above 27 mm, higher than
+  any demonstration (26.3 mm); 16 of them on nothing.
+- **A missed closing moves the block**: a median 8 mm, over 10 mm in 19 of the 42 misses after which the
+  block could be seen; none left it on its side.
+- **Hollow side up there is more to hold.** First closings on the block: 11 of 19 hollow side up, 11 of
+  29 studs up. Two of the hollow-side-up holds read about -0.02 to -0.05 rad (the block askew in the
+  jaws) and one -0.12 rad: T8 at place 1 pinched the block by one wall and carried it to the bowl
+  (film `p1_T8_trial.mp4`). A studs-up block offers the 32 mm across and nothing else.
+- **In the sim the same policies aim better**, T10 seed 3 as well as the demonstrations (9.7 mm), and a
+  closing 15 to 45 mm out more often still takes the block (25 of 34 against 16 of 33 on the arm).
+
+**Reading.** The gap between the arm and the sim on 10 Dec is a gap in where the jaws are put, of two to
+three centimetres, with the lift starting before the jaws have shut on top of it. It is not the reach
+(every trial got to the block), not the carry or the drop (no hold was lost), not the arm failing to
+follow its commands, and not a difference between the four policies: T7, trained on the real episodes
+alone, misses as the sim-trained ones do. A studs-up block forgives about 15 mm. What is not known: why
+the aim from real pictures is that much worse than the demonstrations it was trained on at the same
+places, two days later on the same bench (overhead light and bowl checked in E29; the wrist camera's
+picture and the arm's zero against 8 Dec are not).
+
+**Not done / open.**
+
+- Whether more looks help on the arm: every policy here carried out 100 actions per look, so the jaws are
+  put where a picture from about a second before the closing (tick 100, the arm 10 cm up) said, with
+  nothing seen since. `EXTRA="-p n_action_steps:=25"` runs the same evaluation with a look every 25.
+  In the sim at the same 48 spots (`sim50_*`, `sim25_*` in `outputs/sim_t11/e31/`) more looks do not
+  improve the aim and the T10 runs bear them:
+
+  | actions per look | T7 | T8 | T10 first run | T10 seed 3 | T10 seed 3: closings from the demonstrations' middle (mm, median) |
+  |---|---|---|---|---|---|
+  | 100 | 6 of 12 | 9 | 10 | 12 | 9.7 |
+  | 50 | 1 | 10 | 12 | 11 | 9.0 |
+  | 25 | 0 | 5 | 10 | 12 | 12.4 |
+
+  T7 falls apart with more looks in the sim, as in E24 (it misreads the rendered arm); on real pictures
+  that need not happen.
+- The wrist camera's picture and the arm's pose at given readings against the demonstrations' (8 Dec).
+- The same analysis on the demonstrations' sim twins and on the turned sim copies (do they close as the
+  real ones do, and lift as late?).
+- A sure way to turn the block studs up without a hand; or demonstrations with both faces (Daniel).
+- `fetch_close` was not needed: no block ended beside the base.
 - State at the end: follower parked, torque off; no relay, policy, expert or sim running.
