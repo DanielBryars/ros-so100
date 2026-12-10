@@ -103,6 +103,7 @@ class Expert(Node):
         self.robot_reset = p('robot_reset', False).value    # between episodes, pick the block out of the bowl and put it down at a random spot (not recorded)
         self.reset_area = p('reset_area', [0.17, 0.30, -0.05, 0.20]).value   # x0 x1 y0 y1 (m) for the random spot
         self.reset_to = p('reset_to', [0.0, 0.0, 0.0]).value   # non-zero x, y (m) and block yaw (deg): the reset puts the block there instead of at a random spot
+        self.move_block = p('move_block', False).value      # with reset_to: an episode puts the block down at that place instead of in the bowl (table to table; never recorded)
         self.reset_lead = p('reset_lead', 0.028).value      # with reset_to: how far along the jaw heading the block comes to lie from where the fixed jaw tip is sent (half its width and the grasp margin; 26 and 32 mm measured on 10 Dec)
         self.bowl_floor_z = p('bowl_floor_z', 0.01).value   # height of the bowl's floor the block rests on (the descent stops on contact anyway)
         self.bowl_pick_pitch_deg = p('bowl_pick_pitch_deg', 0.0).value   # gripper straight down for the in-bowl pick: the wrist camera bracket stays over the bowl's middle
@@ -709,6 +710,8 @@ class Expert(Node):
         if err > 0.006:
             raise Failure('drop pose unreachable (%.1f mm)' % (err * 1000))
         self.log.info('plan: roll %.2f pitch %.0f hover %.3f grasp tip z %.3f (sag %.1f mm)' % (roll, pitch, hover_z, grasp_z, sag * 1000))
+        if self.move_block:
+            self.put_down_plan(bowl, q_hover)     # Failure before anything moves if the place is out of reach
         if self.dry_run:
             self.kin.set(q_grasp)
             self.log.info('dry run: hover q %s, grasp q %s (model zmin %.1f mm), drop q %s' % (
@@ -841,6 +844,10 @@ class Expert(Node):
             raise Failure('block lost during the lift')
         self.show(self.dbg_wrist, self.fresh_wrist_image(), 'ep%03d_lift_wrist' % n)
         self.show(self.dbg_overhead, self.fresh_image(), 'ep%03d_lift_overhead' % n)
+        if self.move_block:
+            self.put_down(self.put_down_plan(bowl, q_lift), 'move')
+            self.show(self.dbg_overhead, self.fresh_image(), 'ep%03d_after' % n)
+            return grip, z
         # carry at height, then come down over the bowl
         q_above, err = self.kin.ik([bowl.xy[0], bowl.xy[1], max(self.carry_z, self.bowl_drop_z)], self.bowl_pitch_deg, roll if self.keep_roll else 0.0, GRIPPER_CLOSED, seed=q_drop)
         if err > 0.01:
@@ -1023,43 +1030,60 @@ class Expert(Node):
         if float(self.q[5]) <= self.closed_on_air:
             raise Failure('reset: block lost during the lift')
         self.log.info('reset: picked the block out of the bowl (gripper %.3f rad)%s' % (float(self.q[5]), self.truth_note()))
-        # a random reachable spot and heading on the table, clear of the bowl. The pick was straight
-        # down (camera bracket clear of the bowl wall); the put-down uses the normal grasp pitch,
-        # since straight down cannot reach most of the table at carry height (3 Dec: every put-down
-        # failed "no reachable spot" with the pick's pitch)
+        try:
+            plan = self.put_down_plan(bowl, q_lift)
+        except Failure as e:
+            self.set_gripper(q_lift, self.open_angle, 0.6)   # still over the bowl: let it fall back in, deliberately
+            raise Failure('reset: %s' % e)
+        self.put_down(plan, 'reset')
+        self.show(self.dbg_overhead, self.fresh_image(), 'reset%03d_after' % n)
+
+    def put_down_plan(self, bowl, seed):
+        """Where the held block goes down: the given place (reset_to) or a random reachable spot in
+        reset_area clear of the bowl, with a random heading. Returns (at, xy, heading, roll, z_above,
+        q_above): the block's place, the fixed jaw tip's place, the jaw heading, and the pose above it.
+        Raises Failure when nothing can be reached."""
+        # The pick out of the bowl is straight down (camera bracket clear of the bowl wall); the put-down
+        # uses the normal grasp pitch, since straight down cannot reach most of the table at carry height
+        # (3 Dec: every put-down failed "no reachable spot" with the pick's pitch)
         pitch = self.pitch_deg
         x0, x1, y0, y1 = self.reset_area
         given = bool(self.reset_to[0] or self.reset_to[1])
+        xy = None
         for attempt in range(1 if given else 30):
             if given:      # the jaws close across the block's width: their heading is a quarter turn from its long side
-                spot = np.array(self.reset_to[:2], float)
+                at = np.array(self.reset_to[:2], float)
                 heading = math.radians(self.reset_to[2]) + math.pi / 2
-                r0 = self.kin.roll_for_heading([*spot, DUPLO_HEIGHT / 2], pitch, heading)
-                self.kin.ik([*spot, 0.004], pitch, r0, GRIPPER_CLOSED, seed=q_lift)
+                r0 = self.kin.roll_for_heading([*at, DUPLO_HEIGHT / 2], pitch, heading)
+                self.kin.ik([*at, 0.004], pitch, r0, GRIPPER_CLOSED, seed=seed)
                 h0 = self.kin.jaw_heading()      # the heading asked for or its opposite, whichever the wrist reaches
-                xy = spot - self.reset_lead * np.array([math.cos(h0), math.sin(h0)])     # the tip goes here, the block's middle to the spot
+                xy = at - self.reset_lead * np.array([math.cos(h0), math.sin(h0)])     # the tip goes here, the block's middle to the place
             else:
-                xy = np.array([self.rng.uniform(x0, x1), self.rng.uniform(y0, y1)])
+                xy = at = np.array([self.rng.uniform(x0, x1), self.rng.uniform(y0, y1)])
                 if np.linalg.norm(xy - bowl.xy) < self.bowl_radius + 0.08:
                     continue
                 heading = self.rng.uniform(-math.pi, math.pi)
             roll2 = self.kin.roll_for_heading([*xy, DUPLO_HEIGHT / 2], pitch, heading)
             z_above = self.carry_z
-            q_above, err = self.kin.ik([*xy, z_above], pitch, roll2, GRIPPER_CLOSED, seed=q_lift)
+            q_above, err = self.kin.ik([*xy, z_above], pitch, roll2, GRIPPER_CLOSED, seed=seed)
             while given and err > 0.0015 and z_above > 0.115:
                 # a given place may lie at the edge of what the arm reaches at carry height with this
                 # pitch (a third of the reset area on 10 Dec): come in over it lower, still well above the bowl's rim
                 z_above -= 0.01
-                q_above, err = self.kin.ik([*xy, z_above], pitch, roll2, GRIPPER_CLOSED, seed=q_lift)
+                q_above, err = self.kin.ik([*xy, z_above], pitch, roll2, GRIPPER_CLOSED, seed=seed)
             if err > 0.0015:     # the descent re-solves every step and gives up above 2 mm
                 continue
             q_down, err = self.kin.ik([*xy, 0.004], pitch, roll2, GRIPPER_CLOSED, seed=q_above)
             if err > 0.0015 or self.kin.check(q_down, -0.01):
                 continue
-            break
-        else:
-            self.set_gripper(q_lift, self.open_angle, 0.6)   # still over the bowl: let it fall back in, deliberately
-            raise Failure('reset: (%.3f, %.3f) cannot be reached' % (xy[0], xy[1]) if given else 'reset: no reachable spot in reset_area')
+            return at, xy, heading, roll2, z_above, q_above
+        raise Failure('(%.3f, %.3f) cannot be reached' % (xy[0], xy[1]) if given else 'no reachable spot in reset_area')
+
+    def put_down(self, plan, what):
+        """Carry the held block to the planned place, lower it to the table, let go and go home."""
+        at, xy, heading, roll2, z_above, q_above = plan
+        pitch = self.pitch_deg
+        speed = self.speed
         self.move(q_above, speed=self.carry_speed, floor=-0.01)
         q, z = self.descend(xy, z_above, -0.02, pitch, roll2, GRIPPER_CLOSED)
         if self.last_contact[0] is not None and self.tip_z_measured() > 0.015:
@@ -1087,9 +1111,8 @@ class Expert(Node):
         q_up, _ = self.kin.ik([*xy_up, self.carry_z], pitch, roll2, self.open_angle, seed=q)
         self.move(q_up, speed=speed, floor=-0.02)
         self.move(self.home, speed=speed)
-        at = spot if given else xy
-        self.log.info('reset: block put down near (%.3f, %.3f) heading %.0f deg, released at tip z %.3f%s' % (at[0], at[1], math.degrees(heading), z, self.truth_note()))
-        self.show(self.dbg_overhead, self.fresh_image(), 'reset%03d_after' % n)
+        self.sleep(0.3)
+        self.log.info('%s: block put down near (%.3f, %.3f) heading %.0f deg, released at tip z %.3f%s' % (what, at[0], at[1], math.degrees(heading), z, self.truth_note()))
 
     def run(self):
         self.log.info('scene %s' % self.scene)
@@ -1105,6 +1128,10 @@ class Expert(Node):
             sim += [n for n in self.get_node_names() if n == 'so100_sim']
             if sim:
                 raise SystemExit('a simulator is running on this ROS graph (%s): stop it (~/claude-scratch/stop_sim.sh) before driving the real arm' % ', '.join(sim[:3]))
+        if self.move_block:
+            if not (self.reset_to[0] or self.reset_to[1]):
+                raise SystemExit('move_block needs reset_to (x, y, block yaw in degrees)')
+            self.record = False
         if self.dry_run:
             self.record = False
         else:

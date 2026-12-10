@@ -38,8 +38,8 @@ the folded rest pose. Demonstrations: 49 teleoperated real episodes (`so100_real
 |---|---|---|---|---|---|
 | T7 | 45 real episodes | 7 of 8 (8 Dec), 3 of 5 (9 Dec) | 18 | 12 | 4 of 20 |
 | T9 | 36 sim twins of them | not run | 38 | 30 | |
-| T8 | 45 real + 36 sim twins | **not run yet** | 43 (40 to 44 over four runs) | 31 (24 to 35) | 45 of 70 |
-| T10 | T8's data + 130 sim copies at new block places | **not run yet** | 42 (41 to 45) | 42 (37 to 44) | 53 of 70 |
+| T8 | 45 real + 36 sim twins | 1 of 2 (10 Dec, E28: run cut short) | 43 (40 to 44 over four runs) | 31 (24 to 35) | 45 of 70 |
+| T10 | T8's data + 130 sim copies at new block places | 1 of 3 (seed 3; 10 Dec, E28: run cut short) | 42 (41 to 45) | 42 (37 to 44) | 53 of 70 |
 
 - A policy trained on real pictures alone works on the arm and not in the sim; trained on the real
   episodes and their sim twins together (T8) it works in the sim, and on real frames it plans as T7
@@ -60,9 +60,14 @@ the folded rest pose. Demonstrations: 49 teleoperated real episodes (`so100_real
 **The one check still missing for the baseline:** T8 and T10 on the real arm. Until then "the same
 policy works in the sim and on the bench" rests on T7's real trials, on the replays and on the
 offline measures on real frames. Daniel's reading on 10 Dec is that the parity is good enough to
-move on to the paper's experiment; this run closes it and needs him at the bench
-(`~/claude-scratch/policy_real_run.sh <run> <tag> [trials]`; T10 seed 3,
-`real_sim_twin_turned_v0_b8_T10_s3`, and T8, `real_sim_twin_v0_b8_T8`, at the same block places).
+move on to the paper's experiment; this run closes it. It no longer needs anyone at the bench: the
+scripted expert puts the block at each place itself (`tools/policy_eval_places.sh`, E28). The first
+run on 10 Dec ended after five trials (T10 seed 3: 1 of 3, T8: 1 of 2), when T10 lost the block out of
+its jaws and it came to rest 0.35 m past the bowl, out of the arm's reach. **The block has to be put back on
+the mat by hand before the run can go on** (twelve block places, both policies at each:
+`outputs/sim_t11/real_places.txt`; T10 seed 3 `real_sim_twin_turned_v0_b8_T10_s3`, T8
+`real_sim_twin_v0_b8_T8`). What was added since has run in the sim or been tried on the arm one part
+at a time, not yet as a whole on the arm (E28).
 
 **Next: the paper's experiment** (Daniel, 10 Dec; vACT+, see the CoRL 2026 paper for the method).
 
@@ -2145,3 +2150,103 @@ Per real strip episode, mean over the runs (the operator had the jaws 8, 10, 9, 
   tried.
 - The measures on real frames are open loop. The strip experiment says that sim copies move the policy's
   plan on real pictures in the right direction; it does not say the arm would pick the block up.
+
+## E28. T10 and T8 on the real arm with nobody at the bench: five trials, then the block out of reach (10 Dec 2026, 14:15-15:00)
+
+**Question.** Do T8 and T10 put the block in the bowl on the real arm, at the same block places, and how
+does that compare with the sim at those places? And can the whole run be done with nobody at the bench,
+the scripted expert putting the block back between trials (Daniel, 10 Dec: "can you reset the block
+yourself, if the reset fails improve it")?
+
+**Answer so far.** The procedure runs: five policy trials were done hands-free. The comparison is not
+answered: T10 (seed 3) 1 of 3, T8 1 of 2. In its third trial T10 had the block in its jaws and lost
+it; the block came to rest 0.59 m from the base, outside the overhead picture and out of the arm's
+reach. The run stopped there, as it should, and waits for the block to be put back by
+hand.
+
+**Procedure** (`tools/policy_eval_places.sh <tag> "<x,y,yaw;...>" <name>=<checkpoint> ...`, commits
+51052d8, 428af64, b1bcb8c and this entry's). Per block place and policy, the order of the policies
+alternating from place to place: the expert puts the block at the place (`reset_to`, below); the teleop
+relay takes the follower to the leader's rest pose, where the demonstrations start; the block has to lie
+still on the table (two overhead looks within 5 mm); relay off; the policy runs for 450 ticks; relay on;
+the overhead picture is scored as in E22 (block no longer on the table and the bowl's bright blob
+larger by 300 px or more). It says "keep clear" before the first move and "hands clear" before each
+policy run. Block places: twelve of the 49 places of the sim's reset-area set (E23) that the expert can
+reach, at least 0.17 m from the bowl's centre and 0.07 m from the resting jaws
+(`outputs/sim_t11/real_places.txt`); in the sim T8 delivers at 10 of the twelve and T10 seed 3 at all
+twelve.
+
+**The expert's part, new on 10 Dec.**
+
+- `reset_to:=[x, y, yaw_deg]`: the reset puts the block at a given place and heading instead of a random
+  one. A place out of reach at carry height (0.15 m; 16 of the 49 are) is approached lower, down to
+  0.115 m.
+- `reset_lead` (0.028 m): the fixed jaw's tip is sent that far short of the place along the jaw heading,
+  since the block's middle lies ahead of the tip. Before it the first two put-downs landed 26 and 32 mm
+  past the place along the jaws.
+- First use on the arm, by itself: table to bowl in 38 s, bowl to table in 30 s.
+
+**The trials** (block places as the overhead camera found them before the policy started).
+
+| trial | policy | place asked for (x, y, yaw) | block lay at | from its place | result |
+|---|---|---|---|---|---|
+| test | T10 s3 | 0.249, 0.132, 16 | 0.251, 0.164, 25 | 32 mm (before `reset_lead`) | no: at tick 450 the arm was still on its way, jaws open; block untouched |
+| 1 | T10 s3 | 0.253, 0.017, -165 | 0.281, 0.024, 30 | 28 mm | **in the bowl** |
+| 2 | T8 | 0.253, 0.017, -165 | 0.262, 0.017, 30 | 9 mm | no: block pushed 5 cm, to (0.304, -0.012) |
+| 3 | T8 | 0.172, 0.153, 149 | 0.172, 0.158, -31 | 5 mm | **in the bowl** |
+| 4 | T10 s3 | 0.172, 0.153, 149 | 0.153, 0.167, -32 | 24 mm | no: block lost out of the jaws, gone from the picture |
+
+All five places are ones where both policies deliver in the sim. Five trials say nothing about T10
+against T8. The trials were not replayed in the sim at the places the block really lay at.
+
+**The put-down misses its place by up to 3 cm, along the block's length.** With `reset_lead` the four
+put-downs ended 28, 9, 5 and 24 mm from the place. Split along and across the jaw heading: along the
+jaws 0 to 4 mm; across them, which is along the block's long side, 29, 9, 3 and 24 mm, to either side.
+The block is 64 mm long and the jaws hold it wherever along that length the pick in the bowl happened
+to close (the in-bowl estimate is the roughest the expert has); it is put down off by that much. For a paired comparison both policies should meet the block at nearly the
+same place; the two trials at each place above differed by 20 and 21 mm.
+
+**The lost block.** Trial 4, T10 with the block at (0.153, 0.167): at tick 150 the jaws were closed on
+it (0.106 rad; the expert's own grasps of this block read 0.09 to 0.15, shut on nothing -0.15) with the
+model's jaw tip at (0.114, 0.148, 0.024). By tick 300 the arm was back at the rest pose with the jaws
+shut on nothing, the bowl empty and no block in the overhead picture. The policy's log has the pose
+every five seconds only and the trial was not filmed, so how the block left the jaws was not seen. The
+wrist camera, panned around the bench from 0.29 m up, found the block on the mat at (0.53, -0.32), seen
+from four pan angles within 2 cm: 0.35 m past the bowl, 0.59 m from the base. The overhead picture
+ends at about x = 0.44 m; the model's jaw tip reaches the table out to 0.375 m from the pan axis at the
+expert's pitch and to 0.43 m at any pitch.
+
+**What was added because of this run** (commit of this entry).
+
+- *Table to place in one step.* `move_block:=true` with `reset_to`: an episode puts the block down at
+  the place instead of in the bowl (the put-down is now one routine, shared with the reset). Picked off
+  the table the block is held by its middle. In the sim (own ROS domain): three moves to
+  (0.249, 0.132, 16 deg) ended at (0.261, 0.138), (0.261, 0.140) and (0.258, 0.139), 12 to 14 mm from
+  the place and within 3 mm of each other, nearly all of it across the jaws; block yaw -1, 16 and 17
+  deg. The reset out of the bowl, run again in the sim after the change: 7 mm from its place. **Not yet
+  run on the real arm.**
+- *Put-downs are checked.* `policy_eval_places.sh` looks after every put-down and repeats it, up to
+  three in all, until the block lies within `TOL_MM` (10) of its place: from the table by a move, out
+  of the bowl by the reset; a move that still misses is repeated aimed off by its own miss. A block
+  left on the table by the trial before no longer goes by way of the bowl. Every put-down is a row of
+  `placements.csv` (where it was aimed, where the block lay), so a constant offset of the move on the
+  real arm can be read off and made a parameter. **Not yet run on the real arm.**
+- *Every trial is filmed from overhead* (`tools/topic_video.py`, 10 frames a second,
+  `<prefix>_trial.mp4`). Tried on the arm: 118 frames in 12 s.
+- *A lost block is looked for* (`tools/look_around.py`): nine wrist pictures from 0.29 m up, pale
+  block-sized blobs put on the table plane, places seen from several pan angles listed with their
+  distance from the base. On the arm, with the block where it had come to rest:
+  "seen 4 times at (0.532, -0.324), 0.59 m from the base: OUT OF REACH"; eleven other pale things were
+  each seen from one angle only. The evaluation calls it when the overhead camera finds the block
+  neither on the table nor in the bowl, carries on if the block then shows (it lay under the arm) and
+  otherwise stops with the place in its log.
+
+**Not done / open.**
+
+- The comparison itself: 22 of the 24 planned trials. It needs the block put back on the mat by hand,
+  anywhere in the overhead picture.
+- The move, the checked put-down and the stop on a lost block have not run together on the arm.
+- Nothing stops a block that leaves the jaws from ending out of the arm's reach again: the mat is larger than the reach and
+  has no edge. A low rim around the reachable part of the mat would keep the block in, and would also
+  be in the overhead and wrist pictures, which the policies were not trained with: Daniel's to decide.
+- State at the end: follower parked, torque off; no relay, policy, expert or sim running.

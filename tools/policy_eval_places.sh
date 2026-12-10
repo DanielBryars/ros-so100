@@ -5,23 +5,31 @@
 #   tools/policy_eval_places.sh <tag> "<x,y,yaw_deg;x,y,yaw_deg;...>" <name>=<checkpoint> [<name>=<checkpoint> ...]
 #   EXTRA="-p n_action_steps:=50" tools/policy_eval_places.sh ...      # extra policy params
 #   OUT=<dir> ...                                                      # carry on in the directory of an earlier run
+#   TOL_MM=10 ...                                                      # how near its place the block has to lie
 # Needs the drivers and cameras running and the leader lying at rest. Nobody has to be at the bench: it says
 # "keep clear" before it starts and "hands clear" before every policy run.
 # Per place, for each policy (their order alternates from place to place):
-#   block to the place (expert: table -> bowl if it lies on the table, then bowl -> place with reset_to)
+#   block to the place (expert with reset_to: out of the bowl, or straight across the table with move_block)
 #   -> teleop relay on (the follower goes to the leader's rest pose) -> a still block on the table
-#   -> relay off -> policy for 450 ticks -> relay on -> overhead scoring as policy_eval_teleop.sh.
-# Putting the block down is tried twice. If it still fails, the trial is run from where the block lies
-# (placed = 0), or skipped if the block is in the bowl. The run stops if the block is found neither on the
-# table nor in the bowl. Every wait is bounded. Leaves the relay on and the follower at the leader's rest
-# pose: stop the relay and park the follower afterwards.
+#   -> relay off -> policy for 450 ticks, filmed from overhead (<prefix>_trial.mp4) -> relay on
+#   -> overhead scoring as policy_eval_teleop.sh.
+# The block is put down up to three times, until it lies within TOL_MM of its place: a block picked out of
+# the bowl is held anywhere along its length and lands up to 3 cm off (10 Dec), one picked off the table
+# is held by its middle; a move that still misses is repeated aimed off by its miss. Every put-down is
+# listed in placements.csv. If the block is still elsewhere the trial is run from where it lies
+# (placed = 0), or skipped if it is in the bowl. If the overhead camera finds the block neither on the
+# table nor in the bowl (lost from a policy's jaws it can end outside the picture), the wrist camera looks around
+# (tools/look_around.py) and the run stops with where it lies, unless that brought it back into view.
+# Every wait is bounded. Leaves the relay on and the follower at the leader's rest pose, or holding at
+# the expert's home pose after a stop: stop the relay and park the follower afterwards.
 export FASTDDS_BUILTIN_TRANSPORTS=LARGE_DATA XDG_RUNTIME_DIR=/run/user/1000
 TAG=${1:?tag}; PLACES=${2:?places}; shift 2; POL=("$@"); [ ${#POL[@]} -ge 1 ] || { echo "no policies given"; exit 2; }
 source /opt/ros/lyrical/setup.bash; source ~/git/ros-so100/ros2_ws/install/setup.bash
 cd ~/git/ros-so100
 PY=$HOME/venvs/so100/bin/python
 OUT=${OUT:-$HOME/claude-scratch/places_eval_${TAG}_$(date +%Y%m%d_%H%M%S)}; mkdir -p "$OUT"
-CSV=$OUT/trials.csv
+CSV=$OUT/trials.csv; TOL_MM=${TOL_MM:-10}
+[ -f "$OUT/placements.csv" ] || echo "place,policy,go,how,target_x,target_y,target_yaw_deg,aim_x,aim_y,block_x,block_y,block_yaw_deg,miss_mm" > "$OUT/placements.csv"
 [ -f "$CSV" ] || echo "place,policy,target_x,target_y,target_yaw_deg,placed,block_x,block_y,block_yaw_deg,after_on_table,in_bowl_px_before,in_bowl_px_after,ticks,success" > "$CSV"
 say() { for w in "$@"; do pw-play "$HOME/.cache/so100_cues/$w.wav" 2>/dev/null; done; }
 grab() { (cd ~/claude-scratch && timeout 20 python3 grab_frame.py /overhead_cam/image_raw "$1" > /dev/null 2>&1); }
@@ -52,23 +60,43 @@ still_block() {      # 0 once the block is seen twice within 5 mm on the table, 
   done
   return 1
 }
-put_block() {      # x y yaw file-prefix -> 0 if the expert reports the block put down at the place
-  local x=$1 y=$2 yaw=$3 pre=$4 go
+put_block() {      # x y yaw file-prefix -> 0: the block lies within TOL_MM of the place; 1: elsewhere, or in the bowl; 2: gone
+  local x=$1 y=$2 yaw=$3 pre=$4 go ax=$1 ay=$2 how log miss
   relay_off
-  for go in 1 2; do
+  for go in 1 2 3; do
     look "${pre}_at$go.png"
-    if [ "$BX" != "-" ]; then      # on the table: into the bowl first, the expert's ordinary episode
-      echo "   block on the table at $BX $BY: into the bowl first"
-      expert -p episodes:=1 -p save_images:="${pre}_pick$go" > "${pre}_pick$go.log"
-      grep -E "episode 0 (SUCCESS|FAILED)" "${pre}_pick$go.log" | cut -c1-140 | sed 's/^/   /'
+    if [ "$BX" != "-" ]; then      # on the table: straight to the place
+      how=move; log=${pre}_move$go.log
+      echo "   block on the table at $BX $BY: across the table to the place"
+      expert -p episodes:=1 -p move_block:=true -p "reset_to:=[$ax, $ay, $yaw]" -p save_images:="${pre}_move$go" > "$log"
+    elif [ "${INB:-0}" -ge 1000 ]; then
+      how=reset; log=${pre}_reset$go.log
+      expert -p episodes:=0 -p robot_reset:=true -p "reset_to:=[$ax, $ay, $yaw]" -p save_images:="${pre}_reset$go" > "$log"
+    else
+      return 2
     fi
-    expert -p episodes:=0 -p robot_reset:=true -p "reset_to:=[$x, $y, $yaw]" -p save_images:="${pre}_reset$go" > "${pre}_reset$go.log"
-    grep -E "reset: block put down|reset FAILED" "${pre}_reset$go.log" | cut -c1-140 | sed 's/^/   /'
-    grep -q "reset: block put down" "${pre}_reset$go.log" && return 0
+    grep -E "block put down|FAILED" "$log" | cut -c1-140 | sed 's/^/   /'
+    look "${pre}_put$go.png"
+    [ "$BX" = "-" ] && continue      # still in the bowl, or gone: the next go finds out which
+    miss=$(awk -v a="$BX" -v b="$BY" -v x="$x" -v y="$y" 'BEGIN{printf "%.0f", 1000*sqrt((a-x)^2+(b-y)^2)}')
+    echo "$pi,$name,$go,$how,$x,$y,$yaw,$ax,$ay,$BX,$BY,$BYAW,$miss" >> "$OUT/placements.csv"
+    echo "   block at $BX $BY yaw $BYAW: $miss mm from the place"
+    [ "$miss" -le "$TOL_MM" ] && return 0
+    if [ "$how" = move ] && [ "$miss" -le 40 ] && grep -q "block put down" "$log"; then      # a move's miss repeats: aim off by it
+      ax=$(awk -v a="$ax" -v b="$BX" -v t="$x" 'BEGIN{printf "%.4f", a-(b-t)}'); ay=$(awk -v a="$ay" -v b="$BY" -v t="$y" 'BEGIN{printf "%.4f", a-(b-t)}')
+    fi
   done
   return 1
 }
-trap 'pkill -TERM -f "so100_lerobot.policy_node"; sleep 1; pgrep -f "so100_sim/teleop_relay" > /dev/null || relay_on; exit' INT TERM
+find_lost() {      # directory -> 0 if the overhead camera sees the block again afterwards (it lay under the arm)
+  relay_off
+  echo "   block neither on the table nor in the bowl: looking around with the wrist camera"
+  "$PY" tools/look_around.py "$1" 2>&1 | grep -E "^seen|^nothing|refused|no joint" | head -4 | sed 's/^/   /'
+  look "$1/overhead.png"
+  [ "$BX" != "-" ] || [ "${INB:-0}" -ge 1000 ]
+}
+vid=""
+trap 'pkill -TERM -f "so100_lerobot.policy_node"; [ -n "$vid" ] && kill $vid 2>/dev/null; sleep 1; pgrep -f "so100_sim/teleop_relay" > /dev/null || relay_on; exit' INT TERM
 IFS=';' read -ra PL <<< "$PLACES"
 n=${#POL[@]}
 echo "evaluating ${POL[*]%%=*} at ${#PL[@]} places -> $OUT"
@@ -80,7 +108,10 @@ for P in "${PL[@]}"; do
   for k in $(seq 0 $((n-1))); do
     j=$(( (k + pi - 1) % n )); name=${POL[$j]%%=*}; ck=${POL[$j]#*=}; pre=$OUT/p${pi}_$name
     echo "== place $pi ($tx, $ty, yaw $tyaw), $name"
-    placed=1; put_block "$tx" "$ty" "$tyaw" "$pre" || placed=0
+    put_block "$tx" "$ty" "$tyaw" "$pre"; r=$?
+    if [ $r = 2 ] && find_lost "${pre}_lost"; then put_block "$tx" "$ty" "$tyaw" "$pre"; r=$?; fi
+    if [ $r = 2 ]; then echo "   the block is out of the overhead picture: stopping"; say "i cannot see the block"; break 2; fi
+    placed=$([ $r = 0 ] && echo 1 || echo 0)
     relay_on; sleep 2      # the leader's rest pose, where the demonstrations start
     if ! still_block "${pre}_before.png"; then
       if [ "${INB:-0}" -ge 1000 ]; then
@@ -92,10 +123,12 @@ for P in "${PL[@]}"; do
     echo "   block at $bx $by yaw $byaw (placed $placed)"
     say "hands clear"; sleep 1
     relay_off
-    bash tools/policy.sh real "$ck" -p max_steps:=450 -p log_every:=5.0 $EXTRA > "${pre}_policy.log" 2>&1 &
-    for i in $(seq 1 90); do grep -q "after [0-9]* ticks" "${pre}_policy.log" && break; kill -0 $! 2>/dev/null || break; sleep 0.5; done
+    "$PY" tools/topic_video.py /overhead_cam/image_raw "${pre}_trial.mp4" > /dev/null 2>&1 & vid=$!
+    bash tools/policy.sh real "$ck" -p max_steps:=450 -p log_every:=5.0 $EXTRA > "${pre}_policy.log" 2>&1 & pol=$!
+    for i in $(seq 1 90); do grep -q "after [0-9]* ticks" "${pre}_policy.log" && break; kill -0 $pol 2>/dev/null || break; sleep 0.5; done
     ticks=$(grep -o "after [0-9]* ticks" "${pre}_policy.log" | awk '{print $2}')
-    pkill -TERM -f "so100_lerobot.policy_node"; sleep 1
+    pkill -TERM -f "so100_lerobot.policy_node"; sleep 2      # the film runs on a moment: where the block comes to rest
+    kill $vid 2>/dev/null; wait $vid 2>/dev/null; vid=""
     relay_on
     look "${pre}_after.png"
     on_table=$([ "$BX" = "-" ] && echo 0 || echo 1); gain=$(( ${INB:-0} - ${inb0:-0} ))
