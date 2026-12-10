@@ -10,6 +10,85 @@ Conventions: datasets are LeRobot v3 under `~/.cache/huggingface/lerobot/danbhf/
 `outputs/train/<run>/` next to the repo that trained them; every checkpoint carries
 `training_metadata.json` (dataset, cameras, units, commit, command).
 
+## Where we are and what comes next (10 Dec 2026)
+
+This section is rewritten as the work moves on; the entries below it are the record.
+
+**The baseline task.** One white 2x4 Duplo block, anywhere to the right of and in front of the arm, is
+picked up and dropped in the blue bowl. Policy: plain ACT (lerobot 0.4.3, ResNet-18, chunk of 100
+actions, one look per chunk) on the overhead and wrist pictures and the joint readings, at 30 Hz, from
+the folded rest pose. Demonstrations: 49 teleoperated real episodes (`so100_real_teleop_v0_clean`, E15).
+
+**What makes the sim match the bench** (each measured, entry in brackets):
+
+- Arm zeroed on the jig; overhead camera pose registered, a 17 mm sideways error in it found and
+  corrected (E21); the scene's bowl stands where the real one rests, within about 1 mm (E22).
+- The sim arm is driven through the real driver's limits, 1.5 rad/s and 0.2 rad of lag (E17).
+- The overhead picture is a photo of the empty bench with the sim's arm and block drawn over it (E17).
+- Camera transport without dropped frames (`LARGE_DATA`, E15).
+- Check of all of it together: the commands of the 49 real episodes, replayed in the sim, put the block
+  in the bowl in 40; sim and real joint readings differ by 0.6 to 4.2 deg per joint (E25).
+- Known and left out of the scene (Daniel to decide, E17 to E20): the real gripper stands lower than the
+  model's with reach (14 mm more at 0.30 m than at 0.16 m), the jaws' give, the wrist camera's lens and
+  the colour of its picture.
+
+**The policies** (in the bowl / trials; sim = offline evaluator with the bench look and the driver limits):
+
+| policy | trained on | real arm | sim, the 49 demonstrated places | sim, 49 places anywhere in the reset area | ROS sim, reset area |
+|---|---|---|---|---|---|
+| T7 | 45 real episodes | 7 of 8 (8 Dec), 3 of 5 (9 Dec) | 18 | 12 | 4 of 20 |
+| T9 | 36 sim twins of them | not run | 38 | 30 | |
+| T8 | 45 real + 36 sim twins | **not run yet** | 43 | 31 | 45 of 70 |
+| T10 | T8's data + 130 sim copies at new block places | **not run yet** | 42 | 42 | 53 of 70 |
+
+- A policy trained on real pictures alone works on the arm and not in the sim; trained on the real
+  episodes and their sim twins together (T8) it works in the sim, and on real frames it plans as T7
+  does or better by the measures that need no arm (E25: held-out action error 10.2 against 11.0 deg;
+  the first reach on four real frames it never saw ends 5 to 41 mm from the block against 44 to 88 mm).
+- Sim copies of the demonstrations at new block places (T10, E26) raise the sim result away from the
+  demonstrated places and change nothing measurable on real frames.
+- Both policies take the arm's pose from the pictures; the joint readings hardly matter (E24, E25).
+- Weak spots of the baseline: block places in the strip next to the bowl (10 of the 49 demonstrations)
+  and under the resting gripper.
+
+**The one check still missing for the baseline:** T8 and T10 on the real arm. Until then "the same
+policy works in the sim and on the bench" rests on T7's real trials, on the replays and on the
+offline measures on real frames. Daniel's reading on 10 Dec is that the parity is good enough to
+move on to the paper's experiment; this run closes it and needs him at the bench
+(`~/claude-scratch/policy_real_run.sh <run> <tag> [trials]`, T8 first, the same block places for both).
+
+**In progress (E27, no arm needed):** three more training runs each of T8 and T10 with other seeds; T10
+with the real frames at T8's share of each batch; and T10's data with the real episodes of the strip by
+the bowl left out, with and without the sim copies there, scored on those real episodes.
+
+**Next: the paper's experiment** (Daniel, 10 Dec; vACT+, see the CoRL 2026 paper for the method).
+
+1. **Two blocks.** A second, identical white Duplo block in the scene and on the bench; the task is to
+   put the named one in the bowl. Which block is meant is given only by its place (x, y).
+2. **Plain ACT fails.** The baseline recipe trained on two-block demonstrations has nothing to tell the
+   blocks apart: it should take the wrong one a large part of the time (the paper, in its own sim:
+   the wrong block in 20 and 40 % of trials for the two targets without the coordinate, 2 to 3 % with
+   it). To be shown in the sim and on the arm.
+3. **Coordinate injection works.** The target's (x, y), scaled to [-1, 1] over the workspace, through one
+   linear layer as an extra token of the transformer encoder (the paper's vACT+, there with a ViT-B/16
+   backbone in place of the ResNet). To be shown in the sim first, then on the arm, over several seeds.
+
+What step 1 needs in this pipeline, to be agreed before it is built (the scene and the tools are Daniel's
+to decide):
+
+- the scene and the sim node with two blocks and a named target; the evaluators scoring right pick,
+  wrong pick and no pick, as the paper does;
+- the overhead detector finding both blocks, and the recorder storing the target's (x, y) with every
+  episode (from the detector on the bench, from the simulator in the sim);
+- two-block demonstrations on the real arm in which the operator is told which block to take, the target
+  chosen at random (the paper's "forced ambiguity": a policy trained with one block ignores the coordinate);
+- their sim twins, and sim copies at new places, made as for one block (E25, E26);
+- the coordinate token in `tools/training/train_act.py` and in the policy node (the thesis code is the
+  reference, not a dependency);
+- open for Daniel: which backbone the plain-ACT comparison uses (the paper found ResNet with the
+  coordinate unreliable, 20 % wrong picks), how many demonstrations and at which block places, and
+  whether the two blocks stand at two fixed places as in the paper or anywhere.
+
 ## Hardware and software, as of 3 Dec 2026
 
 - Follower SO-100 (Feetech STS3250, bus IDs 1-6), leader SO-100; both re-zeroed on the v3 jig 24 Nov.

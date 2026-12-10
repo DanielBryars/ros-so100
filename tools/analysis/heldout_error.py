@@ -3,9 +3,10 @@ held-out frames (train_act.validate: eval mode, latent at the prior mean, mean a
 planned chunk, in degrees). The trainer reports one number over all its datasets; this reads a run trained on
 several datasets one dataset at a time, and any checkpoint on any dataset.
 
-    python tools/analysis/heldout_error.py <checkpoint> <repo_id> [--episodes 9,19,29,39] [--samples 512]
+    python tools/analysis/heldout_error.py <checkpoint> <repo_id> [--episodes 9,19,29,39] [--samples 512] [--per-episode]
 
 --samples frames evenly spaced over the chosen episodes, as the trainer picks them (0: every frame).
+--per-episode scores each episode on its own (--samples frames of each) and prints one line of their means.
 """
 import argparse
 import sys
@@ -23,19 +24,32 @@ from train_act import validate  # noqa: E402
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('checkpoint'); ap.add_argument('repo')
     ap.add_argument('--episodes', default='9,19,29,39'); ap.add_argument('--samples', type=int, default=512)
+    ap.add_argument('--per-episode', action='store_true')
     a = ap.parse_args()
     from lerobot.datasets.lerobot_dataset import LeRobotDataset, LeRobotDatasetMetadata
     dev = 'cuda' if torch.cuda.is_available() else 'cpu'
     policy, pre, post = load_act(a.checkpoint, dev); fps = LeRobotDatasetMetadata(a.repo).fps
     delta = {'action': [i / fps for i in range(policy.config.chunk_size)]}; delta.update({k: [0.0] for k in policy.config.input_features})
     ds = LeRobotDataset(a.repo, delta_timestamps=delta)
-    eps = [int(e) for e in a.episodes.split(',')]; frames = np.where(np.isin(np.array(ds.hf_dataset['episode_index']), eps))[0]
-    pick = frames if a.samples <= 0 else frames[np.linspace(0, len(frames) - 1, min(a.samples, len(frames))).astype(int)]
-    loader = torch.utils.data.DataLoader(torch.utils.data.Subset(ds, pick.tolist()), batch_size=8, shuffle=False, num_workers=0)
+    eps = [int(e) for e in a.episodes.split(',')]; of = np.array(ds.hf_dataset['episode_index'])
     with torch.no_grad():      # the action scale the checkpoint normalises with: what its postprocessor does to 1 against 0
         std = (post(torch.ones(1, 6, device=dev)) - post(torch.zeros(1, 6, device=dev))).squeeze(0).double().cpu().numpy()
-    l1, deg, per_joint = validate(policy, pre, loader, torch.device(dev), False, std)
-    print('%s on %s episodes %s: %d of %d frames scored' % (a.checkpoint, a.repo, eps, len(pick), len(frames)))
+
+    def score(which):
+        frames = np.where(np.isin(of, which))[0]
+        pick = frames if a.samples <= 0 else frames[np.linspace(0, len(frames) - 1, min(a.samples, len(frames))).astype(int)]
+        loader = torch.utils.data.DataLoader(torch.utils.data.Subset(ds, pick.tolist()), batch_size=8, shuffle=False, num_workers=0)
+        return validate(policy, pre, loader, torch.device(dev), False, std), len(pick), len(frames)
+
+    if a.per_episode:
+        means = []
+        for e in eps:
+            (l1, deg, per_joint), n, m = score([e]); means.append(deg)
+            print('episode %3d: %d of %d frames   l1 %.4f   mean %.2f deg   per joint %s deg' % (e, n, m, l1, deg, np.round(per_joint, 1)))
+        print('%s on %s, mean deg per episode %s: %s' % (a.checkpoint, a.repo, eps, ' '.join('%.2f' % d for d in means)))
+        return
+    (l1, deg, per_joint), n, m = score(eps)
+    print('%s on %s episodes %s: %d of %d frames scored' % (a.checkpoint, a.repo, eps, n, m))
     print('l1 %.4f   mean %.2f deg   per joint %s deg' % (l1, deg, np.round(per_joint, 1)))
 
 
