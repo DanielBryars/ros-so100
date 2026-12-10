@@ -38,15 +38,21 @@ the folded rest pose. Demonstrations: 49 teleoperated real episodes (`so100_real
 |---|---|---|---|---|---|
 | T7 | 45 real episodes | 7 of 8 (8 Dec), 3 of 5 (9 Dec) | 18 | 12 | 4 of 20 |
 | T9 | 36 sim twins of them | not run | 38 | 30 | |
-| T8 | 45 real + 36 sim twins | **not run yet** | 43 | 31 | 45 of 70 |
-| T10 | T8's data + 130 sim copies at new block places | **not run yet** | 42 | 42 | 53 of 70 |
+| T8 | 45 real + 36 sim twins | **not run yet** | 43 (40 to 44 over four runs) | 31 (24 to 35) | 45 of 70 |
+| T10 | T8's data + 130 sim copies at new block places | **not run yet** | 42 (41 to 45) | 42 (37 to 44) | 53 of 70 |
 
 - A policy trained on real pictures alone works on the arm and not in the sim; trained on the real
   episodes and their sim twins together (T8) it works in the sim, and on real frames it plans as T7
   does or better by the measures that need no arm (E25: held-out action error 10.2 against 11.0 deg;
   the first reach on four real frames it never saw ends 5 to 41 mm from the block against 44 to 88 mm).
 - Sim copies of the demonstrations at new block places (T10, E26) raise the sim result away from the
-  demonstrated places and change nothing measurable on real frames.
+  demonstrated places, in every one of four training runs (E27), and change nothing measurable on real
+  frames at the places the real demonstrations cover.
+- At places the real demonstrations do not cover, sim copies help on real pictures in part (E27: with
+  the real demonstrations of the strip by the bowl left out, the first reach planned from a real
+  picture there ends 59 mm from the block with sim copies, 126 mm with nothing, 19 mm with the real
+  demonstrations). Real demonstrations stay the way to cover a place on the arm.
+- The same recipe varies from run to run by about ten blocks of 49 in the reset area (E27).
 - Both policies take the arm's pose from the pictures; the joint readings hardly matter (E24, E25).
 - Weak spots of the baseline: block places in the strip next to the bowl (10 of the 49 demonstrations)
   and under the resting gripper.
@@ -55,11 +61,8 @@ the folded rest pose. Demonstrations: 49 teleoperated real episodes (`so100_real
 policy works in the sim and on the bench" rests on T7's real trials, on the replays and on the
 offline measures on real frames. Daniel's reading on 10 Dec is that the parity is good enough to
 move on to the paper's experiment; this run closes it and needs him at the bench
-(`~/claude-scratch/policy_real_run.sh <run> <tag> [trials]`, T8 first, the same block places for both).
-
-**In progress (E27, no arm needed):** three more training runs each of T8 and T10 with other seeds; T10
-with the real frames at T8's share of each batch; and T10's data with the real episodes of the strip by
-the bowl left out, with and without the sim copies there, scored on those real episodes.
+(`~/claude-scratch/policy_real_run.sh <run> <tag> [trials]`; T10 seed 3,
+`real_sim_twin_turned_v0_b8_T10_s3`, and T8, `real_sim_twin_v0_b8_T8`, at the same block places).
 
 **Next: the paper's experiment** (Daniel, 10 Dec; vACT+, see the CoRL 2026 paper for the method).
 
@@ -1994,14 +1997,151 @@ its own): in the strip by the bowl 14 of 22 (T8 7 of 20), beyond it 38 of 43 (T8
 - On real frames T10 is no better than T8 by the measures that need no arm, and on the four held-out
   real first frames its first reach ends farther from the block (30 to 48 mm against 5 to 41 mm; T7 44
   to 88 mm). The real frames are a smaller share of what T10 was trained on. Four frames; which of T8
-  and T10 does better on the arm is a question for the bench.
+  and T10 does better on the arm is a question for the bench. *(Withdrawn in E27: over four training
+  runs each, the first reach on these frames ends 37 mm from the block for T8 and 27 mm for T10; the
+  difference above was between two single runs.)*
 
 **Not done / open.**
 - T8 and T10 on the real arm (prepared, not run: `~/claude-scratch/policy_real_run.sh <run> <tag> [trials]`,
   the T7 procedure with the checkpoint as an argument).
 - T10 with the real frames kept at T8's share of each batch: would say whether the small loss on real
-  frames comes from the share. Not run.
+  frames comes from the share. Not run. *(E27, T11: run twice, no different from T10.)*
 - A turn keeps the block's distance from the pan axis: places nearer to or farther from the base than
   any demonstration are not covered, and nothing here says whether a place seen only in the sim is
-  learnt for the real arm.
-- One training run per condition, unseeded.
+  learnt for the real arm. *(E27, T12 and T13: in part, by the measures on real frames.)*
+- One training run per condition, unseeded. *(E27: three more runs of T8 and of T10.)*
+
+## E27. Repeat runs of T8 and T10; real frames at T8's share (T11); the strip by the bowl left out of the real set, with and without sim copies there (T12, T13) (10 Dec 2026)
+
+Daniel away from the bench; nothing was run on the arm. E25 and E26 rest on one unseeded training run
+per condition. Three questions, all answered with training on Modal and scoring on the Windows machine:
+how much does the same recipe vary from run to run; does T10's smaller share of real frames cost it
+anything on real pictures; and does a sim episode at a block place teach the policy that place for real
+pictures.
+
+**Trainer** (`tools/training/train_act.py`, commit 4e58e3c): `--hold repo=episodes` (more held-out
+episodes, scored with the every-tenth ones), `--drop repo=episodes` (neither trained on nor scored),
+`--dataset_weights a,b,c` (the share of the training draws taken from each dataset, drawn with
+replacement; default as before, by frame count). The training metadata records the held-out and dropped
+episodes and the frames and share per dataset. Checked with 12 steps locally.
+`tools/analysis/heldout_error.py --per-episode` scores each episode on its own.
+
+**Runs.** Fourteen, the T7 recipe as T8 and T10 (Modal H100, frame cache, batch 8, lr 1e-5, 80,000
+steps), with `--seed 1`, `2` or `3`: runs with the same seed start from the same weights. About 20
+steps/s, 70 to 80 min each with the frame cache. Checkpoints `outputs/train/<run>/final` on the Windows
+machine and the Modal volume; T10 seed 3 also on the desktop.
+
+| name | datasets | options | runs (`real_sim_twin...`) | final loss |
+|---|---|---|---|---|
+| T8, repeated | real, twins | | `_v0_b8_T8b` (seed 1), `_v0_b8_T8_s2`, `_v0_b8_T8_s3` | 0.045 to 0.046 |
+| T10, repeated | real, twins, turned | | `_turned_v0_b8_T10b` (seed 1), `_T10_s2`, `_T10_s3` | 0.051 |
+| T11 | as T10 | `--dataset_weights 0.560,0.095,0.345`: real frames 56 % of the draws as in T8 (T10: 21.6 %) | `_turned_v0_b8_T11_real56` (seed 1), `_T11_real56_s2` | 0.050 to 0.052 |
+| T12 | as T10 | `--hold` the real episodes 10, 14, 17, 19, 23, 26, 27, 39, 40, 45 | `_turned_v0_b8_T12_strip_sim` (seed 1), `_s2`, `_s3` | 0.049 to 0.050 |
+| T13 | as T10 | the same `--hold`, and `--drop` twins 13, 22, 33 and turned 48, 50, 51, 73, 83, 84, 96, 97, 98, 110, 117, 118, 121, 133, 137, 142 | `_turned_v0_b8_T13_strip_none` (seed 1), `_s2`, `_s3` | 0.048 to 0.050 |
+
+**Scoring** (`outputs/sim_t11/eval.sh <tag> <run>`, collated by `analyse.py`, figures by `plot.py`; not
+in git). In the sim, the offline evaluator as E25 (bench look, driver limits, a look per 100 actions): the
+49 demonstrated places, near them (10 mm, 10 deg), 49 places in the reset area, and two new sets, the
+**strip box** (49 places at x 0.22 to 0.36, y -0.05 to 0.03, seed 0) and the ten real strip starts. On
+real frames: the held-out action error (`heldout_error.py`) and where the first plan from a real first
+frame ends (`first_chunk_aim.py`). About 7 min a run.
+
+### 1. The same recipe again
+
+In the bowl of 49; figure `outputs/sim_t11/e27_repeats.png`.
+
+| policy | run | demonstrated places | near them | reset area | strip box | action error, real held-out episodes (deg) | first reach on the four held-out real first frames ends (mm from the block) |
+|---|---|---|---|---|---|---|---|
+| T8 | unseeded (E25) | 43 | 39 | 31 | 14 | 10.2 | 19 |
+| | seed 1 | 40 | 42 | 26 | 15 | 10.7 | 50 |
+| | seed 2 | 43 | 39 | 35 | 11 | 10.9 | 34 |
+| | seed 3 | 44 | 44 | 24 | 9 | 10.7 | 44 |
+| T10 | unseeded (E26) | 42 | 43 | 42 | 32 | 10.8 | 39 |
+| | seed 1 | 45 | 43 | 43 | 27 | 10.4 | 24 |
+| | seed 2 | 41 | 44 | 37 | 29 | 10.3 | 23 |
+| | seed 3 | 45 | 42 | 44 | 37 | 10.4 | 21 |
+| T11 | seed 1 | 43 | 41 | 38 | 29 | 9.0 | 32 |
+| | seed 2 | 43 | 47 | 40 | 28 | 10.6 | 25 |
+
+- **Run to run, the same recipe gives 24 to 35 of 49 over the reset area (T8) and 37 to 44 (T10)**; at the
+  demonstrated places 40 to 44 and 41 to 45. A difference of fewer than about ten blocks of 49 between
+  two single runs in the reset area is within that. This covers single-run comparisons made earlier
+  (E25: T8 against T9, the 20,000-step checkpoints).
+- **T10 over T8 away from the demonstrations holds in every run:** reset area 41.5 against 29.0 on
+  average, each T10 run above each T8 run (Mann-Whitney p = 0.029, the smallest that four against four
+  can give); place by place T10 delivers in more of its runs at 30 places and in fewer at 2 (Wilcoxon
+  p = 3e-6). Strip box 31.2 against 12.2 (higher at 37 places, lower at 5).
+- At and near the demonstrated places the two are the same (42.5 and 43.2; 41.0 and 43.0).
+- **On real frames the two are the same.** Held-out action error 10.2 to 10.9 deg for T8 and 10.3 to
+  10.8 for T10. The first reach on the four held-out real frames ends 19, 50, 34, 44 mm from the block
+  for the four T8 runs and 39, 24, 23, 21 mm for T10: E26 compared the two unseeded runs (19 against 39)
+  and read T10 as worse; that is withdrawn.
+- **T11 is no different from T10** on any measure (two runs): the share of real frames in a batch,
+  between 22 and 56 %, does not matter here.
+
+### 2. Does a sim episode at a place teach that place for real pictures?
+
+**Design.** The strip next to the bowl (block y below 0.03 m) holds ten of the 49 real demonstrations:
+episodes 10, 14, 17, 19, 23, 26, 27, 39, 40, 45 (19 and 39 are held out of every run anyway). Both
+conditions train without those ten. T12 keeps the sim episodes whose block starts in the strip (3
+twins and 16 turned copies in training); T13 drops those too, so it has nothing at all there. Everything
+else is T10's data. The test is on the ten real strip episodes, which neither has seen. From each test
+place the nearest sim episode in the strip is 0 to 69 mm away and the nearest real demonstration left
+in training 36 to 250 mm (list `outputs/sim_t11/strip.json`). Figure `outputs/sim_t11/e27_strip.png`.
+
+| | T13: nothing in the strip | T12: sim copies in the strip | T10: real demonstrations and sim copies there | T8 |
+|---|---|---|---|---|
+| runs | 3 | 3 | 4 | 4 |
+| sim, strip box (of 49) | 6, 14, 9 | 30, 28, 33 | 32, 27, 29, 37 | 14, 15, 11, 9 |
+| sim, the ten real strip starts (of 10) | 0, 2, 1 | 4, 6, 5 | 6, 8, 6, 7 | 8, 7, 7, 7 |
+| sim, reset area (of 49) | 33, 37, 37 | 45, 40, 44 | 42, 43, 37, 44 | 31, 26, 35, 24 |
+| sim, demonstrated places outside the strip (of 39) | 34, 37, 37 | 34, 33, 38 | 37, 37, 35, 37 | 36, 36, 36, 37 |
+| **real**, first reach on the ten strip first frames ends (mm from the block, mean) | 127, 128, 124 | 46, 85, 45 | 23, 17, 17, 17 | 17, 26, 23, 26 |
+| **real**, action error on the ten strip episodes (deg, mean) | 15.0, 15.6, 15.3 | 11.2, 11.6, 11.9 | 3.9 (trained on 8 of them) | 3.5 (the same) |
+
+Per real strip episode, mean over the runs (the operator had the jaws 8, 10, 9, 4, 16, 7, 22, 31, 18,
+20 mm from the block at the same tick):
+
+| real episode | 10 | 14 | 17 | 19 | 23 | 26 | 27 | 39 | 40 | 45 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| block (x, y) m | 0.19, -0.03 | 0.11, -0.14 | 0.37, 0.03 | 0.29, 0.00 | 0.32, -0.03 | 0.33, 0.01 | 0.36, -0.05 | 0.25, 0.03 | 0.27, 0.02 | 0.10, -0.14 |
+| nearest sim episode in the strip (mm) | 69 | 0 | 41 | 4 | 15 | 0 | 45 | 16 | 0 | 6 |
+| nearest real demonstration left (mm) | 113 | 244 | 39 | 51 | 80 | 36 | 96 | 37 | 38 | 250 |
+| first reach, T13 (mm) | 104 | 281 | 95 | 73 | 145 | 36 | 162 | 53 | 49 | 264 |
+| first reach, T12 (mm) | 61 | 74 | 75 | 22 | 104 | 24 | 82 | 23 | 25 | 98 |
+| first reach, T10 (mm) | 16 | 18 | 20 | 22 | 15 | 15 | 11 | 27 | 20 | 21 |
+| action error, T13 (deg) | 18.0 | 23.8 | 12.8 | 13.5 | 22.1 | 6.0 | 18.3 | 6.9 | 5.5 | 26.3 |
+| action error, T12 (deg) | 14.2 | 9.0 | 12.1 | 14.7 | 21.5 | 5.6 | 14.0 | 6.4 | 4.4 | 13.7 |
+
+- **Sim episodes at a place carry over to real pictures of that place, in part.** With them the first
+  reach planned from a real picture ends 59 mm from the block instead of 126 mm: closer at all ten
+  episodes (exact paired test p = 0.002) and in each of the three seeds (46 against 127, 85 against 128,
+  45 against 124 mm). The action error over the whole episode falls from 15.3 to 11.6 deg, lower at nine
+  of ten (p = 0.023).
+- **Real demonstrations there do much better:** 19 mm and 3.9 deg for T10, which trained on eight of the
+  ten. At the two that no run trained on (19 and 39) T12 ends 22 and 23 mm from the block, T10 22 and
+  27 mm, T13 73 and 53 mm: where real demonstrations remain within about 50 mm, the sim copies bring an
+  unseen real place to T10's level.
+- By how far the real data is: for the five episodes with a real demonstration left within 52 mm the
+  first reach ends 34 mm (sim copies) against 61 mm (nothing); for the five farther ones (80 to 250 mm)
+  84 against 191 mm. The action error differs only for the farther ones (14.5 against 21.7 deg; 8.6
+  against 8.9 for the nearer).
+- One seed of the three (seed 2) hardly carries the two places by the base (episodes 14 and 45: 204 and
+  213 mm, against 292 and 242 mm without sim copies) where the other two seeds end 7 to 57 mm from the
+  block.
+- **In the sim the copies do the whole job:** strip box 30 of 49 with them, 10 without, 31 for T10 with
+  the real demonstrations as well. The real demonstrations of the strip add nothing in the sim to what
+  the sim copies give.
+- 59 mm is not a grasp (the jaws have to end within about 15 mm), and neither measure is a closed-loop
+  trial: what T12 would do on the arm at those places is not known.
+
+**Not done / open.**
+- Nothing on the arm. The checkpoints to take there: T10 seed 3
+  (`real_sim_twin_turned_v0_b8_T10_s3`, on the desktop: 45, 42, 44 and 37 in the sim, first reach on
+  held-out real frames 21 mm) and T8 (`real_sim_twin_v0_b8_T8`) as the comparison.
+- One region, at the edge of the demonstrated area, and the one where the sim replays of the real
+  episodes most often fail (six of its ten do not deliver, E25). A region in the middle was not tried.
+- 19 sim episodes in the strip. Whether more copies there close the gap to real demonstrations was not
+  tried.
+- The measures on real frames are open loop. The strip experiment says that sim copies move the policy's
+  plan on real pictures in the right direction; it does not say the arm would pick the block up.
