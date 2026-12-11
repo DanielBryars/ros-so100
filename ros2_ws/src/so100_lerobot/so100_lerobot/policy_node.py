@@ -87,7 +87,7 @@ class PolicyNode(Node):
             except ValueError:
                 raise SystemExit("this checkpoint takes the block's place: give -p target_xy:=<x>,<y> (metres), got %r" % self.target_xy)
             self.coord = coord_obs(self.meta, x, y)
-            self.get_logger().info("coordinate token: block at %.3f, %.3f m -> %s" % (x, y, np.round(self.coord.squeeze(0).numpy(), 3).tolist()))
+            self.get_logger().info("coordinate token: block at %.3f, %.3f m -> %s" % (x, y, [round(float(v), 3) for v in self.coord.squeeze(0)]))
         self.cameras = self.meta['cameras']
         topics = dict(c.split(':', 1) for c in cams.split(',') if ':' in c)
         missing = [c for c in self.cameras if c not in topics]

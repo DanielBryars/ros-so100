@@ -118,6 +118,29 @@ with one look per 100 actions, every failure a missed grasp, the cause narrowed 
 real pictures. Open for Daniel there: how the block's face is handled, and whether more real
 demonstrations are wanted before the two-block experiment.
 
+**The paper's model on the baseline's data** (E34, 11 Dec; T10's data and recipe, three training runs
+per model, sim only so far; figure `outputs/sim_t12/e34_model_grid.png`):
+
+| in the bowl of 49, mean of the runs | demonstrated places | reset area | strip by the bowl | jaws' turn off square at the first closing | goes by the coordinate |
+|---|---|---|---|---|---|
+| plain ACT (T10): ResNet-18 | 44 | 42 | 31 | 12 deg | |
+| T16: ResNet-18 + coordinate token | 43 | 41 | 31 | 11 deg | no (0 mm of 40) |
+| T15: ViT-B/16 | 19 | 8 | 7 | 38 deg | |
+| T14 = vACT+: ViT-B/16 + coordinate token | 25 | 23 | 26 | 44 deg | yes (34 to 42 mm of 40) |
+
+- **vACT+ as the paper has it delivers about half of what plain ACT does here.** The ViT backbone does
+  not read the block from the pictures (640 x 480 squeezed to 224 x 224: the block is 19 x 13 px, one
+  patch covers 54 x 41 mm of the mat). The coordinate gives vACT+ the block's place, and it follows it
+  fully; the block's turn it does not get from anywhere (a turn at random is 45 deg, the
+  demonstrations 4), so a jaw comes down on the block and the block is lifted by a corner and lost.
+- The ResNet-18 with the coordinate is plain ACT again and ignores the coordinate: with one block its
+  pictures already give the place.
+- Not yet run on the arm (a mug on the mat inside the overhead picture; checkpoints on the desktop).
+- The sim's result does not hang on the scene's friction (41 to 45 of 49 over a factor of eight).
+- **To settle before the two-block experiment:** how the ViT gets the block's turn (larger input,
+  cropped pictures, the angle told with the place, more data; Daniel's to choose), or whether the
+  coordinate goes on the ResNet-18 instead, where two blocks would have to make it count.
+
 **Next: the paper's experiment** (Daniel, 10 Dec; vACT+, see the CoRL 2026 paper for the method).
 
 1. **Two blocks.** A second, identical white Duplo block in the scene and on the bench; the task is to
@@ -2983,3 +3006,212 @@ where they agree).
   10 mm.
 - State at the end: follower parked, torque off; no relay, policy, expert, replay or sim running; no
   logger or enable call left behind.
+
+## E34. The paper's model on the baseline's data: ViT-B/16 backbone and coordinate token, each alone and together, in the sim; friction sensitivity (11 Dec 2026)
+
+**Asked.** Daniel, 11 Dec: train the new model design (vACT+: ViT-B/16 in place of the ResNet-18, and
+the block's place as a coordinate token) on the same dataset as the baseline, score it at the same sim
+places, and run it on the arm as well. And: is the sim now close to the real bench, and would changing
+anything else, such as the friction, bring it closer?
+
+**Answer.**
+
+- **In the sim vACT+ delivers about half of what plain ACT does**: 23 of 49 in the reset area against
+  42, in each of three training runs. The ViT backbone without the coordinate delivers 8; the ResNet-18
+  with the coordinate 41, the same as plain ACT.
+- **The cause is located.** The ViT models do not read the block from the pictures. Without the
+  coordinate they close the jaws with the block a median 36 mm to their side and at a turn no better
+  than chance. The coordinate gives vACT+ the place, and it goes by it entirely (told the block lies
+  40 mm from where it does, its first plan ends 34 to 42 mm that way). The coordinate does not carry
+  the block's turn: vACT+ closes at a median 44 deg off square (a turn taken at random: 45; plain ACT:
+  12; the demonstrations: 4), a jaw comes down on the block, and the block is lifted by a corner and
+  lost on the way.
+- **The ResNet-18 with the coordinate ignores it**: told 40 mm off, its plan moves by under 0.1 mm.
+- **Not run on the arm yet.** A mug stands on the mat inside the overhead picture (it was not there in
+  E33); the run waits for Daniel to take it away. The three vACT+ checkpoints are on the desktop.
+- **Friction makes no difference in the sim**: T10 seed 3 delivers 41 to 45 of 49 with the block's
+  friction on the mat and in the jaws each scaled from a quarter to double.
+
+Figure: `outputs/sim_t12/e34_model_grid.png` (`tools/analysis/model_grid.py --plot`).
+
+**The four models.** T10's data and recipe throughout (E26: 49 real episodes, their 40 sim twins and
+144 sim copies at new block places; 233 episodes, 55,058 frames trained, every tenth episode held out;
+batch 8, lr 1e-5, 80,000 steps, Modal H100). Only the model differs.
+
+| | backbone | coordinate token | parameters | runs | training time | held-out action error at the end (deg) |
+|---|---|---|---|---|---|---|
+| plain ACT (T10, E26, E27) | ResNet-18 | no | 51.6 M | 4 | E26 | E26, E27 |
+| T16 | ResNet-18 | yes | 51,599,238 | seeds 1 to 3 | 60 min (21 it/s) | 5.71, 5.75, 5.63 |
+| T15 | ViT-B/16 | no | 126,461,382 | seeds 1 to 3 | 115 min (11.5 it/s) | 5.23, 5.25, 5.38 |
+| T14 = vACT+ | ViT-B/16 | yes | 126,463,430 | seeds 1 to 3 | 115 min | 4.75, 4.83, 4.65 |
+
+- **Backbone** (`tools/training/act_vit.py`, `--backbone vit_b_16`): torchvision's ViT-B/16 with
+  ImageNet weights; each picture resized to 224 x 224, its 196 patch tokens (class token dropped)
+  through one linear layer (768 to 512), a learnt position per patch shared by the two cameras and a
+  learnt embedding per camera. Everything else is lerobot's ACT (encoder, decoder, loss), so a run
+  differs from plain ACT in the model only. Ported from the thesis model, without its completion head.
+- **Coordinate token** (`--coord`): the block's (x, y) at the start of the episode, scaled to [-1, 1]
+  over the detector's workspace (x 0.10 to 0.42 m, y -0.33 to 0.33 m), through one linear layer as one
+  more encoder token (lerobot's `observation.environment_state`). In training the place comes from
+  `tools/training/block_xy.json` (`block_xy.py`: the overhead detector on each real episode's first
+  frame; the simulator's own block start for the sim sets; the twins agree with the detector on their
+  source episodes to 0.0 mm). In the sim evaluator it is the block's true start; on the arm the policy
+  node's `target_xy` parameter, which `policy_eval_places.sh` fills with where the detector saw the
+  block before the trial. A checkpoint with the token refuses to start without it.
+
+**In the bowl, of 49, per training run (mean).** Offline evaluator as E27: bench look, driver limits,
+one look per 100 actions; the same 49 places per set for every model.
+
+| | demonstrated places | near them (10 mm, 10 deg) | reset area | strip by the bowl |
+|---|---|---|---|---|
+| plain ACT (T10) | 45, 41, 45 (43.7) | 43, 44, 42 (43.0) | 42, 43, 37, 44 (41.5) | 32, 27, 29, 37 (31.2) |
+| T16: ResNet-18 + coordinate | 44, 40, 44 (42.7) | 46, 39, 40 (41.7) | 41, 41, 41 (41.0) | 29, 25, 38 (30.7) |
+| T15: ViT-B/16 | 18, 21, 17 (18.7) | 21, 16, 14 (17.0) | 13, 4, 7 (8.0) | 5, 9, 6 (6.7) |
+| T14: vACT+ | 21, 32, 23 (25.3) | 21, 28, 20 (23.0) | 19, 25, 26 (23.3) | 28, 26, 24 (26.0) |
+
+- Place by place against plain ACT (the share of runs delivering at each place, Wilcoxon): T16 no
+  different in any set (p 0.34 to 0.73); T15 lower at 40 to 46 of the 49 places and higher at 1 to 4
+  (p under 1e-7); vACT+ lower at 28 to 33 and higher at 1 to 7 in the first three sets (p under 1e-5),
+  and in the strip by the bowl lower at 25 and higher at 16 (p = 0.03).
+- vACT+ scores the same everywhere (23 to 26), the strip by the bowl included, where plain ACT is
+  weakest: with the place given, where the block lies no longer matters.
+- Lifted, reset area (mean of 49): plain ACT 46.5, T16 46.7, T15 17.7, vACT+ 42.3. vACT+ lifts nearly
+  as many blocks as plain ACT and loses 19 of them before the bowl.
+- Plain ACT's first run had no reset-area score (E27 gave three runs: 43, 37, 44). All four were run
+  again here with the paths kept: 42, and 43, 37, 44 again, block for block.
+
+**Where the jaws first close at the block, reset area** (`tools/analysis/closing_points.py sim`, the
+first closing of each trial; all runs of a model together, per run in brackets).
+
+| | trials with a closing at the block | of them on the block | turn off square, median (deg) | turn over 30 deg | block to the side of the jaws, median (mm) |
+|---|---|---|---|---|---|
+| the 49 real demonstrations | 49 of 49 | 49 | 4.3 | 0 | 5.7 |
+| plain ACT (T10) | 195 of 196 | 176 | 12.0 (11, 15, 14, 9) | 39 (20 %) | 9.6 (11, 10, 7, 10) |
+| T16: ResNet-18 + coordinate | 143 of 147 | 128 | 11.4 (11, 12, 10) | 30 (21 %) | 9.4 (9, 7, 12) |
+| T15: ViT-B/16 | 96 of 147 | 37 | 37.7 (37, 39, 39) | 59 (61 %) | 36.2 (33, 42, 44) |
+| T14: vACT+ | 145 of 147 | 117 | 44.3 (46, 48, 37) | 95 (66 %) | 18.8 (22, 16, 18) |
+
+- A turn taken at random has a median of 45 deg. Both ViT models are there; both ResNet models turn
+  the jaws to the block.
+- The turn decides vACT+'s trials: delivered 24 deg, not delivered 57 deg (plain ACT: 10 and 41).
+- In vACT+'s failing trials the jaw pads stay about 39 mm above the mat from tick 99 to tick 120,
+  where its delivering trials and plain ACT's come down to 21 to 27 mm (medians over trials of the
+  pads' height in `<tag>_area.npz`): a jaw stands on the block. The arm is a median of at most 2.5 deg
+  from its command there, and the block has been pushed 15 to 20 mm before the jaws close (plain ACT:
+  9 mm).
+- T15 closes at the block at all in two trials of three.
+
+**Does a model go by the coordinate or by the pictures?** The reset area again with the place told
+40 mm from where the block lies (`--coord-shift`); where the jaw pads stand at tick 99, the end of the
+first plan, against the same trial told the truth (median over the 49 trials).
+
+| run | told 40 mm off in x: jaws moved by (x, y mm) | in the bowl | told 40 mm off in y: jaws moved by | in the bowl | in the bowl told the truth |
+|---|---|---|---|---|---|
+| T16 seeds 1, 2, 3 | 0.0, 0.0 (each) | 42, 41, 42 | 0.0, 0.0 (each) | 41, 42, 43 | 41, 41, 41 |
+| T14 seed 1 | +33.7, -4.3 | 2 | -6.3, +38.2 | 6 | 19 |
+| T14 seed 2 | +39.8, 0.0 | 0 | -5.7, +40.3 | 2 | 25 |
+| T14 seed 3 | +37.7, -0.5 | 2 | -7.5, +42.1 | 3 | 26 |
+
+- vACT+ goes where it is told, to within a few mm. The ResNet-18 model's plan does not move (its
+  score changes by a block or two, so the token does reach the model).
+- This differs from the paper, where a model trained with one block ignored the coordinate until
+  training forced the ambiguity of two blocks. Here the one-block ViT model follows it fully and the
+  one-block ResNet model ignores it. My reading: the coordinate is used when the pictures do not
+  already give the place. Not tested further.
+
+**On real frames, no arm** (`heldout_error.py` on the four real episodes no run was trained on;
+`first_chunk_aim.py`: the first plan from a real first frame, how far from the block it ends).
+
+| | held-out action error (deg) | first reach on the four held-out real frames, mean per run (mm) | jaw line over 30 deg off at the end of the plan, 49 demonstrated places, sim picture at the rest pose |
+|---|---|---|---|
+| plain ACT (T10) | 10.8, 10.4, 10.3, 10.4 | 39, 24, 23, 21 | 4, 3, 3, 5 of 49 |
+| T16: ResNet-18 + coordinate | 9.9, 9.2, 9.8 | 22, 26, 28 | 3, 2, 4 |
+| T15: ViT-B/16 | 10.0, 10.8, 10.4 | 57, 70, 60 | 20, 9, 25 |
+| T14: vACT+ | 9.3, 10.0, 9.4 | 25, 18, 12 | 22, 26, 24 |
+
+- On real pictures the ViT without the coordinate misses the place as it does in the sim (57 to 70 mm
+  against 21 to 39 mm for plain ACT); with the coordinate it ends as near the block as plain ACT or
+  nearer.
+- The wrong turn is already in the first plan (last column). The four held-out real frames cannot
+  tell the models apart on the turn: at tick 99 every model, plain ACT included, stands 15 to 88 deg
+  off there.
+- Action error does not show any of this: vACT+ has the lowest on the held-out episodes in training
+  (4.7 to 4.8 deg; T15 5.2 to 5.4; T16 5.6 to 5.8) and one as low as any on the four real episodes, and
+  half of plain ACT's result in closed loop.
+- From the 49 real first frames (45 of them trained on) every model's first reach ends 15 to 20 mm
+  from the block: all four reproduce what they were trained on.
+
+**What the ViT is given.** The pictures are 640 x 480. The ResNet-18 takes them whole. The ViT takes
+them squeezed to 224 x 224: the block, 54 x 27 px in the overhead picture, becomes 19 x 13 px, and one
+16 px patch covers 54 x 41 mm of the mat (T15 closes with the block 36 mm to the side). Whether the
+resolution is the cause was not tested.
+
+**Friction** (`sim_policy_eval.py --friction "mat,pads"`, a factor on the block's sliding friction on
+the mat, scene value 0.5, and in the jaws, scene value 2; T10 seed 3, the 49 reset-area places).
+
+| factor | on the mat: in the bowl (lifted) | in the jaws: in the bowl (lifted) |
+|---|---|---|
+| 0.25 | 41 (47) | 45 (47) |
+| 0.5 | 43 (48) | 43 (47) |
+| 1, the scene as it is | 44 (48) | 44 (48) |
+| 2 | 41 (47) | 44 (48) |
+
+- All within 41 to 45, inside what the same recipe varies by from run to run (E27). The scene's
+  friction was left as it is.
+- How far a missed grasp pushes the block, arm against sim (E30's records): in the 20 failed real
+  trials the block moved a median 21 mm (quartiles 8 and 30, at most 69); of the 11 failed sim trials
+  at the same spots, the 5 that never lifted the block moved it 0, 6, 12, 24 and 28 mm. The same
+  order; too few sim cases to say more.
+
+**Is the sim close to the bench?** As answered to Daniel: close in geometry and motion, not in what the
+policy sees.
+
+- Matched: layout and cameras (about 1 mm, 1 to 2 px; E21, E22), the driver's limits (E17), the
+  demonstrations replayed (40 of 49 delivered in the sim, E25; 5 of 6 on the arm, E33).
+- Not matched, in the order the evidence gives them weight: the pictures (T7: 7 of 8 on the arm, 18 of
+  49 in the sim; the wrist camera's rendering is not settled); the arm standing lower with reach
+  (14 mm at 0.30 m, E17 to E19); the jaws (3 mm wider, about 7 mm of give); the arm at rest (the sim's
+  creeps, the real one lies still, E31); friction (never measured on the bench).
+- The sim is the kinder of the two: 23 of 29 against 14 of 29 at the same spots (E30).
+- Friction is not where the evidence points: every real failure was a miss before contact, and every
+  hold ended in the bowl. If the scene is to be brought closer, the order would be the droop, the
+  jaws, the wrist camera. Scene changes are Daniel's to decide; none was made.
+
+**How.**
+
+```
+# training, per condition seeds 1 to 3 (outputs/sim_t12/launch.sh, arm.sh; git-ignored)
+SO100_MODAL_GPU=H100 SO100_MODAL_CPU=32 SO100_MODAL_MEM=65536 modal run --detach tools/training/modal_train.py \
+  --dataset danbhf/so100_real_teleop_v0_clean,danbhf/so100_sim_replay_teleop_v0,danbhf/so100_sim_replay_teleop_v0_turned \
+  --steps 80000 --batch-size 8 --lr 1e-5 --workers 16 --cache --run <run> --extra "--val_freq 4000 --seed N <model options>"
+#   T14: --backbone vit_b_16 --coord   run real_sim_twin_turned_v0_b8_T14_vit_coord_sN
+#   T15: --backbone vit_b_16           run real_sim_twin_turned_v0_b8_T15_vit_sN
+#   T16: --coord                       run real_sim_twin_turned_v0_b8_T16_resnet_coord_sN
+# scoring, per run (outputs/sim_t12/eval.sh <tag> <run>): the four sets of E27 with --csv and --traj, and for
+# a checkpoint with the token the reset area with --coord-shift 40,0 and 0,40; then the real-frame measures
+python tools/sim_policy_eval.py <ckpt> --look bench --max-velocity 1.5 --max-lag 0.2 --trials 49 --seed 0 [--coord-shift 40,0]
+python tools/analysis/closing_points.py sim outputs/sim_t12/<tag>_area.npz <tag> --out outputs/sim_t12/closings
+python tools/analysis/model_grid.py --plot outputs/sim_t12/e34_model_grid.png      # every table above
+```
+
+**Not done / open.**
+
+- **The run on the arm.** Planned: the three vACT+ runs and T10 seed 3 as the same-session control at
+  the twelve places of E30, hands-free. The checkpoints are on the desktop
+  (`outputs/train/real_sim_twin_turned_v0_b8_T14_vit_coord_s1`, `_s2`, `_s3`, checksums equal); a
+  12-step vACT+ checkpoint was run dry on the real cameras before (it loads, takes `target_xy`, and
+  its first look takes 94 ms against 9 ms for the ResNet). Waiting for the mug to leave the mat.
+- **What would give the ViT the block's turn** was not tried. Candidates, each a change to the paper's
+  model or recipe and so Daniel's to choose: a larger input than 224 x 224 (the position embeddings
+  interpolated; four times the tokens at 448), the pictures cropped to the workspace before the
+  resize, the block's angle told with its place, more demonstrations.
+- A first-descent measure (the first dip of the jaw pads under 3 cm) was tried and does not serve here:
+  with a jaw standing on the block the pads stay higher and the first dip found is the one into the
+  bowl. The closing points were used.
+- Nothing new was pushed to the Hub; the runs are on the Modal volume `so100-train` and on the Windows
+  machine.
+- The desktop wants a reboot: an unattended upgrade on 11 Dec at 06:09 replaced the NVIDIA libraries
+  (595.99 to 595.112) and `nvidia-smi` reports a driver/library mismatch. CUDA in the venv still works
+  (checked with a real operation). Not rebooted.
+- State at the end: follower parked, torque off; drivers and cameras running; no relay, policy,
+  expert or sim running on the desktop.
