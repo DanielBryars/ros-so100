@@ -25,6 +25,8 @@ def generate_launch_description():
         Node(package='so100_sim', executable='teleop_relay', output='screen',
              remappings=[('/joint_command', '/follower/joint_command')]),
         TimerAction(period=2.0, actions=[ExecuteProcess(
-            cmd=['ros2', 'service', 'call', '/follower/enable', 'std_srvs/srv/SetBool', '{data: true}'],
+            # bounded: a call that gets no answer used to stay behind after the launch was stopped (three in a
+            # day of hands-free runs, 10 Dec 2026), and a late "torque on" is not wanted
+            cmd=['timeout', '-k', '2', '8', 'ros2', 'service', 'call', '/follower/enable', 'std_srvs/srv/SetBool', '{data: true}'],
             output='screen', condition=IfCondition(LaunchConfiguration('enable')))]),
     ])

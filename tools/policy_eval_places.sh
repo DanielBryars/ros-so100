@@ -162,7 +162,8 @@ for P in "${PL[@]}"; do
     "$PY" tools/joint_log.py "${pre}_joints.csv" > /dev/null 2>&1 & jl=$!      # readings and commands, every message
     wv=""; if [ "${WRIST_FILM:-0}" = 1 ]; then "$PY" tools/topic_video.py /wrist_cam/image_raw "${pre}_wrist.mp4" > /dev/null 2>&1 & wv=$!; fi
     if [ "${ck#replay:}" != "$ck" ]; then      # not a policy: the recorded commands of an episode, one file per place
-      "$PY" -u tools/replay_real.py "${ck#replay:}/p${pi}.npy" > "${pre}_policy.log" 2>&1 & pol=$!
+      # the films and the joint log start first: sent while they start up, the commands stalled for up to 0.36 s (11 Dec)
+      ( sleep 1.5; exec "$PY" -u tools/replay_real.py "${ck#replay:}/p${pi}.npy" ) > "${pre}_policy.log" 2>&1 & pol=$!
     else
       bash tools/policy.sh real "$ck" -p max_steps:=450 -p log_every:=5.0 $EXTRA > "${pre}_policy.log" 2>&1 & pol=$!
     fi

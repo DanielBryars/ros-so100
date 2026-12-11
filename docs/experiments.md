@@ -105,9 +105,18 @@ really lay:
   In the sim averaging does bring the two T10 policies nearer (10 mm against 17 mm). **The baseline
   keeps one look per 100 actions; what is open on the arm is the aim, not the way of planning.**
 
-Next on the arm: the demonstrations' own commands sent to the arm again with the block at each
-demonstration's place and both cameras filmed (`tools/replay_real.py`), to see whether arm and cameras
-give today what they gave on 8 Dec, the wrist camera's picture included.
+- **The bench is as it was on the day of the demonstrations** (E33, 11 Dec): six demonstrations' own
+  commands sent to the arm again, the block put where it lay in each. The jaw tip is within half a
+  millimetre of where it was at the same tick on 8 Dec, the arm's outline in the overhead picture
+  within 1.5 px, the wrist camera's picture within 5 px and 7 % in brightness. Replayed blind, 5 of the
+  6 took the block and delivered it, with the block 4 to 15 mm off its place. So the policies' aim on
+  the arm (about 30 mm off where a replay is 10 mm off) is the policies' reading of the real pictures,
+  not the arm or the cameras.
+
+Nothing further is planned on the one-block baseline: it stands at about half the blocks on the arm
+with one look per 100 actions, every failure a missed grasp, the cause narrowed to the policy's aim from
+real pictures. Open for Daniel there: how the block's face is handled, and whether more real
+demonstrations are wanted before the two-block experiment.
 
 **Next: the paper's experiment** (Daniel, 10 Dec; vACT+, see the CoRL 2026 paper for the method).
 
@@ -2708,7 +2717,7 @@ One look per 100 actions carries the arm through both pauses; that is how the ba
   makes no difference: the four policies from today's rest readings deliver 35 of 48 at E30's spots
   (5, 7, 11, 12) against 37 from the sim's usual start, closings a median 17.6 mm from the
   demonstrations' middle against 17.7 (`simroll_*` in `outputs/sim_t11/e31/`).
-- Not checked: the wrist camera's picture against 8 Dec.
+- Not checked: the wrist camera's picture against 8 Dec. (Checked in E33: as it was.)
 
 **The reset failed once, and is fixed.** After T7's trial at place 4 the arm was left pressed into its
 rest pose (lift -1.727, wrist flex 1.310 rad against the usual -1.664, 1.233: T7 held it there for 15 s).
@@ -2869,9 +2878,108 @@ place 1, both delivered (studs up; hollow side up). They are counted nowhere.
   where the demonstrations come down, against 17 mm (10 mm with averaging) for the two T10 in the sim
   and 8 mm for the demonstrations. The next check is of the bench itself against 8 Dec: the
   demonstrations' own commands sent to the arm again with the block at each demonstration's place, both
-  cameras filmed (`tools/replay_real.py`, `tools/analysis/replay_set.py`; six demonstrations picked,
-  not yet run). It covers E30's open point on the wrist camera's picture.
+  cameras filmed (`tools/replay_real.py`, `tools/analysis/replay_set.py`). Done in E33: the bench is as
+  it was.
 - Other averaging weights were not tried. A scheme that counts new plans most acts like a look every
   few actions, which E31 showed to freeze in the pauses.
 - Why the average stops half way after a miss (see above).
 - State at the end: follower parked, torque off; no relay, policy, expert or sim running.
+
+## E33. Six demonstrations replayed on the arm: arm and both cameras give what they gave on 8 Dec (11 Dec 2026, 00:38-00:56)
+
+**Asked.** E30's open point, and the last one on the bench itself: the policies aim worse on the arm than
+in the sim, so do the arm and the cameras still give what they gave on the day of the demonstrations
+(8 Dec)? E31 checked the overhead picture and the readings at rest. Not checked until now: the arm away
+from rest, and the wrist camera. The direct way: send a demonstration's own commands to the arm again,
+with the block put where it lay in that demonstration, and compare the readings and both cameras'
+pictures with the recording, tick for tick.
+
+**Answer.** Yes, all three. The bench is not what makes the policies miss.
+
+| place (episode) | block from the day's place, face up | delivered | jaw tip from where it was on the day, median (90th) | arm's outline in the overhead picture | wrist picture shifted by | wrist picture's brightness |
+|---|---|---|---|---|---|---|
+| 1 (40) | 13 mm, hollow | yes | 0.3 mm (0.6) | 1.0 px apart | -1.6, -0.2 px | 1.00 of the day's |
+| 2 (33) | 14 mm, hollow | yes | 0.4 mm (0.9) | 1.0 px | -0.1, +0.1 px | 1.01 |
+| 3 (28) | 9 mm, studs | yes | 0.4 mm (2.9) | 1.5 px | -2.6, +0.1 px | 0.94 |
+| 4 (31) | 4 mm, studs | yes | 0.4 mm (1.1) | 1.2 px | -1.0, +5.1 px | 0.93 |
+| 5 (7) | 12 mm, studs | yes | 0.4 mm (1.5) | no still tick | +0.3, -3.7 px | 0.99 |
+| 6 (30) | 15 mm, hollow | no | 0.6 mm (2.2) | 1.1 px | +1.4, -1.6 px | 0.97 |
+
+- **The arm**: sent the same commands, it is where it was at the same tick on 8 Dec to within half a
+  millimetre at the jaw tip (median per trial 0.3 to 0.6 mm), every joint within 0.1 deg in the median.
+- **The overhead camera**: at the ten ticks where the arm stands still after the start, its green outline
+  lies 1.0 to 1.5 px from the demonstration's (median per trial; 1.7 px at the worst tick; the
+  demonstrations among themselves at rest: 1 to 4 px, E31).
+- **The wrist camera**: its picture at the end of the episode, the arm back at rest and looking at the
+  bare mat between its jaws, is shifted against the day's by 0 to 3 px sideways and 0 to 5 px up or
+  down (median of five ticks per trial; single ticks up to 13 px while the arm settles; 640 x 480
+  picture; correlation 0.98 to 1.00), and is 0.93 to 1.01 times as bright. The scratches on the mat lie
+  on each other.
+- **A demonstration replayed blind takes the block 5 times in 6**, although the block lay 4 to 15 mm from
+  its place and three times hollow side up (studs up in all six demonstrations). The miss is the one
+  farthest off (15 mm, hollow side up; the jaws shut on nothing and pushed the block 35 mm).
+
+Measured as in E32, the six replays first come down a median 10 mm from the demonstrations' middle (the
+block's placement error is in that figure) and take the block at 5 of 6 descents; the policies come down
+29 to 32 mm from it and take the block at 14 to 16 of 36. What is left to explain the aim on the arm is
+the policy's reading of the real pictures. E25 had the same size of error with no arm in the loop: the
+first reach planned from four real frames the policy never saw ends 5 to 41 mm from the block (T8).
+
+Figure `outputs/sim_t11/e35/replay_p1_sheet.png`: for place 1, the overhead picture at the grasp and the
+wrist picture at the end, the day, today, and both laid over each other (the day red, today cyan: grey
+where they agree).
+
+**How.**
+
+- The six demonstrations: episodes 40, 33, 28, 31, 7 and 30 of `so100_real_teleop_v0_clean`, the block at
+  x 0.17 to 0.28 m, y 0.02 to 0.18 m (`tools/analysis/replay_set.py <dir> --episodes ...` writes each
+  episode's `action` as `p<n>.npy`, with `places.txt` and `episodes.csv`; here
+  `outputs/sim_t11/replay_set/`, git-ignored).
+- `tools/replay_real.py actions.npy`: refuses unless every arm joint reads within 0.4 rad of the first
+  command (the demonstrations start at the leader's rest pose, where the relay leaves the follower),
+  blends from the reading into the commands over 30 ticks as the policy node does, then sends them as
+  recorded at 30 Hz with no limit of its own, holds the last for 1.5 s and ends. `--dry-run` checks the
+  file and the start pose and sends nothing (tried first on the parked arm: refused, 1.6 rad off in wrist
+  roll, as it should).
+- The run: `WRIST_FILM=1 TOL_MM=15 FLIPS=2 ~/claude-scratch/places_run.sh e35 "$(cat places.txt)"
+  demo=replay:<dir>`. `tools/policy_eval_places.sh` takes `<name>=replay:<dir>` in place of a checkpoint
+  and with `WRIST_FILM=1` films the wrist camera too; the reset, the relay to the rest pose, the films
+  and the scoring are those of every hands-free run. Run directory `places_eval_e35_20261211_003807` on
+  the desktop, copied to `outputs/sim_t11/e35/` (git-ignored).
+- `tools/analysis/replay_check.py <run dir> <replay set dir> [--sheet png]`: the logged commands against
+  the file (all of them as in the file after the ramp, in all six trials); the readings against the
+  demonstration's `observation.state` at the same tick, with the one shift that fits best (one tick in
+  all six: the recorder and the joint logger pair reading and command a tick apart); the arm's green
+  outline in the overhead film against the demonstration's frame at ticks where the arm is still; the
+  wrist film against the demonstration's at the end of the episode (shift by intensity over the whole
+  picture, ECC, translation only). Output above; per tick in `replay_check.csv`.
+- Today's rest pose differs from the day's in wrist roll (83 deg against 85 to 98, E31); the ramp takes
+  that up, and from tick 30 on the arm is on the day's path.
+
+**Three things seen on the way.**
+
+- **The replay tool's commands stalled in two trials** (four gaps over 50 ms in each; the longest 103 ms
+  at place 3 and 358 ms at place 6, about a second into the episode). The arm fell behind for a moment,
+  by up to 18 and 54 mm at the jaw tip, and was back on the day's path before the grasp (1.4 mm from it
+  at place 6 when the jaws closed, so the stall is not why that trial missed). Probably the two films
+  and the joint log starting up at the same moment; the script now waits 1.5 s before a replay begins
+  (not yet run again). The policy node's commands were checked for this in E31 (none over 59 ms).
+- **Leftovers on the desktop, cleared before the run.** Three `ros2 service call /follower/enable
+  "{data: true}"` processes without an answer, 0.6, 1.1 and 5.5 hours old: `teleop_real.launch.py`
+  starts one with every relay, and three of the day's (more than a hundred relay starts) never returned and
+  outlived their launch. And the film and joint loggers of a trial cut short at 18:09, still writing
+  (1.5 GB of film in `places_eval_e31_20261210_180923`). Now: the launch's call is bounded (`timeout -k
+  2 8`), and `places_end.sh` stops such leftovers before it parks the arm.
+- **The reset**: 6 of 6 blocks within 15 mm of the place. With two drops allowed for turning it, the
+  block still lay hollow side up in three trials; one grasp of the expert closed on nothing and was
+  repeated.
+
+**Not done / open.**
+
+- Why the policies read the real pictures 30 mm off was not taken further here. Not examined: the
+  block's face (the demonstrations show studs, the hands-free runs about half hollow side up; hollow
+  side up is not the worse half, E30), the room's light by the hour (the brightness of both pictures
+  tonight is within 7 % of the day's), and whether 45 demonstrations are simply too few for an aim of
+  10 mm.
+- State at the end: follower parked, torque off; no relay, policy, expert, replay or sim running; no
+  logger or enable call left behind.
