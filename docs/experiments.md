@@ -150,37 +150,50 @@ recipe, three training runs per model; figures `outputs/sim_t12/e34_model_grid.p
   put back by hand. The evaluation now lets go of a block held the long way and marks a trial that
   ends with the block still in the jaws (`held_end`; one success of E30 was such a trial).
 - The sim's result does not hang on the scene's friction (41 to 45 of 49 over a factor of eight).
-- **To settle before the two-block experiment:** how the ViT gets the block's turn (larger input,
-  cropped pictures, the angle told with the place, more data; Daniel's to choose), or whether the
-  coordinate goes on the ResNet-18 instead, where two blocks would have to make it count.
+- **Open:** how the ViT gets the block's turn (larger input, cropped pictures, the angle told with the
+  place, more data; Daniel's to choose), or whether the coordinate goes on the ResNet-18 instead, where
+  two blocks would have to make it count (trained on one block it does not: E36).
 
-**Next: the paper's experiment** (Daniel, 10 Dec; vACT+, see the CoRL 2026 paper for the method).
+**The paper's experiment in the sim** (E36, 11 Dec; asked by Daniel: two blocks in the sim, then "recreate
+the paper in SIM only. Then we'll try the real"). Built and checked: a second, identical block in the
+sim (the scene file unchanged), an evaluator that scores which block is taken as the paper does, and
+two-block demonstrations made from the 184 one-block sim episodes, every scene twice with either block
+picked. Which block is meant is given only by its place.
 
-1. **Two blocks.** A second, identical white Duplo block in the scene and on the bench; the task is to
-   put the named one in the bowl. Which block is meant is given only by its place (x, y).
-2. **Plain ACT fails.** The baseline recipe trained on two-block demonstrations has nothing to tell the
-   blocks apart: it should take the wrong one a large part of the time (the paper, in its own sim:
-   the wrong block in 20 and 40 % of trials for the two targets without the coordinate, 2 to 3 % with
-   it). To be shown in the sim and on the arm.
-3. **Coordinate injection works.** The target's (x, y), scaled to [-1, 1] over the workspace, through one
-   linear layer as an extra token of the transformer encoder (the paper's vACT+, there with a ViT-B/16
-   backbone in place of the ResNet). To be shown in the sim first, then on the arm, over several seeds.
+| trained on one block (E34's checkpoints), 49 two-block scenes, either block meant | meant block picked up | other block picked up | meant block in the bowl, of 98 |
+|---|---|---|---|
+| plain ACT (T10) | 40 % | 40 % (told nothing: equal by construction) | 32 |
+| T16: ResNet-18 + coordinate | 42 % | 41 % | 26 |
+| T15: ViT-B/16 | 22 % | 22 % | 13 |
+| T14 = vACT+ | 74 % | 0 % (217 of 217 picks the meant block) | 41 |
 
-What step 1 needs in this pipeline, to be agreed before it is built (the scene and the tools are Daniel's
-to decide):
+- **vACT+ takes the block it is told, never the other, without ever having seen two blocks.** Plain ACT
+  takes whichever the layout favours (the one at larger y in 107 of 127 deliveries). What vACT+ loses
+  is grasps, as with one block: the jaws do not turn to the block.
+- This differs from the paper, whose one-block model ignored the coordinate. Here the ViT cannot read
+  the block from its pictures (E34), so the coordinate is all it has.
+- One block on a 5 x 5 grid: vACT+ picks up 61 % and comes within 6 cm in 95 % (the paper: 68 and 97 %);
+  plain ACT 58 and 85 %. Outside the demonstrated places vACT+ 41 %, plain ACT 27 %.
+- **Not done: the models trained on two blocks, which is the paper's experiment proper.** Thirty runs
+  (plain ACT, vACT+, the other two cells of the backbone x coordinate table, instruction, marker, one
+  camera, sim data only; three seeds each) were stopped by Modal part-way on 11 Dec at 21:15 ("workspace
+  is disabled"); their checkpoints up to 20,000 to 60,000 of 80,000 steps are on the volume. Finishing
+  them on this machine was stopped for lack of memory.
 
-- the scene and the sim node with two blocks and a named target; the evaluators scoring right pick,
-  wrong pick and no pick, as the paper does;
-- the overhead detector finding both blocks, and the recorder storing the target's (x, y) with every
-  episode (from the detector on the bench, from the simulator in the sim);
-- two-block demonstrations on the real arm in which the operator is told which block to take, the target
-  chosen at random (the paper's "forced ambiguity": a policy trained with one block ignores the coordinate);
-- their sim twins, and sim copies at new places, made as for one block (E25, E26);
-- the coordinate token in `tools/training/train_act.py` and in the policy node (the thesis code is the
-  reference, not a dependency);
-- open for Daniel: which backbone the plain-ACT comparison uses (the paper found ResNet with the
-  coordinate unreliable, 20 % wrong picks), how many demonstrations and at which block places, and
-  whether the two blocks stand at two fixed places as in the paper or anywhere.
+**Next.**
+
+1. Daniel: why the Modal workspace is disabled, and whether the 30 runs are finished there (about an
+   hour from the checkpoints, a few at a time) or on this machine (about 20 hours, and it needs the
+   memory free).
+2. Score every finished run: 100 two-block scenes, each block alone, the grid, and the paper's probes
+   (place told off or coarse, red block, blocks 4 to 15 cm apart, three blocks, the instruction in other
+   words). The job lists are written (`outputs/two_block/jobs.sh`).
+3. Then the real arm: a second block on the bench, the detector finding both, two-block demonstrations
+   or the sim-trained models tried as they are. To be agreed with Daniel first.
+4. Still open from E34 and E35: how the ViT gets the block's turn (it is what vACT+ loses blocks to),
+   and the second half of the one-block arm run (places 7 to 12; the block has to be put back by hand).
+5. For Daniel: the paper's "Tier A" (training at two fixed places), the moved bowl and the moved
+   overhead camera have no counterpart here as the pipeline stands (E36).
 
 ## Hardware and software, as of 3 Dec 2026
 
@@ -3390,3 +3403,194 @@ python outputs/sim_t12/e34v/plot_e35.py      # every number above, e35_pairs.csv
   this is what vACT+ lacks here.
 - State at the end: follower parked, torque off, jaws open at 0.5 rad; drivers and cameras running;
   no relay, policy, expert or sim running on the desktop; the block on the mat out of reach (above).
+
+## E36. Two identical blocks in the sim: the one-block models in front of two; the paper's experiments set up, their training stopped part-way (11 Dec 2026, afternoon to 21:30)
+
+**Asked.** Daniel, 11 Dec: "let's do the two block test in sim compare the two policies", and after the
+first result: "please can you recreate the paper in SIM only. Then we'll try the real." The paper is the
+CoRL 2026 vACT+ paper (`D:\git\ai\overleaf-thesis\main.tex`).
+
+**Where it stands.** Done: the two-block scene and evaluator, the first comparison (the models of E34,
+trained on one block, in front of two), the two-block training data, the paper's other models and probes
+in the trainer and the evaluator, and the 5 x 5 grid for plain ACT and vACT+. **Not done: any model
+trained on two blocks.** The 30 training runs were stopped by Modal at 20,000 to 60,000 of their 80,000
+steps (below), and the attempt to finish them on this machine was stopped for lack of memory. Nothing
+below is the paper's main experiment yet.
+
+**Answer so far: the models trained on one block, shown two.** 49 scenes, each with either block meant
+(98 trials a run); scored as the paper scores, by which block first rises above 5 cm.
+
+| trained on one block (E34) | told | meant block picked up | other block picked up | no pick | meant block in the bowl | other block in the bowl |
+|---|---|---|---|---|---|---|
+| plain ACT (T10, 4 runs) | nothing | 39.8 % (42, 42, 37, 39) | 39.8 % | 20.4 % | 31.8 of 98 (34, 31, 32, 30) | 31.8 |
+| T16: ResNet-18 + coordinate | the meant block's place | 41.5 % (42, 38, 45) | 40.5 % (40, 39, 43) | 18.0 % | 25.7 (22, 27, 28) | 25.0 (21, 24, 30) |
+| T15: ViT-B/16 | nothing | 21.8 % (23, 19, 22) | 21.8 % | 56.5 % | 12.7 (13, 12, 13) | 12.7 |
+| T14 = vACT+: ViT-B/16 + coordinate | the meant block's place | 73.8 % (68, 72, 81) | 0 % | 26.2 % | 40.7 (34, 46, 42) | 0 (0 of 294 trials) |
+
+A model that is told nothing sees the same thing whichever block is meant, so its one trial per scene
+counts for both meanings and its two pick columns are equal by construction.
+
+- **vACT+ takes the block it is told and never the other one**: 217 picks, 217 of them the meant block;
+  it touches the meant block first in 92 of 98 trials and lifts the other one in 1 of 294. It was never
+  shown two blocks. The other block is pushed more than 10 mm in 26 of 294 trials.
+- **This is not what the paper found for its one-block model** (there the model trained on one block
+  ignored the coordinate: the wrong block in 24 and 38 % of trials, n = 20, which is the paper's reason
+  for training on scenes with two). Here the ViT does not read the block from the 224 x 224 pictures
+  (E34), so the coordinate is all it has to go by, with one block as with two.
+- **Plain ACT takes one of the two and cannot know which is meant.** It delivers a block in 127 of 196
+  scenes, and which one follows the layout: the one at larger y (further from the bowl side) in 107 of
+  the 127. Half of its picks are right by construction, so 32 of 98.
+- **The ResNet-18 with the coordinate ignores it with two blocks as with one** (E34): 122 of its 241
+  picks are the meant block. It pushes the other block in 185 of 294 trials.
+- **A second block on the mat costs each model something.** The meant block alone at the same 98 places
+  (controls): plain ACT 76.0 in the bowl (77, 73, 74, 80), T16 76.0, T15 16.7, vACT+ 45.0 (40, 44, 51).
+  With two blocks vACT+ delivers 40.7, and its losses are grasps, not choices: 20 % of its trials lift
+  the meant block and lose it on the way (the jaws do not turn to the block, E34 and E35).
+- By how far apart the blocks lie (90 to 421 mm) nothing changes for vACT+: no wrong block at any
+  distance.
+
+Figures: `outputs/two_block/e36_two_blocks.png` (in the bowl, with the one-block controls),
+`outputs/two_block/e36_selection.png` (picks, the paper's scoring).
+
+**One block on a 5 x 5 grid** (the paper's spatial test; 23 cells, 20 trials a cell, 460 trials a run;
+pickup: the block rises above 5 cm; approach: the jaw pads' midpoint comes within 6 cm of the block).
+
+| trained on one block | pickup | approach | in the bowl | pickup, trained region (12 cells) | pickup, the other 11 cells |
+|---|---|---|---|---|---|
+| plain ACT (T10, 4 runs) | 57.7 % (59, 58, 53, 62) | 84.9 % | 43.5 % | 86.4 % | 26.5 % |
+| vACT+ (T14, 3 runs) | 61.1 % (57, 65, 62) | 95.1 % | 30.0 % | 79.3 % | 41.2 % |
+| T16, one run of three | 60.4 % | 89.6 % | 39.1 % | 89.6 % | 28.6 % |
+
+- The paper's vACT+ trained on continuous places: 67.9 % pickup and 97.3 % approach on its grid. vACT+
+  here: 61 % and 95 %. It reaches every cell but the far corner (x 0.34, y 0.28: 13 %). Plain ACT does
+  not reach the two far cells at y 0.28 (25 and 0 %). Both pick up little in the column by the bowl
+  (y -0.06: plain ACT 5 to 36 %, vACT+ 5 to 17 % and 77 % at x 0.34).
+- Outside the places the demonstrations cover vACT+ picks up more than plain ACT (41 against 27 %);
+  inside them less (79 against 86 %), and it delivers less everywhere (30 against 44 %): the lost
+  grasps again.
+- T15 (three runs) and two runs of T16 were being scored when the queue was stopped; they are missing.
+- Figure: `outputs/two_block/e36_grid.png`. Trained region: the cells with at least five of the 233
+  training places within 40 mm of the centre.
+
+**What the paper has and this cannot show as it stands** (for Daniel to decide):
+
+- Its "Tier A" (a model trained at two fixed places, 8 % pickup on the grid) has no counterpart: no
+  such training data exists here; all demonstrations are at scattered places.
+- The bowl moved by 22.5 cm and the overhead camera moved by 1 to 5 cm: the bowl and the bench are a
+  photograph in the overhead picture (E17), so neither can be moved without changing how the picture
+  is made.
+- The paper's blocks stand at two fixed places ("Block 1", "Block 2"); here both lie anywhere in the
+  reset area, so its per-block columns become one pooled number.
+
+### E36 how: scene, evaluator, scoring
+
+- **Scene.** `sim_replay.Sim(blocks=2)` (or 3): the scene file is unchanged; the extra blocks are copies
+  of the `duplo` body and of its ten contact pairs, made from the file's text when it is loaded
+  (`two_block_xml`). Checked: one block as before (E34's reset-area run of T10 seed 3 byte for byte,
+  CSV and trajectories), 20 joints and 22 contact pairs with two blocks, both drawn in the bench look.
+- **The set.** `tools/sim_policy_eval.py <checkpoint> --look bench --max-velocity 1.5 --max-lag 0.2
+  --trials 49 --seed 0 --second area --second-seed 1 --min-sep 0.09`: block A at the 49 reset-area
+  places of E27 and E34 (x 0.17 to 0.30, y -0.05 to 0.20 m), block B at random in the same area at least
+  90 mm from A, centre to centre, at a random heading. A checkpoint that is told runs every scene twice
+  (told A, told B); the scene is the same both times. `--trials 100` keeps the first 49 scenes as they
+  are (the set meant for the two-block models). `--alone a|b`: one block alone at the same places.
+- **A trial** ends when a block has lain in the bowl, out of both jaws, for 15 ticks, or after 450
+  ticks: vACT+ goes back to the told place after delivering (E35) and would otherwise disturb the
+  count. One look per 100 actions, as everywhere.
+- **Scoring**, the paper's definitions (`tools/analysis/paper_sim.py`): correct or wrong pick by which
+  block is first above 5 cm, no pick if none is; task success: the meant block in the bowl; the meant
+  block's end as never picked up / dropped on the way (lifted, ends on the mat more than 12 cm from
+  the bowl) / missed the bowl / still held. `tools/analysis/two_block.py` gives the same runs by what
+  ends in the bowl, with the one-block controls trial by trial.
+- **The grid.** `--grid "0.10,0.34,5;-0.06,0.28,5" --per-cell 20 --cell-radius 0.02`: the block within
+  20 mm of each cell's centre at a random heading. Two cells (x 0.10 and 0.16 at y 0.025) lie under the
+  resting arm and get no trials; a draw that touches the arm or the bowl elsewhere is drawn again.
+- The evaluator now renders the pictures only at the ticks the policy looks (it takes the next action
+  of its plan otherwise): results identical, CSV and trajectories, in half the time.
+- Result files: `outputs/two_block/<run>_two.{csv,npz,log}` (two blocks), `<run>_b` (B alone; A alone
+  is E34's `outputs/sim_t12/<run>_area`), `<run>_grid`.
+
+### E36 data: two-block demonstrations made from the one-block sim episodes
+
+The paper's "forced ambiguity": every scene is in the data twice, once with each block picked, so the
+pictures cannot tell which block is meant.
+
+- `python tools/sim_two_block_dataset.py danbhf/so100_sim_replay_teleop_v0 danbhf/so100_sim_replay_teleop_v0_turned`
+  -> `danbhf/so100_sim_replay_teleop_v0_two` (40 episodes, 10,457 frames) and
+  `danbhf/so100_sim_replay_teleop_v0_turned_two` (144 episodes, 37,416 frames). Each of the 184 sim
+  episodes of T10's data is replayed from its own commands with a partner episode's block lying where
+  the partner's block started; the partner is replayed with this one's. A pair is kept only if both
+  replays deliver and leave the other block where it lay (within 2 mm and 2 deg).
+- Pairs are drawn within the 166 trained episodes and within the 18 held-out ones (every tenth), so
+  the held-out frames stay held out. All 184 episodes are in mirrored pairs; episode order and numbers
+  are those of the one-block sets.
+- 193 replays tried: 2 did not deliver, 1 moved the second block. The two blocks lie 76 to 421 mm
+  apart (quartiles 101, 142, 195). The second block moved 0.00 mm at most. The joints against the
+  one-block recording: median 0.06 deg, over 1 deg in 9 episodes (grasps on a knife edge, from real
+  episodes 21, 26 and 40).
+- Two episodes (both from real episode 21) do not deliver from their recorded start, with or without
+  a second block: the start is stored rounded to 0.1 mm. They start within that rounding
+  (`block_start_used` in `meta/sim_replay.json`).
+- A pair looked at: the same first picture, a different block picked (`outputs/two_block/pair_check.png`).
+- `tools/training/block_xy.py` on all five sets: per episode the meant block's place, its pixel in the
+  overhead picture and the second block's place (`block_xy.json`). The meant block's place is the same
+  in the two-block sets as in the one-block sets, episode for episode.
+
+### E36 models: what was started, and where it stopped
+
+T10's recipe (batch 8, lr 1e-5, 80,000 steps, `--val_freq 4000`), three seeds each, on the 49 real
+one-block episodes with the two two-block sim sets (T23 and T24: the two sim sets alone).
+
+| runs | model | trainer options | checkpoints on the Modal volume, steps (seeds 1, 2, 3) |
+|---|---|---|---|
+| T17 | plain ACT | | 60,000, 50,000, 50,000 |
+| T18 | vACT+ | `--backbone vit_b_16 --coord` | 30,000, 30,000, 20,000 |
+| T19 | ResNet-18 + coordinate | `--coord` | 40,000 each |
+| T20 | ViT-B/16 | `--backbone vit_b_16` | 20,000 each |
+| T21 | vACT+, wrist camera only | `--backbone vit_b_16 --coord --cameras wrist_cam` | 50,000, 40,000, 40,000 |
+| T22 | vACT+, overhead camera only | `--backbone vit_b_16 --coord --cameras overhead_cam` | 40,000 each |
+| T23 | plain ACT, sim data only | | 50,000, 50,000, 30,000 |
+| T24 | vACT+, sim data only | `--backbone vit_b_16 --coord` | 20,000 each |
+| T25 | ViT-B/16 + instruction | `--backbone vit_b_16 --language` | 20,000 each |
+| T26 | ViT-B/16 + marker | `--backbone vit_b_16 --marker` | 20,000 each |
+
+Run names `real_sim_twin_turned_two_v0_b8_T17_resnet_s1` and so on (`outputs/two_block/round1.sh`,
+`round1b.sh`); T23 and T24 `sim_twin_turned_two_v0_b8_...`.
+
+- **Stopped by Modal.** 24 runs started at 20:19 and 6 at 20:33, each on an H100. At about 21:15 every
+  one ended with `ConflictError: workspace ac-JibDlM0FobWHTvTXcCIuuS is disabled` (about 26 GPU-hours
+  in all). The cause is not known here; 30 GPUs at once is the likely trigger. Nothing was relaunched
+  on Modal. The volume `so100-train` is readable and holds a checkpoint with its training state every
+  10,000 steps.
+- **Stopped on this machine.** The runs can be finished from those checkpoints on the RTX 5090
+  (`outputs/two_block/local_one.sh`, `local_queue.sh`; frames decoded once to `D:\so100_frame_cache`,
+  about 112 GB). The decoding and the grid queue running beside it were stopped at 21:23 because the
+  machine was low on memory (63 GB, of which WSL holds 15). No run was resumed. A quarter of the first
+  set is decoded (23 GB on D:).
+- The language model (`--language`): the instruction's frozen SigLIP-base text embedding (768 numbers,
+  `tools/training/language_embeddings.json`, computed once with the thesis repo's environment) through
+  one linear layer in the coordinate token's slot; "pick the block on the left" for the block at larger
+  y, "on the right" for the other, "pick the block" for a real episode with one block (49, 18 and 22
+  episodes in a smoke run on the real set and the first two-block set).
+- The marker model (`--marker`): a disc of radius 10 px, colour (255, 60, 60), at the meant block's
+  pixel in the overhead picture, nothing else told. Checked: the disc lies on the meant block
+  (`outputs/two_block/marker_check.png`) and is the same in the trainer's and the evaluator's picture
+  formats.
+- Every option trained six steps on this machine and its checkpoint ran in the evaluator (plain, vACT+,
+  wrist camera only, instruction, marker).
+
+### E36 not done, open
+
+- **The paper's main experiment: every model trained on two blocks.** To finish the 30 runs: about an
+  hour on Modal from the checkpoints once the workspace works again (a few runs at a time), or about
+  20 hours on this machine if it trains as fast as the H100 did (not measured), which needs memory
+  that was not there tonight.
+- Then, per run, already written as job lists (`outputs/two_block/jobs.sh`, `pq.sh`): the two-block set
+  with 100 scenes, each block alone, the grid, and the probes of the paper: the place told off by 1 to
+  20 cm or snapped to 1 to 8 cm, the meant or the other block red, the two blocks 4 to 15 cm apart
+  (`--pair`), three blocks with each meant in turn (`--third area`; the middle one is new to every
+  model), the instruction in other words (`--paraphrase`). The probes run on test checkpoints; none
+  has been run on a trained model.
+- The grid for T15 and two runs of T16; the 100-scene set for the 13 one-block checkpoints.
+- With the blocks anywhere, "left" and "right" in the instruction are told by y alone; two blocks at
+  nearly the same y make the instruction a coin toss. To be read by the blocks' distance in y.

@@ -76,7 +76,7 @@ def grid_maps(grid, out, keys=('T10', 'T14', 'T17', 'T18', 'T21', 'T22')):
     if not keys:
         return
     cmap = LinearSegmentedColormap.from_list('seq', ['#eef4fb', '#9cc3ee', '#257de0', '#0b3d7a']); dx, dy = P.GRID_X[1] - P.GRID_X[0], P.GRID_Y[1] - P.GRID_Y[0]
-    arm = {a[0]: a for a in P.ARMS}; fig, axes = plt.subplots(2, len(keys), figsize=(2.55 * len(keys) + 0.9, 6.6), squeeze=False)
+    arm = {a[0]: a for a in P.ARMS}; fig, axes = plt.subplots(2, len(keys), figsize=(max(2.75 * len(keys) + 0.9, 7.4), 6.9), squeeze=False)
     for j, k in enumerate(keys):
         for i, (key, lab) in enumerate((('pickup', 'picked up'), ('approach', 'jaws within 6 cm'))):
             ax = axes[i][j]; m = P.cell_map(res[k], key)
@@ -96,9 +96,9 @@ def grid_maps(grid, out, keys=('T10', 'T14', 'T17', 'T18', 'T21', 'T22')):
             ax.set_xlabel('%s: %.0f %% (trained region %.0f %%)' % (lab, whole, inr), fontsize=8.5, color=INK)
             if j == 0:
                 ax.set_ylabel('x, away from the robot (m)', fontsize=8.5)
-    fig.suptitle('One block on a 5 x 5 grid, 20 trials a cell: % of trials, mean of the training runs (sim)', x=0.02, ha='left', fontsize=12, fontweight='bold')
-    fig.text(0.02, 0.012, 'Seen from above as the overhead camera sees it: y, the robot\'s left, to the right (m). Dot: a cell with at least five training places within 40 mm. "arm": the resting arm lies there, no trials.', fontsize=8.5, color=INK2)
-    fig.tight_layout(rect=(0, 0.03, 1, 0.95)); fig.savefig(out, dpi=160); plt.close(fig); print('wrote', out)
+    fig.suptitle('One block on a 5 x 5 grid (sim): % of the 20 trials a cell, mean of the runs', x=0.02, ha='left', fontsize=12, fontweight='bold')
+    fig.text(0.02, 0.012, 'Seen from above as the overhead camera sees it: y, the robot\'s left, to the right (m).\nDot: a cell with at least five training places within 40 mm. "arm": the resting arm lies there, no trials.', fontsize=8.5, color=INK2, va='bottom')
+    fig.tight_layout(rect=(0, 0.06, 1, 0.95)); fig.savefig(out, dpi=160); plt.close(fig); print('wrote', out)
 
 
 def probes(d, out):
