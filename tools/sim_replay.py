@@ -35,11 +35,30 @@ FPS = 30.0
 JAW_TIP = np.array([-0.0102, -0.0002, -0.1045])     # fixed jaw tip in the gripper body's frame (so100_expert/kinematics.py)
 
 
+def two_block_xml(path, n=2):
+    """The scene file's text with n blocks in it: bodies 'duplo2' (joint 'duplo2_joint', geoms 'duplo2_body' and
+    'stud2_N'), 'duplo3' and so on, each a copy of the 'duplo' body and of every contact pair that names one of its
+    geoms. Made from the one-block scene each time it is loaded, so the blocks are the same block and the scene file
+    stays as it is."""
+    import re
+    x = Path(path).read_text(encoding='utf-8')
+    ren = lambda t, k: t.replace('name="duplo"', 'name="duplo%d"' % k).replace('duplo_joint', 'duplo%d_joint' % k).replace('duplo_body', 'duplo%d_body' % k).replace('stud_', 'stud%d_' % k)      # noqa: E731
+    body = re.search(r'[ \t]*<body name="duplo" pos="[^"]*">.*?</body>\n', x, re.S).group(0); assert body.count('<body') == 1
+    pairs = re.findall(r'[ \t]*<pair [^>]*geom2="(?:duplo_body|stud_\d+)"[^>]*/>\n', x); assert len(pairs) == 10, len(pairs)
+    more = ''.join(re.sub(r'pos="[^"]*"', 'pos="%.3f 0.175 0.0096"' % (0.235 - 0.1 * (k - 2)), ren(body, k), count=1) for k in range(2, n + 1))      # beside the first; every reset places them all
+    x = x.replace(body, body + more).replace('  </contact>', ''.join(ren(t, k) for k in range(2, n + 1) for t in pairs) + '  </contact>')
+    mesh = re.search(r'meshdir="([^"]*)"', x).group(1)      # a model loaded from text has no directory of its own
+    return x.replace('meshdir="%s"' % mesh, 'meshdir="%s"' % (Path(path).parent / mesh).resolve().as_posix())
+
+
 class Sim:
     """The scene as so100_sim/sim_node.py loads it (floor 'mat'), stepped by hand."""
 
-    def __init__(self, scene='so100_with_wrist_cam.xml', floor='mat', width=640, height=480, droop=None, jaw_offset=0.0, jaw_give=0.0):
-        """droop=(m per m, from reach m): emulate the real arm standing lower than its joint readings say
+    def __init__(self, scene='so100_with_wrist_cam.xml', floor='mat', width=640, height=480, droop=None, jaw_offset=0.0, jaw_give=0.0, blocks=1):
+        """blocks=2: a second, identical block in the scene (two_block_xml), placed by reset(..., block2=(x, y, yaw))
+        and read by block2 and block2_yaw(). blocks=3: a third as well (reset(..., block3=...)); every block's body id
+        is in `duplos`, its place block_at(k) and heading block_yaw(duplos[k]).
+        droop=(m per m, from reach m): emulate the real arm standing lower than its joint readings say
         (touch tests, E17): the model's shoulder lift is offset so that the jaw tip is lower by
         slope * (reach - from), and q, reset and set_arm speak in the readings the real arm would give.
         jaw_offset (rad): the model's gripper joint is this much further open than the reading, as the real
@@ -47,7 +66,7 @@ class Sim:
         jaw_give (rad): further opening while both jaws are on the block: the real jaws give under the
         grasp, so the real gripper reads about 0.135 rad on the block where the model's rigid jaws read 0.31."""
         self.droop = droop; self.jaw_offset = jaw_offset; self.jaw_give = jaw_give; self.delta = np.zeros(6)
-        m = self.model = mujoco.MjModel.from_xml_path(str(REPO / 'scenes' / scene))
+        m = self.model = mujoco.MjModel.from_xml_string(two_block_xml(REPO / 'scenes' / scene, blocks)) if blocks > 1 else mujoco.MjModel.from_xml_path(str(REPO / 'scenes' / scene))
         if floor in ('black', 'mat'):          # tools/vr/vr_common.py load_scene / matte_black_floor
             gid = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, 'floor'); mid = m.geom_matid[gid]
             m.mat_texid[mid, :] = -1
@@ -62,20 +81,28 @@ class Sim:
         dj = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, 'duplo_joint')
         self.dq, self.dv = m.jnt_qposadr[dj], m.jnt_dofadr[dj]
         self.duplo = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, 'duplo')
+        self.duplo2 = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, 'duplo2')          # -1 in the one-block scene
+        self.dq2 = m.jnt_qposadr[mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, 'duplo2_joint')] if self.duplo2 >= 0 else -1
+        self.duplos = [self.duplo] + [mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, 'duplo%d' % k) for k in range(2, blocks + 1)]
+        self.dqs = [self.dq] + [m.jnt_qposadr[mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, 'duplo%d_joint' % k)] for k in range(2, blocks + 1)]
         self.qpos0 = d.qpos.copy(); self.qvel0 = d.qvel.copy()
         self.cam = {c: mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_CAMERA, c) for c in CAMERAS}
         self.renderer = mujoco.Renderer(m, height, width)
         self.debt = 0.0
         self.scratch = mujoco.MjData(m); self.grip_body = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, 'gripper')
 
-    def held(self):
-        """Both jaws touching the block."""
-        m, d = self.model, self.data; on = set()
+    def jaws_on(self, block=None):
+        """How many of the two jaws touch the block (body id; default the first block): 0, 1 or 2."""
+        m, d = self.model, self.data; on = set(); block = self.duplo if block is None else block
         for c in d.contact[:d.ncon]:
             b = (m.geom_bodyid[c.geom1], m.geom_bodyid[c.geom2])
-            if self.duplo in b:
-                on.add(m.body(b[0] if b[1] == self.duplo else b[1]).name)
-        return 'gripper' in on and 'moving_jaw' in on
+            if block in b:
+                on.add(m.body(b[0] if b[1] == block else b[1]).name)
+        return ('gripper' in on) + ('moving_jaw' in on)
+
+    def held(self):
+        """Both jaws touching a block."""
+        return any(self.jaws_on(b) == 2 for b in self.duplos)
 
     def sag(self, q):
         """Joint offsets that put the model where the real arm is when its joints read q."""
@@ -93,8 +120,9 @@ class Sim:
             out[1] = -dz / dzdq
         return out
 
-    def reset(self, q, block_xy, block_yaw):
-        m, d = self.model, self.data
+    def reset(self, q, block_xy, block_yaw, block2=None, block3=None):
+        m, d = self.model, self.data; more = [b for b in (block2, block3) if b is not None]
+        assert len(more) == len(self.duplos) - 1 and (block3 is None or block2 is not None), 'block2 and block3 (x, y, yaw) are given for the blocks the scene has, and only for them'
         mujoco.mj_resetData(m, d)
         d.qpos[:] = self.qpos0; d.qvel[:] = 0.0
         self.delta = self.sag(q); q = np.asarray(q, float) + self.delta
@@ -102,6 +130,9 @@ class Sim:
         a = self.dq
         d.qpos[a:a + 2] = block_xy
         d.qpos[a + 3:a + 7] = [math.cos(block_yaw / 2), 0.0, 0.0, math.sin(block_yaw / 2)]
+        for a, blk in zip(self.dqs[1:], more):
+            d.qpos[a:a + 2] = blk[:2]
+            d.qpos[a + 3:a + 7] = [math.cos(blk[2] / 2), 0.0, 0.0, math.sin(blk[2] / 2)]
         d.ctrl[self.aid] = np.clip(q, m.actuator_ctrlrange[self.aid, 0], m.actuator_ctrlrange[self.aid, 1])
         mujoco.mj_forward(m, d)
         self.debt = 0.0
@@ -123,10 +154,23 @@ class Sim:
 
     q = property(lambda self: self.data.qpos[self.qadr] - self.delta)       # as the real arm's joints would read
     block = property(lambda self: self.data.xpos[self.duplo].copy())
+    block2 = property(lambda self: self.data.xpos[self.duplo2].copy())
 
-    def block_yaw(self):
-        w, x, y, z = self.data.xquat[self.duplo]
+    def block_at(self, k):
+        return self.data.xpos[self.duplos[k]].copy()
+
+    def block_obstructed(self):
+        """True if a block touches anything but the table as it lies now: the arm, the bowl, another block.
+        For checking a start: a block cannot be put where the resting arm or the bowl's rim is."""
+        b = self.model.geom_bodyid; d = set(self.duplos)
+        return any((b[c.geom1] in d and b[c.geom2] != 0) or (b[c.geom2] in d and b[c.geom1] != 0) for c in self.data.contact[:self.data.ncon])
+
+    def block_yaw(self, body=None):
+        w, x, y, z = self.data.xquat[self.duplo if body is None else body]
         return math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
+
+    def block2_yaw(self):
+        return self.block_yaw(self.duplo2)
 
     def render(self, cam):
         self.renderer.update_scene(self.data, camera=self.cam[cam])

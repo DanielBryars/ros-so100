@@ -32,6 +32,48 @@ def normalise_xy(xy, bounds=COORD_BOUNDS):
     return [max(-1.0, min(1.0, 2.0 * (float(v) - lo) / (hi - lo) - 1.0)) for v, (lo, hi) in zip(xy, bounds)]
 
 
+# The paper's two other ways of saying which block is meant (CoRL 2026, sections 3.3 and 4.6), each in place of the coordinate:
+# language: a frozen SigLIP text embedding of an instruction, through one Linear(768, 512), in the coordinate token's slot;
+# marker: a disc drawn at the block's pixel in the overhead picture, nothing else given.
+LANGUAGE_FILE = Path(__file__).with_name('language_embeddings.json')      # prompts -> embeddings, computed once (see the file's 'how')
+PROMPT_LEFT, PROMPT_RIGHT, PROMPT_MIDDLE, PROMPT_ONE = 'pick the block on the left', 'pick the block on the right', 'pick the block in the middle', 'pick the block'
+MARKER = {'radius_px': 10, 'rgb': [255, 60, 60], 'camera': 'overhead_cam', 'z': 0.0096}      # as the paper's code: radius 10 px at 640 x 480; z: the block's middle
+
+
+def prompt_for(xy, others):
+    """The instruction for the block at xy among the other blocks on the mat. Left is the robot's left (+y), as in
+    the paper's annotations; a block alone is just 'the block'; one with a block on either side is 'in the middle'."""
+    if not others:
+        return PROMPT_ONE
+    left = [o[1] < xy[1] for o in others]
+    return PROMPT_LEFT if all(left) else PROMPT_RIGHT if not any(left) else PROMPT_MIDDLE
+
+
+def language_obs(meta, prompt):
+    """The language input [1, 768] for a checkpoint trained with --language; None for any other."""
+    if not meta.get('language'):
+        return None
+    return torch.tensor([json.loads(LANGUAGE_FILE.read_text())['prompts'][prompt]], dtype=torch.float32)
+
+
+def draw_marker(img, uv, m=MARKER):
+    """The marker disc on one overhead picture, in place: numpy or torch, H x W x 3 uint8 or 3 x H x W float (0..1)."""
+    chw = img.shape[0] == 3 and img.shape[-1] != 3; h, w = (img.shape[1:] if chw else img.shape[:2]); r = m['radius_px'] * w / 640.0
+    u, v = uv[0] * w / 640.0, uv[1] * h / 480.0
+    x0, x1, y0, y1 = max(0, int(u - r)), min(w, int(u + r) + 2), max(0, int(v - r)), min(h, int(v + r) + 2)
+    if x0 >= x1 or y0 >= y1:
+        return img
+    yy, xx = torch.meshgrid(torch.arange(y0, y1), torch.arange(x0, x1), indexing='ij'); inside = ((xx - u) ** 2 + (yy - v) ** 2 <= r * r)
+    if not torch.is_tensor(img):
+        inside = inside.numpy()
+    for c in range(3):
+        if chw:
+            img[c, y0:y1, x0:x1][inside] = m['rgb'][c] / 255.0
+        else:
+            img[y0:y1, x0:x1, c][inside] = m['rgb'][c]
+    return img
+
+
 def coord_obs(meta, x, y):
     """The coordinate input [1, 2] for a checkpoint trained with --coord, from its own bounds; None for any other."""
     c = meta.get('coord')

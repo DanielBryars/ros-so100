@@ -76,3 +76,11 @@ in. The maintained tools are `tools/sim_replay.py`, `sim_gap.py`, `sim_look.py`,
   for those photos and for the closed-on-nothing reading. Copies of desktop scratch scripts: they import
   `drive.py` from `~/claude-scratch` (joint-space moves checked in MuJoCo first) and are kept here for
   the record of what was run.
+- `two_block.py [--plot out.png]`: two identical blocks, one of them meant (E36, first set of 49 scenes):
+  per model the right block, the wrong block or neither in the bowl; which block is touched and lifted
+  first; the meant block alone against with the other one there; which block a model that is told
+  nothing takes.
+- `paper_sim.py [--plots <folder>] [--only two|grid|probes]`: the paper's experiments in the sim (E36),
+  scored as the paper scores them (correct pick, wrong pick, no pick by which block rises above 5 cm;
+  pickup and approach on the 5 x 5 grid; the probes), mean and spread over training runs, from the
+  files `outputs/two_block/pq.sh` leaves. `paper_sim_plots.py` draws its figures.

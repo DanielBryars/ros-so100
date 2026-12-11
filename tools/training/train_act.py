@@ -19,6 +19,11 @@ the episode, scaled to [-1, 1] over the detector's workspace (act_io.COORD_BOUND
 linear layer (lerobot's environment-state input; not normalised further). The places come from
 block_xy.json beside this file (block_xy.py makes it). Recipe, loss and everything else stay the same.
 
+The paper's two baselines for saying which block is meant, each in place of --coord (act_io.py):
+--language puts a frozen SigLIP text embedding of "pick the block on the left" / "... on the right" (the robot's left
+is +y; "pick the block" where an episode has one block) through one Linear(768, 512) in the coordinate token's slot;
+--marker draws a red disc at the block's pixel in the overhead picture and gives nothing else.
+
 Checkpoints: <output_dir>/checkpoint_<step>/ and <output_dir>/final/, each a
 `policy.save_pretrained` directory (loadable with `ACTPolicy.from_pretrained`) plus the saved
 processors, `training_state.pt` (optimizer, scheduler, step, best loss) and
@@ -38,7 +43,7 @@ import numpy as np
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from act_io import COORD_BOUNDS, COORD_KEY, normalise_xy  # noqa: E402
+from act_io import COORD_BOUNDS, COORD_KEY, LANGUAGE_FILE, MARKER, draw_marker, normalise_xy, prompt_for  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCENE = 'scenes/so100_with_wrist_cam.xml'          # the MuJoCo scene the sim backend renders
@@ -73,6 +78,8 @@ def parse_args():
     p.add_argument('--resume', default=None, help='output dir (or checkpoint dir) to resume from')
     p.add_argument('--backbone', default='resnet18', choices=['resnet18', 'vit_b_16'], help="image backbone: lerobot's ResNet-18, or ViT-B/16 patch tokens as in vACT+ (act_vit.py)")
     p.add_argument('--coord', action='store_true', help="the coordinate token of vACT+: the block's (x, y) at the start of the episode as one more encoder token")
+    p.add_argument('--language', action='store_true', help="the paper's language baseline: a frozen SigLIP embedding of 'pick the block on the left/right' in place of the coordinate")
+    p.add_argument('--marker', action='store_true', help="the paper's marker baseline: a disc at the block's pixel in the overhead picture in place of the coordinate")
     p.add_argument('--coord_file', default=str(Path(__file__).with_name('block_xy.json')), help='block places per dataset and episode (block_xy.py)')
     return p.parse_args()
 
@@ -138,17 +145,24 @@ def validate(policy, pre, loader, device, amp, action_std):
 
 
 class WithCoord(torch.utils.data.Dataset):
-    """The items of `dataset` with the coordinate token's input added: `coords` [frames, 2], already scaled."""
+    """The items of `dataset` with what says which block is meant: `coords` [frames, D], the coordinate token's input
+    already scaled (or a language embedding per frame), and/or `uv` [frames, 2], where the marker is drawn in the
+    overhead picture (pixels of a 640 x 480 picture)."""
 
-    def __init__(self, dataset, coords):
-        self.dataset, self.coords = dataset, torch.from_numpy(np.asarray(coords, np.float32))
+    def __init__(self, dataset, coords=None, uv=None):
+        self.dataset = dataset; self.coords = None if coords is None else torch.from_numpy(np.asarray(coords, np.float32)); self.uv = uv
+        self.root = getattr(dataset, 'root', None)
 
     def __len__(self):
         return len(self.dataset)
 
     def __getitem__(self, i):
         item = self.dataset[i]
-        item[COORD_KEY] = self.coords[i]
+        if self.coords is not None:
+            item[COORD_KEY] = self.coords[i]
+        if self.uv is not None:
+            k = 'observation.images.' + MARKER['camera']; im = item[k]
+            item[k] = draw_marker(im[0] if im.dim() == 4 else im, self.uv[i]).reshape(im.shape)       # lerobot gives [1, 3, H, W], the frame cache [H, W, 3]
         return item
 
 
@@ -160,6 +174,28 @@ def frame_coords(table, spans, repo_ids, n):
         if xy is None:
             sys.exit(f'--coord: no block place for {repo_ids[k]} episode {e} (tools/training/block_xy.py {repo_ids[k]})')
         out[a:b] = normalise_xy(xy)
+    return out
+
+
+def frame_language(table, spans, repo_ids, n):
+    """[n, 768]: every frame's instruction as its frozen text embedding, and how many episodes got each instruction"""
+    emb = json.loads(LANGUAGE_FILE.read_text()); out = np.zeros((n, emb['dim']), np.float32); count = {}
+    for k, e, a, b in spans:
+        t = table.get(repo_ids[k], {}); xy = t.get('xy', {}).get(str(e)); other = t.get('second_xy', {}).get(str(e))
+        if xy is None:
+            sys.exit(f'--language: no block place for {repo_ids[k]} episode {e} (tools/training/block_xy.py {repo_ids[k]})')
+        p = prompt_for(xy, [other] if other else []); out[a:b] = emb['prompts'][p]; count[p] = count.get(p, 0) + 1
+    return out, count
+
+
+def frame_uv(table, spans, repo_ids, n):
+    """[n, 2]: every frame's marker place, the pixel of the block's start in the overhead picture"""
+    out = np.zeros((n, 2), np.float32)
+    for k, e, a, b in spans:
+        uv = table.get(repo_ids[k], {}).get('uv', {}).get(str(e))
+        if uv is None:
+            sys.exit(f'--marker: no pixel for {repo_ids[k]} episode {e} (tools/training/block_xy.py {repo_ids[k]})')
+        out[a:b] = uv
     return out
 
 
@@ -240,8 +276,14 @@ def main():
                           if not k.startswith('observation.images.') or k.split('.')[-1] in keep}
     cameras = sorted(k.split('.')[-1] for k in input_features if k.startswith('observation.images.'))
     recorded = list(input_features)          # what the datasets hold: the coordinate is added by this trainer
+    if args.coord + args.language + args.marker > 1:
+        sys.exit('--coord, --language and --marker each say which block is meant: give one')
+    if args.marker and MARKER['camera'] not in cameras:
+        sys.exit('--marker draws in the %s picture, which --cameras leaves out' % MARKER['camera'])
     if args.coord:
         input_features[COORD_KEY] = PolicyFeature(type=FeatureType.ENV, shape=(2,))
+    if args.language:
+        input_features[COORD_KEY] = PolicyFeature(type=FeatureType.ENV, shape=(json.loads(LANGUAGE_FILE.read_text())['dim'],))
     print(f'dataset {args.dataset}: {total_episodes} episodes, {total_frames} frames, {meta.fps} fps, robot_type {meta.robot_type}')
     print(f'inputs {list(input_features)}  outputs {list(output_features)}')
 
@@ -271,9 +313,17 @@ def main():
     spans = episode_spans(repo_ids, metas, dataset, args.frame_cache)
     assert spans[-1][3] == len(dataset), (spans[-1], len(dataset))
     dataset_root = str(getattr(dataset, 'root', args.root or ''))
+    prompts = None
     if args.coord:
         dataset = WithCoord(dataset, frame_coords(json.loads(Path(args.coord_file).read_text()), spans, repo_ids, len(dataset)))
         print(f'coordinate token: block places from {args.coord_file}, scaled over x {COORD_BOUNDS[0]}, y {COORD_BOUNDS[1]} m')
+    if args.language:
+        emb, prompts = frame_language(json.loads(Path(args.coord_file).read_text()), spans, repo_ids, len(dataset))
+        dataset = WithCoord(dataset, emb)
+        print(f'language token: {LANGUAGE_FILE.name}, episodes per instruction {prompts}')
+    if args.marker:
+        dataset = WithCoord(dataset, uv=frame_uv(json.loads(Path(args.coord_file).read_text()), spans, repo_ids, len(dataset)))
+        print(f'marker: {MARKER} at the pixels of {args.coord_file}')
     hold, drop = episode_lists(args.hold, repo_ids), episode_lists(args.drop, repo_ids)
     for what, lists in (('--hold', hold), ('--drop', drop)):
         for k, eps in lists.items():
@@ -354,6 +404,9 @@ def main():
         'model_type': 'act_' + args.backbone, 'backbone': args.backbone,
         'coord': {'key': COORD_KEY, 'what': "the block's place (x, y) on the mat at the start of the episode, m, scaled to [-1, 1] over the bounds and clamped",
                   'bounds': {'x': list(COORD_BOUNDS[0]), 'y': list(COORD_BOUNDS[1])}, 'file': Path(args.coord_file).name} if args.coord else None,
+        'language': {'key': COORD_KEY, 'what': 'frozen SigLIP text embedding of the instruction (act_io.prompt_for), through one linear layer in the place of the coordinate token',
+                     'file': LANGUAGE_FILE.name, 'episodes_per_instruction': prompts} if args.language else None,
+        'marker': {**MARKER, 'what': "a disc at the pixel of the block's start in the overhead picture, on every frame"} if args.marker else None,
         'lr': args.lr, 'weight_decay': args.weight_decay, 'batch_size': args.batch_size,
         'steps': args.steps, 'seed': args.seed, 'amp': args.amp, 'val_episodes': val_episodes, 'dropped_episodes': dropped_episodes, 'train_frames': len(train_set),
         'train_frames_per_dataset': dict(zip(repo_ids, train_frames.tolist())), 'draw_share_per_dataset': dict(zip(repo_ids, np.round(shares, 4).tolist())),
