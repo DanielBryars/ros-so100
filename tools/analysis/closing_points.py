@@ -11,7 +11,9 @@ policy trials in the sim, all measured the same way with the same arm model.
 
 A closing: the gripper's reading has fallen at least 0.15 rad from where it last stood open and has come
 to rest (less than 0.006 rad in 0.1 s), with the fixed jaw's tip below 6 cm and within 9 cm of the block.
-What the jaws then hold is read from the gripper half a second later (hold()).
+What the jaws then hold is read from the gripper half a second later (hold()). On the real arm a hold also
+needs the reading to stay above the command (HELD_GAP) and, for a hold by the thin side or a rim, the
+block within reach of the jaws (REACH_MM); otherwise the closing counts as on nothing ('air').
 
 Measured at the tick the jaws come to rest, in the gripper's own frame (the block's heading has a
 half-turn ambiguity, the gripper's has none), against the block as it lay before the arm came:
@@ -53,6 +55,9 @@ from so100_expert.perception import Camera, Perception             # noqa: E402
 kin = Kinematics(REPO / 'scenes/so100_with_wrist_cam.xml')
 per = Perception(Camera(str(REPO / 'ros2_ws/src/so100_telemetry/config/overhead_cam_extrinsics.yaml')))
 HALF_WIDTH_MM = 16.0
+HELD_GAP = 0.045       # real arm: jaws that hold something rest this far (rad) above their command at some time in the half second after
+                       # (across the block 0.28 to 0.34, by the thin side 0.12 to 0.14, a rim 0.05 to 0.06; on nothing: shut 0.03 to 0.04, half shut under 0.02)
+REACH_MM = 50.0        # a hold by the thin side or a rim needs the block's middle this near the jaw tip (holds across the block: up to 47)
 
 
 def closings(g):
@@ -182,7 +187,9 @@ def real(d, out):
         film = f[:-len('_joints.csv')] + '_trial.mp4'
         if tr is None or not tr['block_x'] or not os.path.exists(film):
             continue
-        S = np.array([[float(v) for v in l[2:8]] + [float(l[0])] for l in list(csv.reader(open(f)))[1:] if l[1] == 'state' and l[2]])
+        L = list(csv.reader(open(f)))[1:]
+        S = np.array([[float(v) for v in l[2:8]] + [float(l[0])] for l in L if l[1] == 'state' and l[2]])
+        K = np.array([[float(l[0]), float(l[7])] for l in L if l[1] != 'state' and l[2]]).reshape(-1, 2)       # time, gripper command
         blocks = film_blocks(film)
         if len(S) < 10 or not blocks:
             continue
@@ -208,9 +215,15 @@ def real(d, out):
             if not what or ref is None or not at_block(S[j, :6], ref[:2]):
                 continue
             n += 1
+            m = measure(S[j, :6], ref[:2], ref[2])
+            if what in ('thin', 'rim') and math.hypot(m['clear_mm'] + HALF_WIDTH_MM, m['side_mm']) > REACH_MM:
+                what = 'air'                                    # jaws not fully shut, but the block is not between them
+            ic = np.searchsorted(K[:, 0], S[j:j + 16, 6], side='right') - 1 if len(K) else np.array([-1])
+            if what != 'air' and (ic >= 0).all() and (S[j:j + 16, 5] - K[ic, 1]).max() < HELD_GAP:
+                what = 'air'                                    # the jaws rest where they were told to: half shut on nothing (averaged plans do this)
             r = dict(run=name, place=place, policy=pol, face=tr.get('face_up', ''), success=tr['success'], closing=n, t_close=round(S[j, 6], 2), hold=what,
                      grip_after=round(float(S[j, 5]), 3), block_x=round(ref[0], 4), block_y=round(ref[1], 4), seen_s_before=round((k - ib) / 10.0, 1) if ib is not None else '',
-                     moved_since_start_mm=round(1000 * math.hypot(ref[0] - start[0], ref[1] - start[1]), 1) if start else '', **measure(S[j, :6], ref[:2], ref[2]))
+                     moved_since_start_mm=round(1000 * math.hypot(ref[0] - start[0], ref[1] - start[1]), 1) if start else '', **m)
             if what == 'air':
                 ia = next((i for i in range(k + 8, min(k + 70, len(blocks) - 1)) if seen(i) and seen(i + 1)), None)
                 if ia is not None:

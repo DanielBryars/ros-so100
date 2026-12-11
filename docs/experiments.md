@@ -10,7 +10,7 @@ Conventions: datasets are LeRobot v3 under `~/.cache/huggingface/lerobot/danbhf/
 `outputs/train/<run>/` next to the repo that trained them; every checkpoint carries
 `training_metadata.json` (dataset, cameras, units, commit, command).
 
-## Where we are and what comes next (10 Dec 2026)
+## Where we are and what comes next (11 Dec 2026)
 
 This section is rewritten as the work moves on; the entries below it are the record.
 
@@ -96,9 +96,18 @@ really lay:
   4 px); the rest pose differs in wrist roll (83 deg against 85 to 98), which makes no difference in
   the sim.
 
-Next on the arm: plan averaging (ACT's temporal ensembling, a look at every tick with the old plans
-still counting; `-p ensemble:=0.01` on the policy node), which is how the ACT paper runs on a real arm
-and should carry a pause; and the wrist camera's picture against 8 Dec.
+- **Averaging the plans does not help either** (E32, 10 to 11 Dec): ACT's temporal ensembling, a look
+  at every tick with the old plans still counting, carries the pauses and delivered 17 of 36 (21 of 36
+  at one look per 100). The arm first comes down as far from the block as before (a median 29 mm from
+  where the demonstrations come down, against 32 mm; the demonstrations themselves 8 mm) and takes it
+  as often (16 against 14 of 36). After a miss the averaged plans go through their motions 3 to 6 cm
+  above the block with the jaws half shut, so the later tries that delivered 7 blocks in E30 deliver 1.
+  In the sim averaging does bring the two T10 policies nearer (10 mm against 17 mm). **The baseline
+  keeps one look per 100 actions; what is open on the arm is the aim, not the way of planning.**
+
+Next on the arm: the demonstrations' own commands sent to the arm again with the block at each
+demonstration's place and both cameras filmed (`tools/replay_real.py`), to see whether arm and cameras
+give today what they gave on 8 Dec, the wrist camera's picture included.
 
 **Next: the paper's experiment** (Daniel, 10 Dec; vACT+, see the CoRL 2026 paper for the method).
 
@@ -2722,7 +2731,147 @@ and from a pose 8 mm into itself, are refused as before.
 - Averaging overlapping plans (ACT's temporal ensembling), the way the ACT paper runs on a real arm: a
   look at every tick, old plans still count, so a pause is carried through. 9 ms per look allows it at
   30 Hz; the policy node takes `-p ensemble:=0.01`. In the sim it broke T7 (E24); not tried with the
-  T10 runs or on the arm.
+  T10 runs or on the arm. (Run next, E32: 17 of 36, no gain.)
 - Demonstrations without the rest at the start (cut the first second) and with no pause over the block
   would remove the cause; that is a change to the data.
+- State at the end: follower parked, torque off; no relay, policy, expert or sim running.
+
+## E32. Plans averaged at every tick on the real arm (ACT's temporal ensembling): no gain, and no second try (10 Dec 2026, 22:39, to 11 Dec, 00:07)
+
+**Asked.** E31's open point. One look per 100 actions puts the jaws where a picture from seconds before
+said; a look every 25 actions froze the arm in the demonstrations' pauses (E31). Averaging overlapping
+plans is how the ACT paper runs on a real arm: a look at every tick, and the action sent is the average
+of what every plan still in force says for that tick, so old plans carry the arm through a pause and new
+ones can correct the aim. Does that deliver more blocks than one look per 100? Run hands-free, as E30.
+
+**Answer.** No. **17 of 36 delivered, against 21 of 36 for the same policies at the same places with one
+look per 100 actions (E30).** The pauses are carried: every trial left the rest pose and none hung over
+the block. The first grasp is as good as before and no better: the block was taken at the arm's first
+descent in 16 of 36 trials against 14. What is lost is the second try: after a miss the averaged plans
+take the arm through its motions 3 to 6 cm above the block with the jaws half shut, and 1 trial was
+delivered by a later try against 7. **The baseline keeps one look per 100 actions.**
+
+| | E30, one look per 100 | E31, a look every 25 | E32, plans averaged | block taken at the first descent, E32 (E30) | delivered by a later try, E32 (E30) |
+|---|---|---|---|---|---|
+| T7 | 8 of 12 | 0 | 6 | 6 (5) | 0 (3) |
+| T10 first run | 5 of 12 | 3 | 6 | 5 (2) | 1 (3) |
+| T10 seed 3 | 8 of 12 | 0 | 5 | 5 (7) | 0 (1) |
+| all three | 21 of 36 | 3 | 17 | 16 (14) | 1 (7) |
+
+Same place and policy: delivered in E30 and not here 6, the other way 2 (exact McNemar p = 0.29; on 36
+pairs the two totals cannot be told apart). Of the trials that missed at the first descent, 1 of 20 was
+delivered here against 7 of 22 in E30 (Fisher exact p = 0.047). Faces as the detector gave them, not
+checked by eye: studs up 9 of 20 delivered, hollow side up 8 of 14, unclear 0 of 2 (E30, the same three
+policies: 10 of 21, 10 of 14, 1 of 1). Per place, delivered of three (E30 / here): 3/2, 3/1, 2/3, 1/1,
+3/3, 3/1, 1/0, 0/0, 3/3, 0/1, 1/1, 1/1.
+
+Figure `outputs/sim_t11/e34/e32_plan_averaging.png` (`plot_e34.py` beside it): the first descent of
+every trial of both runs in the gripper's frame, with the demonstrations', and how the 36 trials ended.
+
+**How.** `EXTRA='-p ensemble:=0.01' ~/claude-scratch/places_run.sh e34 "<the twelve places of E30>"
+T10s3=... T10s1=... T7=...`; everything else as E30 and E31. Run directory
+`places_eval_e34_20261210_223900` on the desktop, copied to `outputs/sim_t11/e34/` (git-ignored; with
+`motion.py`, `plot_e34.py`, `first_descent.csv`, `motion_summary.csv`). The node runs lerobot's ACT with
+`temporal_ensemble_coeff` 0.01 and one action per look: at every tick a new plan of 100 actions is made
+and folded into a running average, a plan's weight being exp(-0.01 i) with i = 0 for the oldest. The
+action sent is therefore close to a plain mean of what up to 100 plans (the last 3.3 s) say for that
+tick, the oldest counting most (1 against 0.37 for the newest). That the setting took effect: the node's
+start-up line reads "a look every 1 actions (plans averaged, ensemble 0.01)" and a look takes 9 ms in
+the median (1 ms when there is one look per 100).
+
+The reset held: 36 of 36 blocks within 30 mm of the place (median 14 mm, furthest 29 mm; a median 9 mm
+from where the block lay for the same place and policy in E30), 67 placements by the expert. The expert
+closed on nothing 7 times and took the block at its next try each time. No move was refused.
+
+**Where the arm first comes down.** E30's measure, the jaws' position when they come to rest, does not
+serve here: jaws that stop half shut on the way up come to rest late and high. So both runs are measured
+at the lowest point of the arm's first descent at the block (`tools/analysis/first_descent.py`: after the
+jaw tip has risen 4 cm on its way out, the lowest point of its first dip below 3 cm; the frame and the
+arm model of `closing_points.py`; the block where `trials.csv` has it before the trial). By this measure
+the 49 demonstrations lie a median 7.8 mm from their own middle (furthest 21.9 mm).
+
+| | E30, one look per 100 | E32, plans averaged |
+|---|---|---|
+| first descent from the demonstrations' middle, median | 31.6 mm | 29.0 mm |
+| block taken at the first descent | 14 of 36 | 16 of 36 |
+| ... under 15 mm from the middle | 5 of 5 | 7 of 8 |
+| ... 15 to 30 mm | 7 of 13 | 8 of 11 |
+| ... 30 to 45 mm | 2 of 7 | 1 of 8 |
+| ... over 45 mm | 0 of 11 | 0 of 9 |
+
+Pair by pair the averaged plans come down nearer the demonstrations' middle in 23 of 36 (a median 5.5 mm
+nearer; Wilcoxon p = 0.12). If averaging gains anything in aim it is a few millimetres where twenty are
+wanted. Distance decides the grasp as in E30, whichever way the plan is made.
+
+**After a miss.**
+
+- At the miss itself the jaws do not shut. A second after the first descent the gripper reads -0.12 to
+  +0.11 rad in all 20 misses here; in E30 it reads -0.15 (shut) in 14 of the 22.
+- In E30, 21 of the 22 trials that missed closed again at the block: 23 closings, the jaw tip a median
+  22 mm up (11 to 46), 16 shut on nothing and 7 on the block, which are the 7 deliveries by a later try.
+- Here 11 of the 20 have a later closing within 9 cm of the block: 12 closings, a median 44 mm up (18 to
+  60), the gripper at 0.00 rad in the median and resting where it was told to (1 of the 12 shut), 2 on
+  the block: one delivered, one (T10 seed 3 at place 4) taken at 10.2 s and lost.
+- Over the whole run: 41 closings within 9 cm of the block, 18 on it and 23 on nothing, of which 20
+  with the jaws half shut and 20 above 30 mm. E30, the same three policies: 54 closings, 21 holds, 33 on
+  nothing, all 33 shut, 11 above 30 mm.
+- One trial in full (T10 seed 3 at place 8, readings): down to a tip height of 14 mm at 4.0 to 4.5 s,
+  46 mm beside the block; jaws to -0.07 rad while the arm is already rising; up to 11 cm and 23 cm away
+  by 6.5 s, the jaws opening to 0.4; back over the block at 9.5 to 10 s, 36 to 39 mm from it and 43 to
+  45 mm up, the jaws going from 0.30 to -0.06; away again, and back a third time at 15 s. The grasp,
+  the carry and the return are all there, every 5.3 s, at half depth.
+
+The cause of the half measures was not taken further. What the logs show is the command itself at the
+half-way values (the readings follow it within 0.02 rad), so it is the average that is half shut and
+half way down, not the arm failing to follow.
+
+**The pauses.** The jaw tip is 2 cm from its start 1.54 s after the policy starts (median; 0.80 to
+1.68 s), against 1.05 s (0.87 to 1.40) in E30: the average of plans made at rest leaves half a second
+later, and always leaves.
+
+**The sim said otherwise.** At E30's spots in the sim (`tools/sim_policy_eval.py --ensemble 0.01`;
+`simens_*` in `outputs/sim_t11/e31/`): T7 0, T8 8, T10 first run 10, T10 seed 3 10 of 12, against 6, 9,
+10, 12 at one look per 100. T7 fails for its known reason (E24; only 3 of its 12 trials come down at
+the block at all). For the two T10 the first descent moves from 16.9 mm to 10.4 mm from the
+demonstrations' middle and the block is lifted at it in 24 of 24 (23 without averaging), 20 delivered.
+On the arm the same two policies come down 30.9 mm from the middle against 31.8 mm and take the block
+in 10 of 24 against 9. Averaging mends the sim arm's aim and not the real arm's, and the sim hardly
+needs a second try, so it shows neither side of this result.
+
+**Tools.**
+
+- `tools/analysis/closing_points.py real`: a hold now needs the gripper's reading to rest above its
+  command at some time in the half second after the closing (by 0.045 rad: across the block the gap is
+  0.28 to 0.34, by the thin side 0.12 to 0.14, on a rim 0.05 to 0.06; jaws shut on nothing 0.03 to 0.04,
+  jaws half shut where they were told to under 0.02). A hold by the thin side or a rim also needs the
+  block's middle within 50 mm of the jaw tip (E31's open point). By the reading alone 19 of this run's
+  closings on nothing counted as holds (11 by the thin side, 5 by a rim, 3 across the block). E30's
+  classes do not change (25 across the block, 2 thin, 1 rim, 44 on nothing over its four policies); in
+  E31 the closing 55 mm from the block is now on nothing, as the text there has it.
+- `tools/analysis/first_descent.py`: new, the measure above for the demonstrations and any run
+  directories.
+
+**A false start (run e33).** The first start of this run ignored the setting: the node's start-up line
+lacked the new text and a look took 1 ms in the median. The desktop's `so100_lerobot` package had been
+installed as a copy on 8 Dec (`colcon build --packages-select so100_lerobot` without
+`--symlink-install`), so `git pull` no longer reached the node that runs, and ROS drops a parameter the
+node does not declare without a word. The installed `policy_node.py` was the same as the source from
+3 Dec until commit 3ac2c68, so every earlier run used the code the record names (E31's look every 25
+shows in its commands); the installed `auto_episode_node.py` differed in one sim-only default (`bowl_xy`,
+under 1 mm). Rebuilt linked (`rm -rf build/so100_lerobot install/so100_lerobot; colcon build
+--symlink-install --packages-select so100_lerobot`), and the start-up line now states the looks. The two
+trials finished before the stop are two more at one look per 100: T10 seed 3 and T10 first run at
+place 1, both delivered (studs up; hollow side up). They are counted nowhere.
+
+**Not done / open.**
+
+- The aim on the arm is as it was, whatever the way of planning: the first descent lies about 30 mm from
+  where the demonstrations come down, against 17 mm (10 mm with averaging) for the two T10 in the sim
+  and 8 mm for the demonstrations. The next check is of the bench itself against 8 Dec: the
+  demonstrations' own commands sent to the arm again with the block at each demonstration's place, both
+  cameras filmed (`tools/replay_real.py`, `tools/analysis/replay_set.py`; six demonstrations picked,
+  not yet run). It covers E30's open point on the wrist camera's picture.
+- Other averaging weights were not tried. A scheme that counts new plans most acts like a look every
+  few actions, which E31 showed to freeze in the pauses.
+- Why the average stops half way after a miss (see above).
 - State at the end: follower parked, torque off; no relay, policy, expert or sim running.

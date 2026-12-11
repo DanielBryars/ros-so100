@@ -9,6 +9,9 @@
 #   CORRECT=1 ...                                                      # the expert corrects its put-downs (place_tol; not reliable on the arm yet)
 #   ANY_FACE=1 ...                                                     # never try to turn the block
 #   FLIPS=1 ...                                                        # how many drops into the bowl to turn a block lying hollow side up
+#   WRIST_FILM=1 ...                                                   # film the wrist camera as well (<trial>_wrist.mp4)
+#   ... <name>=replay:<dir>                                            # in place of a checkpoint: the recorded commands of an episode
+#                                                                      # per place, <dir>/p<place>.npy (tools/replay_real.py, tools/analysis/replay_set.py)
 # Needs the drivers and cameras running and the leader lying at rest. Nobody has to be at the bench: it says
 # "keep clear" before it starts and "hands clear" before every policy run.
 # Per place, for each policy (their order alternates from place to place):
@@ -157,11 +160,17 @@ for P in "${PL[@]}"; do
     relay_off
     "$PY" tools/topic_video.py /overhead_cam/image_raw "${pre}_trial.mp4" > /dev/null 2>&1 & vid=$!
     "$PY" tools/joint_log.py "${pre}_joints.csv" > /dev/null 2>&1 & jl=$!      # readings and commands, every message
-    bash tools/policy.sh real "$ck" -p max_steps:=450 -p log_every:=5.0 $EXTRA > "${pre}_policy.log" 2>&1 & pol=$!
+    wv=""; if [ "${WRIST_FILM:-0}" = 1 ]; then "$PY" tools/topic_video.py /wrist_cam/image_raw "${pre}_wrist.mp4" > /dev/null 2>&1 & wv=$!; fi
+    if [ "${ck#replay:}" != "$ck" ]; then      # not a policy: the recorded commands of an episode, one file per place
+      "$PY" -u tools/replay_real.py "${ck#replay:}/p${pi}.npy" > "${pre}_policy.log" 2>&1 & pol=$!
+    else
+      bash tools/policy.sh real "$ck" -p max_steps:=450 -p log_every:=5.0 $EXTRA > "${pre}_policy.log" 2>&1 & pol=$!
+    fi
     for i in $(seq 1 90); do grep -q "after [0-9]* ticks" "${pre}_policy.log" && break; kill -0 $pol 2>/dev/null || break; sleep 0.5; done
     ticks=$(grep -o "after [0-9]* ticks" "${pre}_policy.log" | awk '{print $2}')
     pkill -TERM -f "so100_lerobot.policy_node"; sleep 2      # the film runs on a moment: where the block comes to rest
-    kill $vid $jl 2>/dev/null; wait $vid $jl 2>/dev/null; vid=""; jl=""
+    kill $pol 2>/dev/null      # a replay ends by itself; nothing may still be sending when the arm goes home
+    kill $vid $jl $wv 2>/dev/null; wait $vid $jl $wv 2>/dev/null; vid=""; jl=""
     home      # scored with the arm out of the way: at the rest pose the gripper hides a block lying under it, and the relay shut the jaws on one (10 Dec)
     look "${pre}_after.png"
     on_table=$([ "$BX" = "-" ] && echo 0 || echo 1); gain=$(( ${INB:-0} - ${inb0:-0} ))
