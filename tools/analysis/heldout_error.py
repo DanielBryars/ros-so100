@@ -17,8 +17,8 @@ import torch
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / 'tools' / 'training'))
-from act_io import load_act  # noqa: E402
-from train_act import validate  # noqa: E402
+from act_io import load_act, load_metadata  # noqa: E402
+from train_act import WithCoord, frame_coords, validate  # noqa: E402
 
 
 def main():
@@ -29,9 +29,15 @@ def main():
     from lerobot.datasets.lerobot_dataset import LeRobotDataset, LeRobotDatasetMetadata
     dev = 'cuda' if torch.cuda.is_available() else 'cpu'
     policy, pre, post = load_act(a.checkpoint, dev); fps = LeRobotDatasetMetadata(a.repo).fps
-    delta = {'action': [i / fps for i in range(policy.config.chunk_size)]}; delta.update({k: [0.0] for k in policy.config.input_features})
+    feats = LeRobotDatasetMetadata(a.repo).features
+    delta = {'action': [i / fps for i in range(policy.config.chunk_size)]}; delta.update({k: [0.0] for k in policy.config.input_features if k in feats})
     ds = LeRobotDataset(a.repo, delta_timestamps=delta)
     eps = [int(e) for e in a.episodes.split(',')]; of = np.array(ds.hf_dataset['episode_index'])
+    coord = load_metadata(a.checkpoint).get('coord')
+    if coord:      # the coordinate token: each episode's block place, as the trainer gives it (tools/training/block_xy.json)
+        import json
+        spans = [(0, int(e), int(np.where(of == e)[0][0]), int(np.where(of == e)[0][-1]) + 1) for e in np.unique(of)]
+        ds = WithCoord(ds, frame_coords(json.loads((REPO / 'tools' / 'training' / coord['file']).read_text()), spans, [a.repo], len(ds)))
     with torch.no_grad():      # the action scale the checkpoint normalises with: what its postprocessor does to 1 against 0
         std = (post(torch.ones(1, 6, device=dev)) - post(torch.zeros(1, 6, device=dev))).squeeze(0).double().cpu().numpy()
 

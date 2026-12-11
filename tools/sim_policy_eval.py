@@ -2,7 +2,7 @@
 
     <python with mujoco + lerobot + torch> tools/sim_policy_eval.py <checkpoint> [--trials 20] [--look "<spec>"]
         [--home rest|expert|q1,..,q6] [--steps 450] [--max-velocity 0] [--max-lag 0] [--starts <repo_id>] [--at "x,y,yaw_deg;..."] [--jitter mm,deg] [--heading deg] [--csv out.csv] [--traj out.npz] [--sheet out.png]
-        [--n-action-steps 25 | --ensemble 0.01]
+        [--n-action-steps 25 | --ensemble 0.01] [--coord-shift dx_mm,dy_mm]
 
 Mirrors so100_lerobot/policy_node.py (30-tick ramp from the current pose, 0.05 rad per tick limit, the
 checkpoint's own chunking) and scores like tools/policy_eval_sim.py (block centre inside the bowl rim,
@@ -19,6 +19,11 @@ the sim node's defaults pass --look bench --max-velocity 1.5 --max-lag 0.2.
 --picture-delay N: the policy is given the pictures of N ticks ago with the current joint state.
 --ensemble: look at every tick and average the overlapping plans with this coefficient (ACT's temporal
 ensembling, 0.01 in the paper).
+A checkpoint trained with the coordinate token (train_act.py --coord) is given the block's start, as the
+simulator has it; --coord-shift moves the place it is told by that many mm in x and y, the block staying
+where it is: does the policy go by the coordinate or by the pictures?
+--friction "mat,pads": multiply the scene's sliding friction of the block on the mat (0.5) and of the block in
+the jaws (2) by these factors, to see how much a result hangs on values that were never measured on the bench.
 --droop, --jaw-offset, --jaw-give emulate three measured differences of the real arm that the scene does
 not model (docs/experiments.md E17; sim_replay.Sim).
 """
@@ -57,14 +62,20 @@ def main():
     ap.add_argument('--quiet', action='store_true')
     ap.add_argument('--jaw-offset', type=float, default=0.0, help="rad the real jaws stand wider than the model's at the same reading (sim_replay.Sim), e.g. 0.06")
     ap.add_argument('--jaw-give', type=float, default=0.0, help='rad the real jaws open further under the grasp (sim_replay.Sim), e.g. 0.115')
+    ap.add_argument('--coord-shift', default='', help='"dx_mm,dy_mm": the place given to a checkpoint with the coordinate token is this far from where the block lies')
+    ap.add_argument('--friction', default='', help='"mat,pads": factors on the sliding friction of the block on the mat and of the block in the jaws')
     ap.add_argument('--droop', default='', help='"<m per m>,<from reach m>": emulate the real arm standing lower than its joints read (sim_replay.Sim), e.g. 0.118,0.165')
     a = ap.parse_args()
-    from act_io import load_act
+    from act_io import COORD_KEY, coord_obs, load_act, load_metadata
     dev = 'cuda' if torch.cuda.is_available() else 'cpu'
     overrides = {'n_action_steps': 1, 'temporal_ensemble_coeff': a.ensemble} if a.ensemble > 0 else ({'n_action_steps': a.n_action_steps} if a.n_action_steps > 0 else None)
     policy, pre, post = load_act(a.checkpoint, dev, overrides)
-    look_every = int(policy.config.n_action_steps)
-    looks = ('ensemble %.3g' % a.ensemble if a.ensemble > 0 else 'look every %d' % look_every) + (' (first plan %d)' % a.first_action_steps if a.first_action_steps else '') + (', pictures %d ticks old' % a.picture_delay if a.picture_delay else '')
+    look_every = int(policy.config.n_action_steps); meta = load_metadata(a.checkpoint)
+    cshift = [float(v) / 1000 for v in a.coord_shift.split(',')] if a.coord_shift else [0.0, 0.0]
+    if a.coord_shift and not meta.get('coord'):
+        sys.exit('--coord-shift: this checkpoint takes no coordinate')
+    looks = ('ensemble %.3g' % a.ensemble if a.ensemble > 0 else 'look every %d' % look_every) + (' (first plan %d)' % a.first_action_steps if a.first_action_steps else '') + (', pictures %d ticks old' % a.picture_delay if a.picture_delay else '') + (', friction x %s' % a.friction if a.friction else '') + (
+        ", told the block's start" + (' shifted by %s mm' % a.coord_shift if a.coord_shift else '') if meta.get('coord') else '')
     home = np.array(HOMES[a.home] if a.home in HOMES else [float(v) for v in a.home.split(',')])
     rng = np.random.default_rng(a.seed)
     if a.at:
@@ -89,6 +100,14 @@ def main():
         starts = [(x + jr.uniform(-jm, jm) / 1000, y + jr.uniform(-jm, jm) / 1000, w + math.radians(jr.uniform(-jd, jd))) for x, y, w in starts]
     for spec in (a.look or ['']):
         look = Look(spec); sim = Sim(droop=tuple(float(v) for v in a.droop.split(',')) if a.droop else None, jaw_offset=a.jaw_offset, jaw_give=a.jaw_give); look.apply_model(sim.model)
+        if a.friction:
+            fm, fp = (float(v) for v in a.friction.split(',')); m = sim.model; floor = m.geom('floor').id
+            blk = {g for g in range(m.ngeom) if m.geom(g).name == 'duplo_body' or m.geom(g).name.startswith('stud_')}
+            for i in range(m.npair):          # block on the mat: the scene's explicit contact pairs
+                if floor in (m.pair_geom1[i], m.pair_geom2[i]) and {int(m.pair_geom1[i]), int(m.pair_geom2[i])} & blk:
+                    m.pair_friction[i, :2] *= fm
+            for g in blk | {m.geom('fixed_pad').id, m.geom('moving_pad').id}:          # block in the jaws: the larger of the two geoms' values
+                m.geom_friction[g, 0] *= fp
         ok_n = 0; lifted_n = 0; touched_n = 0; strips = []; rows = []; trajs = []
         pads = [sim.model.geom(n).id for n in ('fixed_pad', 'moving_pad')]
         for n, (bx, by, byaw) in enumerate(starts):
@@ -98,6 +117,7 @@ def main():
             else:
                 policy.reset()
             last_cmd = sim.q; ramp_from = sim.q; drv = sim.q; maxz = 0.0; b0 = sim.block; frames = []; tr = []; past = []
+            coord = coord_obs(meta, bx + cshift[0], by + cshift[1])
             for step in range(a.steps):
                 im = {c: look.render(sim, c) for c in CAMERAS}
                 if a.picture_delay > 0:
@@ -105,6 +125,8 @@ def main():
                 obs = {'observation.state': torch.tensor(sim.q, dtype=torch.float32).unsqueeze(0), 'task': ['']}
                 for c in CAMERAS:
                     obs['observation.images.' + c] = torch.from_numpy(im[c]).permute(2, 0, 1).float().div(255.0).unsqueeze(0)
+                if coord is not None:
+                    obs[COORD_KEY] = coord
                 with torch.no_grad():
                     target = post(policy.select_action(pre(obs))).squeeze(0).float().cpu().numpy().astype(np.float64)
                 if step == 0 and a.first_action_steps > 0 and a.ensemble <= 0: policy.config.n_action_steps = look_every

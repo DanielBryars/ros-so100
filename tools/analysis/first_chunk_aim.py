@@ -69,7 +69,7 @@ def main():
         if a.plot:
             plot(d['commands'], d['jaws'], a.plot, a.title, a.subtitle.replace('\\n', '\n'), a.name)
         return
-    from act_io import load_act
+    from act_io import COORD_KEY, coord_obs, load_act, load_metadata
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
     dev = 'cuda' if torch.cuda.is_available() else 'cpu'
     policy, pre, post = load_act(a.checkpoint, dev); N = policy.config.n_action_steps
@@ -79,11 +79,14 @@ def main():
     look = Look(a.look); sim = Sim(); look.apply_model(sim.model); jaws = Jaws(); rest = np.array(HOMES['rest'])
     dark = Look('bench_dark'); simd = Sim(); dark.apply_model(simd.model)
     held = {int(v) for v in a.held_out.split(',') if v}
+    meta = load_metadata(a.checkpoint); told = [None]      # the coordinate token: the block's place of the episode in hand
 
     def plan(state, images):
         obs = {'observation.state': torch.tensor(state, dtype=torch.float32).unsqueeze(0), 'task': ['']}
         for c in CAMERAS:
             obs['observation.images.' + c] = images[c]
+        if told[0] is not None:
+            obs[COORD_KEY] = told[0]
         policy.reset(); out = []
         with torch.no_grad():
             for _ in range(N):
@@ -99,7 +102,7 @@ def main():
     if a.state_swap:
         T = a.state_swap; rows = []
         for i, e in enumerate(eps):
-            idx = np.where(ep == e)[0]; x, y, w = starts[i]
+            idx = np.where(ep == e)[0]; x, y, w = starts[i]; told[0] = coord_obs(meta, x, y)
             pics = {t: {c: ds[int(idx[t])]['observation.images.' + c].unsqueeze(0) for c in CAMERAS} for t in (0, T)}
             sets = [('pictures and state of tick 0', 0, 0), ('pictures and state of tick %d' % T, T, T), ('pictures of tick %d, state of tick 0' % T, T, 0), ('pictures of tick 0, state of tick %d' % T, 0, T)]
             r = []
@@ -119,7 +122,7 @@ def main():
         return
     K = len(NAMES); C = np.zeros((len(eps), K, N, 6)); G = np.zeros((len(eps), K, N, 3))      # commands; distance from the block (m), height (m), jaw line (deg)
     for i, e in enumerate(eps):
-        idx = np.where(ep == e)[0]; x, y, w = starts[i]; f0 = ds[int(idx[0])]; s0 = st[idx[0]]
+        idx = np.where(ep == e)[0]; x, y, w = starts[i]; f0 = ds[int(idx[0])]; s0 = st[idx[0]]; told[0] = coord_obs(meta, x, y)
         real = {c: f0['observation.images.' + c].unsqueeze(0) for c in CAMERAS}
         rs, rd = rendered(s0, (x, y), w), rendered(s0, (x, y), w, dark, simd); o, wr = CAMERAS
         C[i] = [act[idx][:N], plan(s0, real), plan(s0, rs), plan(rest, rendered(rest, (x, y), w)), plan(s0, rd),

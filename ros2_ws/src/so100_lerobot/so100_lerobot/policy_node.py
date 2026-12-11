@@ -1,8 +1,9 @@
-"""Run an ACT checkpoint from train_act.py on the arm (real or sim), closing the loop over ROS.
+"""Run a checkpoint from train_act.py (plain ACT or vACT+) on the arm (real or sim), closing the loop over ROS.
 
     tools/policy.sh real outputs/train/<run>/final                 # drives the follower
     tools/policy.sh real outputs/train/<run>/final -p dry_run:=true  # predicts, publishes /policy/action, commands nothing
     tools/policy.sh sim  outputs/train/<run>/final
+    tools/policy.sh real outputs/train/<run>/final -p target_xy:=0.25,0.10   # a checkpoint with the coordinate token: the block's place, m
 
 Observation: the cameras named in the checkpoint's training metadata (RGB, as recorded) and the
 follower's joint positions in radians, in the recorded order; the policy's own pre/post processors
@@ -33,7 +34,7 @@ from std_srvs.srv import SetBool, Trigger
 REPO_ROOT = Path(__file__).resolve().parents[4] if (Path(__file__).resolve().parents[4] / 'tools').exists() \
     else Path(os.environ.get('SO100_REPO', os.path.expanduser('~/git/ros-so100')))
 sys.path.insert(0, str(REPO_ROOT / 'tools' / 'training'))
-from act_io import load_act, load_metadata  # noqa: E402
+from act_io import COORD_KEY, coord_obs, load_act, load_metadata  # noqa: E402
 
 JOINTS = ['shoulder_pan', 'shoulder_lift', 'elbow_flex', 'wrist_flex', 'wrist_roll', 'gripper']
 
@@ -64,6 +65,10 @@ class PolicyNode(Node):
         # > 0: a look at every tick, the overlapping plans averaged (ACT's temporal ensembling; 0.01 in the ACT paper).
         # Old plans keep their say, so a pause in the demonstrations is carried through.
         self.ensemble = g('ensemble', 0.0)
+        # "x,y" in metres on the mat: the block's place, for a checkpoint trained with the coordinate token
+        # (train_act.py --coord); from the overhead detector on the arm, as in the demonstrations. Any other
+        # checkpoint ignores it.
+        self.target_xy = g('target_xy', '')
         self.stale = g('stale', 0.5)                   # s; older inputs pause the loop
         self.log_every = g('log_every', 5.0)           # s between progress lines
         if not self.checkpoint:
@@ -75,6 +80,14 @@ class PolicyNode(Node):
             overrides, self.first_action_steps = {'n_action_steps': 1, 'temporal_ensemble_coeff': float(self.ensemble)}, 0
         self.policy, self.pre, self.post = load_act(self.checkpoint, self.device, overrides=overrides)
         self.look_every = int(self.policy.config.n_action_steps)
+        self.coord = None
+        if self.meta.get('coord'):
+            try:
+                x, y = (float(v) for v in self.target_xy.split(','))
+            except ValueError:
+                raise SystemExit("this checkpoint takes the block's place: give -p target_xy:=<x>,<y> (metres), got %r" % self.target_xy)
+            self.coord = coord_obs(self.meta, x, y)
+            self.get_logger().info("coordinate token: block at %.3f, %.3f m -> %s" % (x, y, np.round(self.coord.squeeze(0).numpy(), 3).tolist()))
         self.cameras = self.meta['cameras']
         topics = dict(c.split(':', 1) for c in cams.split(',') if ':' in c)
         missing = [c for c in self.cameras if c not in topics]
@@ -182,6 +195,8 @@ class PolicyNode(Node):
             rgb = self.images[c][0]
             obs['observation.images.' + c] = torch.from_numpy(np.array(rgb, dtype=np.uint8, copy=True)).permute(2, 0, 1).float().div_(255.0).unsqueeze(0)
         obs['task'] = [self.task]
+        if self.coord is not None:
+            obs[COORD_KEY] = self.coord
         t0 = time.time()
         with torch.no_grad():
             a = self.post(self.policy.select_action(self.pre(obs))).squeeze(0).float().cpu().numpy()

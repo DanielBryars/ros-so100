@@ -1,15 +1,23 @@
 #!/usr/bin/env python3
-"""Train a vanilla ACT policy on a dataset recorded by so100_lerobot.
+"""Train ACT, plain or with the changes of vACT+, on a dataset recorded by so100_lerobot.
 
     ~/venvs/so100/bin/python tools/training/train_act.py danbhf/so100_pickplace_v1
     ~/venvs/so100/bin/python tools/training/train_act.py danbhf/so100_pickplace_v1 --steps 50000 --cameras overhead_cam,wrist_cam
     ~/venvs/so100/bin/python tools/training/train_act.py danbhf/so100_pickplace_v1 --resume outputs/train/so100_pickplace_v1_20261201_120000
+    ~/venvs/so100/bin/python tools/training/train_act.py danbhf/so100_pickplace_v1 --backbone vit_b_16 --coord      # vACT+
 
 Plain lerobot: LeRobotDataset -> ACTPolicy, with lerobot's own pre/post processors doing the
 normalisation from the dataset statistics (mean/std). State and action are the radians the
 recorder stored; nothing here converts units. Hyperparameters match the thesis baseline
 (AdamW 1e-5, weight decay 1e-4, cosine to 1e-7, grad clip 10, chunk 100, batch 8) so a run here
-is comparable to the IJCNN vanilla-ACT numbers. The vACT+ variants are not here yet.
+is comparable to the IJCNN vanilla-ACT numbers.
+
+vACT+ (the CoRL 2026 submission) is two changes, each its own option so that either can be left out:
+--backbone vit_b_16 puts ViT-B/16 patch tokens in place of the ResNet-18 feature map (act_vit.py), and
+--coord gives the transformer encoder one more token, the block's place (x, y) on the mat at the start of
+the episode, scaled to [-1, 1] over the detector's workspace (act_io.COORD_BOUNDS) and passed through one
+linear layer (lerobot's environment-state input; not normalised further). The places come from
+block_xy.json beside this file (block_xy.py makes it). Recipe, loss and everything else stay the same.
 
 Checkpoints: <output_dir>/checkpoint_<step>/ and <output_dir>/final/, each a
 `policy.save_pretrained` directory (loadable with `ACTPolicy.from_pretrained`) plus the saved
@@ -28,6 +36,9 @@ from pathlib import Path
 
 import numpy as np
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from act_io import COORD_BOUNDS, COORD_KEY, normalise_xy  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCENE = 'scenes/so100_with_wrist_cam.xml'          # the MuJoCo scene the sim backend renders
@@ -60,6 +71,9 @@ def parse_args():
     p.add_argument('--val_samples', type=int, default=512, help='held-out frames per validation pass (evenly spaced, the same ones every time)')
     p.add_argument('--no_tensorboard', action='store_true', help='do not write TensorBoard event files to <output_dir>/tb')
     p.add_argument('--resume', default=None, help='output dir (or checkpoint dir) to resume from')
+    p.add_argument('--backbone', default='resnet18', choices=['resnet18', 'vit_b_16'], help="image backbone: lerobot's ResNet-18, or ViT-B/16 patch tokens as in vACT+ (act_vit.py)")
+    p.add_argument('--coord', action='store_true', help="the coordinate token of vACT+: the block's (x, y) at the start of the episode as one more encoder token")
+    p.add_argument('--coord_file', default=str(Path(__file__).with_name('block_xy.json')), help='block places per dataset and episode (block_xy.py)')
     return p.parse_args()
 
 
@@ -123,6 +137,32 @@ def validate(policy, pre, loader, device, amp, action_std):
     return tot / max(n, 1), float(per_joint.mean()), per_joint
 
 
+class WithCoord(torch.utils.data.Dataset):
+    """The items of `dataset` with the coordinate token's input added: `coords` [frames, 2], already scaled."""
+
+    def __init__(self, dataset, coords):
+        self.dataset, self.coords = dataset, torch.from_numpy(np.asarray(coords, np.float32))
+
+    def __len__(self):
+        return len(self.dataset)
+
+    def __getitem__(self, i):
+        item = self.dataset[i]
+        item[COORD_KEY] = self.coords[i]
+        return item
+
+
+def frame_coords(table, spans, repo_ids, n):
+    """[n, 2]: every frame's scaled block place, from the table of block_xy.py and the trainer's episode spans"""
+    out = np.zeros((n, 2), np.float32)
+    for k, e, a, b in spans:
+        xy = table.get(repo_ids[k], {}).get('xy', {}).get(str(e))
+        if xy is None:
+            sys.exit(f'--coord: no block place for {repo_ids[k]} episode {e} (tools/training/block_xy.py {repo_ids[k]})')
+        out[a:b] = normalise_xy(xy)
+    return out
+
+
 def to_device(batch, device):
     batch = {k: v.to(device, non_blocking=True) if isinstance(v, torch.Tensor) else v for k, v in batch.items()}
     for k, v in batch.items():      # frame cache: uint8 [B, H, W, C] -> float [B, C, H, W] on the device
@@ -163,15 +203,20 @@ def save_checkpoint(name, output_dir, policy, pre, post, optimizer, scheduler, s
 
 
 def main():
-    from lerobot.configs.types import FeatureType
+    from lerobot.configs.types import FeatureType, PolicyFeature
     from lerobot.datasets.lerobot_dataset import LeRobotDataset, LeRobotDatasetMetadata
     from lerobot.datasets.utils import dataset_to_policy_features
     from lerobot.policies.act.configuration_act import ACTConfig
-    from lerobot.policies.act.modeling_act import ACTPolicy
     from lerobot.policies.factory import make_pre_post_processors
     import lerobot
 
     args = parse_args()
+    if args.backbone == 'resnet18':
+        from lerobot.policies.act.modeling_act import ACTPolicy as Policy
+        make_policy = Policy
+    else:
+        from act_vit import ACTViTPolicy as Policy
+        make_policy = lambda c, **kw: Policy(c, vit_model=args.backbone, **kw)  # noqa: E731
     if args.seed is not None:
         random.seed(args.seed); np.random.seed(args.seed); torch.manual_seed(args.seed)
     device = torch.device(args.device)
@@ -194,12 +239,15 @@ def main():
         input_features = {k: f for k, f in input_features.items()
                           if not k.startswith('observation.images.') or k.split('.')[-1] in keep}
     cameras = sorted(k.split('.')[-1] for k in input_features if k.startswith('observation.images.'))
+    recorded = list(input_features)          # what the datasets hold: the coordinate is added by this trainer
+    if args.coord:
+        input_features[COORD_KEY] = PolicyFeature(type=FeatureType.ENV, shape=(2,))
     print(f'dataset {args.dataset}: {total_episodes} episodes, {total_frames} frames, {meta.fps} fps, robot_type {meta.robot_type}')
     print(f'inputs {list(input_features)}  outputs {list(output_features)}')
 
     cfg = ACTConfig(input_features=input_features, output_features=output_features,
                     chunk_size=args.chunk_size, n_action_steps=args.chunk_size)
-    policy = ACTPolicy(cfg).to(device)
+    policy = make_policy(cfg).to(device)
     policy.train()
     if len(metas) > 1:
         from lerobot.datasets.compute_stats import aggregate_stats
@@ -209,7 +257,7 @@ def main():
     pre, post = make_pre_post_processors(cfg, dataset_stats=copy.deepcopy(stats))
 
     delta_timestamps = {'action': [i / meta.fps for i in range(args.chunk_size)]}
-    delta_timestamps.update({k: [0.0] for k in input_features})
+    delta_timestamps.update({k: [0.0] for k in recorded})
     if args.frame_cache:
         from frame_cache import CachedFrames
         dataset = CachedFrames(repo_ids, args.frame_cache, args.chunk_size, set(cameras))
@@ -222,6 +270,10 @@ def main():
     # hold out whole episodes (every Nth of each dataset); normalisation stats still cover all of them
     spans = episode_spans(repo_ids, metas, dataset, args.frame_cache)
     assert spans[-1][3] == len(dataset), (spans[-1], len(dataset))
+    dataset_root = str(getattr(dataset, 'root', args.root or ''))
+    if args.coord:
+        dataset = WithCoord(dataset, frame_coords(json.loads(Path(args.coord_file).read_text()), spans, repo_ids, len(dataset)))
+        print(f'coordinate token: block places from {args.coord_file}, scaled over x {COORD_BOUNDS[0]}, y {COORD_BOUNDS[1]} m')
     hold, drop = episode_lists(args.hold, repo_ids), episode_lists(args.drop, repo_ids)
     for what, lists in (('--hold', hold), ('--drop', drop)):
         for k, eps in lists.items():
@@ -276,7 +328,7 @@ def main():
     start_step, best_loss = 0, float('inf')
     if args.resume:
         ckpt = find_checkpoint(args.resume)
-        policy = ACTPolicy.from_pretrained(str(ckpt), config=cfg).to(device)
+        policy = (Policy.from_pretrained(str(ckpt), config=cfg) if args.backbone == 'resnet18' else Policy.from_pretrained(str(ckpt), config=cfg, strict=True, vit_model=args.backbone)).to(device)
         policy.train()
         optimizer = torch.optim.AdamW(policy.parameters(), lr=args.lr, weight_decay=args.weight_decay)
         scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.steps, eta_min=1e-7)
@@ -292,14 +344,17 @@ def main():
 
     state_names = meta.features['observation.state'].get('names')
     metadata = {
-        'dataset_repo_id': args.dataset, 'dataset_root': str(getattr(dataset, 'root', args.root or '')), 'robot_type': meta.robot_type,
+        'dataset_repo_id': args.dataset, 'dataset_root': dataset_root, 'robot_type': meta.robot_type,
         'fps': meta.fps, 'total_episodes': total_episodes, 'total_frames': total_frames,
         'cameras': cameras,
         'camera_resolutions': {c: list(meta.features['observation.images.' + c]['shape']) for c in cameras},
         'units': 'radians, model joint convention (zero = jig pose); lerobot mean/std normalisation inside the policy processors',
         'state_names': state_names, 'action_names': meta.features['action'].get('names'),
         'action_dim': output_features['action'].shape[0], 'chunk_size': args.chunk_size,
-        'model_type': 'act_resnet18', 'lr': args.lr, 'weight_decay': args.weight_decay, 'batch_size': args.batch_size,
+        'model_type': 'act_' + args.backbone, 'backbone': args.backbone,
+        'coord': {'key': COORD_KEY, 'what': "the block's place (x, y) on the mat at the start of the episode, m, scaled to [-1, 1] over the bounds and clamped",
+                  'bounds': {'x': list(COORD_BOUNDS[0]), 'y': list(COORD_BOUNDS[1])}, 'file': Path(args.coord_file).name} if args.coord else None,
+        'lr': args.lr, 'weight_decay': args.weight_decay, 'batch_size': args.batch_size,
         'steps': args.steps, 'seed': args.seed, 'amp': args.amp, 'val_episodes': val_episodes, 'dropped_episodes': dropped_episodes, 'train_frames': len(train_set),
         'train_frames_per_dataset': dict(zip(repo_ids, train_frames.tolist())), 'draw_share_per_dataset': dict(zip(repo_ids, np.round(shares, 4).tolist())),
         'scene': SCENE, 'urdf': URDF, 'ros_so100_commit': git_commit(), 'lerobot_version': lerobot.__version__,

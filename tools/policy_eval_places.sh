@@ -17,7 +17,7 @@
 # Per place, for each policy (their order alternates from place to place):
 #   block to the place (expert with reset_to: out of the bowl, or straight across the table with move_block)
 #   -> teleop relay on (the follower goes to the leader's rest pose) -> a still block on the table
-#   -> relay off -> policy for 450 ticks, filmed from overhead (<prefix>_trial.mp4), joint readings and commands logged (<prefix>_joints.csv) -> arm home
+#   -> relay off -> policy for 450 ticks (told where the block was just seen, target_xy: only a checkpoint with the coordinate token uses it), filmed from overhead (<prefix>_trial.mp4), joint readings and commands logged (<prefix>_joints.csv) -> arm home
 #   -> overhead scoring as policy_eval_teleop.sh.
 # Which face of the block is up is read from the overhead picture (perception.block_face) and written to
 # trials.csv and placements.csv: the reset keeps whichever face is up, a policy's drop into the bowl turns
@@ -165,7 +165,7 @@ for P in "${PL[@]}"; do
       # the films and the joint log start first: sent while they start up, the commands stalled for up to 0.36 s (11 Dec)
       ( sleep 1.5; exec "$PY" -u tools/replay_real.py "${ck#replay:}/p${pi}.npy" ) > "${pre}_policy.log" 2>&1 & pol=$!
     else
-      bash tools/policy.sh real "$ck" -p max_steps:=450 -p log_every:=5.0 $EXTRA > "${pre}_policy.log" 2>&1 & pol=$!
+      bash tools/policy.sh real "$ck" -p max_steps:=450 -p log_every:=5.0 -p "target_xy:=$bx,$by" $EXTRA > "${pre}_policy.log" 2>&1 & pol=$!
     fi
     for i in $(seq 1 90); do grep -q "after [0-9]* ticks" "${pre}_policy.log" && break; kill -0 $pol 2>/dev/null || break; sleep 0.5; done
     ticks=$(grep -o "after [0-9]* ticks" "${pre}_policy.log" | awk '{print $2}')
