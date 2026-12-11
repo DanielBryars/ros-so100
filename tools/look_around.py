@@ -27,6 +27,7 @@ from so100_expert.kinematics import Kinematics, JOINTS, PAN_AXIS_X, interpolate,
 HOME = [0.0, -1.6, 0.2, 1.25, 0.0, -0.15]
 LOOK = [-1.0, 0.6, 0.4, 1.57]     # lift, elbow, wrist flex, wrist roll: camera 0.29 m up, 0.2 m out, looking 42 deg down and outward
 BLOCK_LONG = (0.035, 0.11)        # a blob whose long side on the table plane is in this range (m) may be the 64 mm block
+OPEN_WIDE = 0.95                  # rad: as wide as the policies and the demonstrations open the jaws (0.94 read on the arm)
 REACH = 0.375                     # the model's jaw tip reaches the table this far from the pan axis at the expert's 10 deg pitch (0.43 m at 60 deg)
 
 
@@ -110,11 +111,15 @@ def main():
     send(st['q'])
     if a.home:
         held = float(st['q'][5])
-        for _ in range(24):      # let go of whatever is in the jaws before moving: carried home it would be out of sight
-            send([*st['q'][:5], 0.5])
+        # Let go of whatever is in the jaws before moving: carried home it would be out of sight. Wide open, not
+        # the 0.5 rad of the home pose: jaws shut on the block's 64 mm length stand at 0.50 rad, and opened to 0.5
+        # they kept it (11 Dec: carried home, then flung out of reach by the next moves)
+        for _ in range(36):
+            send([*st['q'][:5], OPEN_WIDE])
             spin(1 / 30)
         move([*HOME[:5], 0.5], 0.025)
-        print('gripper read %.3f rad before opening%s; follower holding at home, gripper open' % (held, ' (something was in the jaws)' if 0.03 < held < 0.35 else ''))
+        what = ' (something was in the jaws)' if 0.03 < held < 0.35 else ' (open, or shut on the length of the block)' if 0.42 < held < 0.58 else ''
+        print('gripper read %.3f rad before opening%s; follower holding at home, gripper open' % (held, what))
         node.destroy_node()
         rclpy.shutdown()
         return

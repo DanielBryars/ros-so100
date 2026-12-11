@@ -36,10 +36,10 @@ the folded rest pose. Demonstrations: 49 teleoperated real episodes (`so100_real
 
 | policy | trained on | real arm | sim, the 49 demonstrated places | sim, 49 places anywhere in the reset area | ROS sim, reset area |
 |---|---|---|---|---|---|
-| T7 | 45 real episodes | 7 of 8 (8 Dec), 3 of 5 (9 Dec); hands-free 10 Dec (E30): 2 of 5 studs up, 6 of 7 hollow side up | 18 | 12 | 4 of 20 |
+| T7 | 45 real episodes | 7 of 8 (8 Dec), 3 of 5 (9 Dec); hands-free 10 Dec (E30): 2 of 5 studs up, 6 of 7 hollow side up (one of the 6 let go by the script, not the policy: E35) | 18 | 12 | 4 of 20 |
 | T9 | 36 sim twins of them | not run | 38 | 30 | |
 | T8 | 45 real + 36 sim twins | studs up 2 of 5 (E29) and 4 of 8 (E30); hollow side up 5 of 9 and 3 of 4 | 43 (40 to 44 over four runs) | 31 (24 to 35) | 45 of 70 |
-| T10 | T8's data + 130 sim copies at new block places | seed 3: studs up 3 of 8 (E29) and 4 of 7 (E30), hollow side up 3 of 7 and 4 of 5; first run: 4 of 9 and 1 of 3 (E30) | 42 (41 to 45) | 42 (37 to 44) | 53 of 70 |
+| T10 | T8's data + 130 sim copies at new block places | seed 3: studs up 3 of 8 (E29) and 4 of 7 (E30), hollow side up 3 of 7 and 4 of 5; 4 of 5 as the control of E35; first run: 4 of 9 and 1 of 3 (E30) | 42 (41 to 45) | 42 (37 to 44) | 53 of 70 |
 
 - A policy trained on real pictures alone works on the arm and not in the sim; trained on the real
   episodes and their sim twins together (T8) it works in the sim, and on real frames it plans as T7
@@ -118,8 +118,9 @@ with one look per 100 actions, every failure a missed grasp, the cause narrowed 
 real pictures. Open for Daniel there: how the block's face is handled, and whether more real
 demonstrations are wanted before the two-block experiment.
 
-**The paper's model on the baseline's data** (E34, 11 Dec; T10's data and recipe, three training runs
-per model, sim only so far; figure `outputs/sim_t12/e34_model_grid.png`):
+**The paper's model on the baseline's data** (E34 in the sim, E35 on the arm, 11 Dec; T10's data and
+recipe, three training runs per model; figures `outputs/sim_t12/e34_model_grid.png` and
+`outputs/sim_t12/e34v/e35_real_run.png`):
 
 | in the bowl of 49, mean of the runs | demonstrated places | reset area | strip by the bowl | jaws' turn off square at the first closing | goes by the coordinate |
 |---|---|---|---|---|---|
@@ -135,7 +136,19 @@ per model, sim only so far; figure `outputs/sim_t12/e34_model_grid.png`):
   demonstrations 4), so a jaw comes down on the block and the block is lifted by a corner and lost.
 - The ResNet-18 with the coordinate is plain ACT again and ignores the coordinate: with one block its
   pictures already give the place.
-- Not yet run on the arm (a mug on the mat inside the overhead picture; checkpoints on the desktop).
+- **On the arm vACT+ delivered 13 of 18** at six places (the three runs 6, 4, 3 of 6; one of the 13
+  let go by the script at the last tick), plain ACT in the same session 4 of 5 (E35). The mechanism
+  is the sim's: it goes to the told place fast (first closing after 4 s, plain ACT 7 s) and its jaws
+  do not turn to the block (29 deg off square, plain ACT 13). Under 55 deg off square 13 of 13
+  delivered, over 55 deg none of 4. The sim at the same spots: 10 of 18, the same rate within what 18
+  trials tell, but not the same trials (9 of 18 agree; the jaws' heading 35 deg apart).
+- **vACT+ goes to the told place whether a block lies there or not.** After delivering it starts the
+  task again and shuts its jaws at the empty place (on the arm in the 12 trials that had time for it;
+  in the sim in 69 of 70 delivered trials, plain ACT in 1 of 166). A two-block trial has to stop at
+  the delivery.
+- The arm run is half done: places 7 to 12 wait for the block, which ended out of reach and has to be
+  put back by hand. The evaluation now lets go of a block held the long way and marks a trial that
+  ends with the block still in the jaws (`held_end`; one success of E30 was such a trial).
 - The sim's result does not hang on the scene's friction (41 to 45 of 49 over a factor of eight).
 - **To settle before the two-block experiment:** how the ViT gets the block's turn (larger input,
   cropped pictures, the angle told with the place, more data; Daniel's to choose), or whether the
@@ -2552,6 +2565,9 @@ ended studs up. The face in the picture before each trial, looked at one by one 
 - Studs up, real against sim trial by trial: 11 the sim delivers and the arm does not, 2 the other way
   (exact McNemar p = 0.022). Over all 48: 14 and 5 (p = 0.064).
 - Between the policies on the arm nothing can be told: 2 of 5 to 4 of 7 studs up.
+- Note of 11 Dec (E35): one of T7's hollow-side-up successes (place 9) was the script's doing. T7 held
+  the block to the last tick and stood over the bowl; the home move opened the jaws. By the policy's
+  own release T7 has 5 of 7 hollow side up and 7 of 12 in all, the four policies 13 of 19 and 27 of 48.
 - Hollow side up the block was delivered more often than studs up (14 of 19 against 14 of 29, Fisher
   p = 0.13): it offers holds the studs-up block does not (below). T7's 8 of 12 are 6 of 7 hollow side
   up and 2 of 5 studs up.
@@ -3027,8 +3043,9 @@ anything else, such as the friction, bring it closer?
   12; the demonstrations: 4), a jaw comes down on the block, and the block is lifted by a corner and
   lost on the way.
 - **The ResNet-18 with the coordinate ignores it**: told 40 mm off, its plan moves by under 0.1 mm.
-- **Not run on the arm yet.** A mug stands on the mat inside the overhead picture (it was not there in
-  E33); the run waits for Daniel to take it away. The three vACT+ checkpoints are on the desktop.
+- **On the arm: E35**, run the same day once a mug had been taken off the mat (it stood inside the
+  overhead picture and was not there in E33). vACT+ 13 of 18 at six places, plain ACT 4 of 5, and the
+  same cause.
 - **Friction makes no difference in the sim**: T10 seed 3 delivers 41 to 45 of 49 with the block's
   friction on the mat and in the jaws each scaled from a quarter to double.
 
@@ -3196,11 +3213,11 @@ python tools/analysis/model_grid.py --plot outputs/sim_t12/e34_model_grid.png   
 
 **Not done / open.**
 
-- **The run on the arm.** Planned: the three vACT+ runs and T10 seed 3 as the same-session control at
-  the twelve places of E30, hands-free. The checkpoints are on the desktop
+- **The run on the arm is E35**: the three vACT+ runs and T10 seed 3 as the same-session control,
+  hands-free, at the first six of E30's twelve places. The checkpoints are on the desktop
   (`outputs/train/real_sim_twin_turned_v0_b8_T14_vit_coord_s1`, `_s2`, `_s3`, checksums equal); a
   12-step vACT+ checkpoint was run dry on the real cameras before (it loads, takes `target_xy`, and
-  its first look takes 94 ms against 9 ms for the ResNet). Waiting for the mug to leave the mat.
+  its first look takes 94 ms against 9 ms for the ResNet).
 - **What would give the ViT the block's turn** was not tried. Candidates, each a change to the paper's
   model or recipe and so Daniel's to choose: a larger input than 224 x 224 (the position embeddings
   interpolated; four times the tokens at 448), the pictures cropped to the workspace before the
@@ -3213,5 +3230,163 @@ python tools/analysis/model_grid.py --plot outputs/sim_t12/e34_model_grid.png   
 - The desktop wants a reboot: an unattended upgrade on 11 Dec at 06:09 replaced the NVIDIA libraries
   (595.99 to 595.112) and `nvidia-smi` reports a driver/library mismatch. CUDA in the venv still works
   (checked with a real operation). Not rebooted.
-- State at the end: follower parked, torque off; drivers and cameras running; no relay, policy,
-  expert or sim running on the desktop.
+- State at the end of the sim work: follower parked, torque off; drivers and cameras running; no
+  relay, policy, expert or sim running on the desktop. The arm run and its end state: E35.
+
+## E35. vACT+ on the real arm, hands-free: 13 of 18 at six places, plain ACT 4 of 5; the sim at the same spots (11 Dec 2026, 12:44-13:46)
+
+**Asked.** The arm run of E34 (Daniel, 11 Dec: "We can also do a run in the real too"): the three vACT+
+training runs on the real arm, with plain ACT in the same session as the control.
+
+**Answer.**
+
+- **vACT+ put the block in the bowl in 13 of 18 trials** (the three training runs 6, 4 and 3 of 6);
+  plain ACT (T10 seed 3) in 4 of 5. Half of the planned run: it stopped after six of the twelve
+  places, when the block had ended up out of the arm's reach (below).
+- One of the 13 was let go by the script and not by the policy (run 1 at place 1: it missed, took the
+  block at its second try and stood over the bowl with it at the last tick). By the policy's own
+  release: 12 of 18.
+- **The arm shows what the sim showed (E34).** vACT+ goes to the place it is told, and fast: the jaws
+  first close after 4.0 s with the block 17 mm to their side (plain ACT in this session: 7.4 s and
+  28 mm). The jaws' turn does not follow the block: a median 29 deg off square, 8 of 17 first closings
+  over 30 deg (plain ACT here 13 deg and none of 5; the demonstrations 4 deg).
+- **The turn decides every trial.** Under 55 deg off square 13 of 13 delivered; over 55 deg none of 4
+  (Fisher, p = 0.0004). The fifth failure shut its jaws on the block's 64 mm length. Every first
+  closing that held the block delivered it (12 of 12).
+- **The sim at the same spots gives the same rate and not the same trials.** With the block where it
+  lay in each real trial the same checkpoints deliver 10 of 18 in the sim (the three runs at all 23
+  spots: 40 of 69). Outcomes agree in 9 of the 18 trials, and the jaws close at a heading a median
+  35 deg from the sim's, always to the same side (plain ACT: 14 deg, to either side, 5 trials).
+- **After delivering, vACT+ starts again and reaches for the place it was told**, where nothing lies
+  any more: all 12 trials that delivered at the first hold went out again, and 8 of them had shut the
+  jaws there a second time within the 15 s. In the sim (E34's reset-area trials) it does so in 69 of 70 delivered trials; plain
+  ACT in 1 of 166, the ResNet-18 with the coordinate in 3 of 123, the ViT without it in 7 of 24.
+- The ViT does not disturb the command stream: commands leave every 33 ms, 44 ms at a look (plain
+  ACT 41 ms), 56 ms at most.
+
+Figure: `outputs/sim_t12/e34v/e35_real_run.png` (`plot_e35.py` beside it; table of all trials
+`e35_pairs.csv`).
+
+**The run.** `tools/policy_eval_places.sh` as E30 (the expert puts the block at each place, the policy
+has 450 ticks at 30 Hz, one look per 100 actions, scoring from the overhead picture with the arm at
+home), tag `e34v`. The first six of E30's twelve places; per place T10 seed 3 and the three vACT+
+runs, their order alternating. vACT+ is told the block's place as the detector saw it just before the
+trial (`target_xy`; log: "coordinate token: block at 0.282, 0.017 m -> [0.138, 0.052]"). 24 trials in
+62 minutes. Before the start: a fresh overhead picture against E33's (the mug gone, mat clear, block
+studs up, follower parked).
+
+In brackets: degrees off square at the first closing at the block.
+
+| place: where the block lay (x, y m; turn deg) | plain ACT (T10 seed 3) | vACT+ run 1 | run 2 | run 3 | sim, same spots (plain, runs 1, 2, 3) |
+|---|---|---|---|---|---|
+| 1: 0.27 to 0.28, 0.02; 18 to 21 | yes (13) | yes, let go by the script (19, on nothing; took it at the second try) | yes (52) | no (72) | yes, yes, yes, yes |
+| 2: 0.17 to 0.19, 0.17 to 0.18; -26 to -33 | yes (7, on nothing; took it at the second try) | yes (45) | no (67) | no (68) | yes, no, no, no |
+| 3: 0.25, 0.13 to 0.14; 11 to 14 | yes (11) | yes (24) | yes (3) | yes (32) | yes, yes, yes, no |
+| 4: 0.18 to 0.20, 0.17 to 0.18; 13 to 17 | no (22; block hollow side up) | yes (10) | yes (6) | yes (22; held by the thin side) | yes, no, no, yes |
+| 5: 0.25 to 0.28, 0.05; -1 to -5 | yes (13) | yes (5) | yes (29) | yes (12) | yes, yes, no, yes |
+| 6: 0.27 to 0.28, 0.03 to 0.05; 44 to 50 | no block (see below) | yes (48) | no (90) | no (jaws shut on the block's length at the last tick) | -, no, yes, yes |
+| in the bowl | 4 of 5 | 6 of 6 | 4 of 6 | 3 of 6 | 5 of 5; 3, 3, 4 of 6 |
+
+- Block face (not controlled, E29): vACT+ studs up 4 of 8, hollow side up 9 of 10. Four of its five
+  failures were studs up; all five lay across the jaws. Too few trials to separate face from turn.
+- T10 seed 3 in E30: 8 of 12 at the twelve places. Here 4 of 5: the control behaves as before.
+
+**The first closing at the block, arm against sim at the same spots** (`closing_points.py real` and
+`sim`, medians; the sim trial is the same checkpoint with the block where the detector saw it).
+
+| | vACT+ on the arm (17 closings in 18 trials) | vACT+ in the sim (18) | plain ACT on the arm (5) | plain ACT in the sim (5) | the 49 demonstrations |
+|---|---|---|---|---|---|
+| time of the first closing (s) | 4.0 | 3.7 | 7.4 | 3.8 | 4.3 |
+| block to the side of the jaws (mm) | 16.9 | 16.6 | 28.4 | 6.7 | 5.7 |
+| turn off square (deg) | 29.0 | 35.9 | 12.7 | 4.2 | 4.3 |
+| turn over 30 deg | 8 | 10 | 0 | 0 | 0 |
+| the closing held the block | 12 of 18 | 16 of 18 | 3 of 5 | 5 of 5 | 49 |
+| delivered | 13 | 10 | 4 | 5 | |
+
+- vACT+ on the arm by the turn of its first closing: 0 to 35 deg 10 of 10 delivered, 35 to 55 deg 3 of
+  3, over 55 deg 0 of 4. In the sim at the same spots: 8 of 9, 2 of 5, 0 of 4. Between 35 and 55 deg
+  the real jaws took every block and the sim's fewer; 3 and 5 trials do not settle it.
+- The jaws' heading follows the place and not the block. On the arm by place (the heading square to
+  the block in brackets): place 1 89, 57, 36 deg (108); place 2 108, 123, 127 (60); place 3 107, 136,
+  127 (104); place 4 128, 112, 111 (105); place 5 93, 56, 77 (87); place 6 92, 50 (137). Places 3, 4
+  and 5 happen to suit, place 2 does not.
+- Arm against sim, the same checkpoint at the same spot: vACT+'s jaws close at a heading 5 to 73 deg
+  smaller on the arm (median 35 deg, all 17 the same way); plain ACT's -14 to +25 deg (5 trials). The
+  jaws' turn is the part of vACT+'s motion the coordinate does not fix, and there the real pictures
+  and the sim's lead the ViT to different motions. Outcomes: both delivered 7, arm only 6, sim only 3,
+  neither 2 (exact test on the 9 that differ: p = 0.51).
+- Why 13 of 18 here against 23 of 49 in the sim's reset area: there the block's turn is drawn at
+  random (first closings a median 44 deg off, 66 % over 30 deg); at these six places 9 of 17 lay within
+  30 deg of the jaws.
+
+**vACT+ does the task twice.** Its first cycle is over after about 8 s (plain ACT's first closing
+alone comes at 5 to 12 s here), the arm is back at the rest pose, and the next look starts the task
+again: the arm goes to the told place and shuts its jaws there.
+
+- On the arm: all 12 trials that delivered at the first hold left the rest pose again at 9 to 11 s
+  and reached out with the jaws opening (joint logs); 8 of them had shut the jaws on nothing at the
+  place before the 15 s were over. After a miss the second try comes too late: run 1 at place 1 held the block over the bowl at the last tick, run 3 at place 1 held it
+  at the place (scored a failure), run 3 at place 6 had just shut its jaws on it.
+- In the sim (E34's reset-area trajectories; the jaw pads back within 4 cm of where the block had
+  lain and under 5 cm, after the block has left): vACT+ 19 of 19, 24 of 25 and 26 of 26 delivered
+  trials, at a median 12 s; plain ACT 1 of 166; T16 3 of 123; T15 7 of 24.
+- So with the coordinate the ViT model acts on the place alone: it does not need to see a block there.
+  My reading. For the two-block experiment this is what the coordinate is for (which block), and it
+  also means the trial has to stop when the block is in the bowl, or the second reach will disturb
+  whatever lies at the place.
+
+**Timing.** Inference at the first look 90 to 93 ms (plain ACT 154 to 157 ms; both include the first
+call). Gaps between commands (`p*_joints.csv`): vACT+ median 33 ms, 99th percentile 44 ms, largest
+56 ms over 7,683 commands; plain ACT 33, 41 and 54 ms over 2,644. The four later looks of a trial
+each show as one gap of 44 ms (41 ms).
+
+**How the run ended, and what was changed.**
+
+- Run 3 at place 6 missed, came back, and at the last tick was shutting its jaws on the block the long
+  way (command -0.18 rad, reading 0.50 rad: the block's 64 mm between the jaws). The script's home
+  move opens the jaws before it leaves, to 0.5 rad, which did not let go of a block that holds them at
+  0.50. The block rode home in the jaws, stayed there through plain ACT's trial at place 6 (its
+  gripper read 0.49 rad throughout; the trial is left out), and fell out when the arm looked around
+  for it with the wrist camera: it lies on the mat at about x 0.50, y -0.14 m, 0.48 m from the base,
+  below the lower edge of the overhead picture and out of reach.
+- `tools/look_around.py --home` now opens the jaws to 0.95 rad (as wide as the policies and the
+  demonstrations open them) for 1.2 s before the arm leaves. Tried on the arm with nothing in the
+  jaws: reading 0.949 rad, then home.
+- `tools/policy_eval_places.sh` writes `held_end` to `trials.csv`: the gripper's reading if the jaws
+  held something when the policy stopped (the reading stays more than 0.045 rad above the last
+  command), else empty. The arm lets go where it stands, so a block held over the bowl at the last
+  tick still counts as delivered; such a success is now marked. On this run's logs the rule marks
+  exactly the three trials named above and plain ACT's at place 6.
+- **The same rule on the joint logs of the earlier runs** (E30's 48 trials, E31's 36, E32's 36, E33's
+  6): one more trial ended with a hold, and it was scored a success. T7 at place 9 in E30 (block
+  hollow side up) took the block at 5 s and never let go: over the bowl at 6.5 s, back at the rest
+  pose with it at 10 s, out again, and over the bowl side with it at the last tick (reading 0.14 rad
+  against a command of 0.09), where the script's opening dropped it in. By the policies' own release
+  E30 reads: T7 7 of 12 (hollow side up 5 of 7), all four policies 27 of 48 (hollow side up 13 of
+  19); studs up unchanged at 14 of 29. E28 and E29 have no joint logs; one success of E29 (T8 at
+  place 5) ended with the gripper at 0.054 rad, where a hold by a rim or the thin side reads 0.05 to
+  0.06: not resolvable.
+
+**How.**
+
+```
+# desktop, hands-free (wrapper ~/claude-scratch/places_run.sh; places 1 to 12 of E30, stopped after 6)
+tools/policy_eval_places.sh e34v "<the twelve places>" T10s3=<T10_s3/final> T14s1=<T14_vit_coord_s1/final> T14s2=... T14s3=...
+# run directory places_eval_e34v_20261211_124447, copied to outputs/sim_t12/e34v/ (git-ignored; run.log beside it)
+python tools/analysis/closing_points.py real outputs/sim_t12/e34v --out outputs/sim_t12/closings
+# the sim with the block where it lay in each placed trial (23 spots, trials.csv order), per checkpoint
+python tools/sim_policy_eval.py <ckpt> --look bench --max-velocity 1.5 --max-lag 0.2 --at "<x,y,yaw;...>" \
+  --csv outputs/sim_t12/<tag>_e34vspots.csv --traj outputs/sim_t12/<tag>_e34vspots.npz
+python tools/analysis/closing_points.py sim outputs/sim_t12/<tag>_e34vspots.npz e34vspots_<tag> --out outputs/sim_t12/closings
+python outputs/sim_t12/e34v/plot_e35.py      # every number above, e35_pairs.csv, the figure
+```
+
+**Not done / open.**
+
+- **Places 7 to 12** (24 trials) and plain ACT at place 6. They need the block back on the mat by
+  hand. 18 trials leave vACT+'s rate between about 47 and 90 % (95 %).
+- The second reach was not looked for in plain ACT's earlier real runs.
+- What would give the ViT the block's turn (E34's open point) stands as it was; the arm confirms that
+  this is what vACT+ lacks here.
+- State at the end: follower parked, torque off, jaws open at 0.5 rad; drivers and cameras running;
+  no relay, policy, expert or sim running on the desktop; the block on the mat out of reach (above).

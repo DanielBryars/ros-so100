@@ -19,6 +19,9 @@
 #   -> teleop relay on (the follower goes to the leader's rest pose) -> a still block on the table
 #   -> relay off -> policy for 450 ticks (told where the block was just seen, target_xy: only a checkpoint with the coordinate token uses it), filmed from overhead (<prefix>_trial.mp4), joint readings and commands logged (<prefix>_joints.csv) -> arm home
 #   -> overhead scoring as policy_eval_teleop.sh.
+# held_end in trials.csv: the gripper's reading if the jaws still held something when the policy stopped (empty: nothing).
+# The arm lets go where it stands before it goes home, so a block held over the bowl at the last tick counts as
+# delivered: count a success with held_end set apart.
 # Which face of the block is up is read from the overhead picture (perception.block_face) and written to
 # trials.csv and placements.csv: the reset keeps whichever face is up, a policy's drop into the bowl turns
 # the block over about half the time, and the demonstrations show studs (47 of 49; E29: 16 of 29 trials
@@ -47,7 +50,7 @@ CSV=$OUT/trials.csv; TOL_MM=${TOL_MM:-30}
 PTOL=0.0; [ "${CORRECT:-0}" = 1 ] && PTOL=$(awk -v t="$TOL_MM" 'BEGIN{printf "%.4f", 0.8*t/1000}')      # the expert corrects to a little inside the tolerance
 WIDE="0.0,0.44,-0.36,0.35"      # the mat in the overhead picture, from the base outward (x0,x1,y0,y1)
 [ -f "$OUT/placements.csv" ] || echo "place,policy,go,how,target_x,target_y,target_yaw_deg,put_downs,block_x,block_y,block_yaw_deg,miss_mm,face_up" > "$OUT/placements.csv"
-[ -f "$CSV" ] || echo "place,policy,target_x,target_y,target_yaw_deg,placed,block_x,block_y,block_yaw_deg,after_on_table,in_bowl_px_before,in_bowl_px_after,ticks,face_up,success" > "$CSV"
+[ -f "$CSV" ] || echo "place,policy,target_x,target_y,target_yaw_deg,placed,block_x,block_y,block_yaw_deg,after_on_table,in_bowl_px_before,in_bowl_px_after,ticks,face_up,held_end,success" > "$CSV"
 say() { for w in "$@"; do pw-play "$HOME/.cache/so100_cues/$w.wav" 2>/dev/null; done; }
 grab() { (cd ~/claude-scratch && timeout 20 python3 grab_frame.py /overhead_cam/image_raw "$1" > /dev/null 2>&1); }
 score() {      # picture [workspace x0,x1,y0,y1] -> block x, y, yaw on the table (- if none), the bright pixels in the bowl, and the face that is up (studs | hollow | side | unclear)
@@ -150,7 +153,7 @@ for P in "${PL[@]}"; do
     relay_on; sleep 2      # the leader's rest pose, where the demonstrations start
     if ! still_block "${pre}_before.png"; then
       if [ "${INB:-0}" -ge 1000 ]; then
-        echo "   the block is still in the bowl: $name at place $pi skipped"; echo "$pi,$name,$tx,$ty,$tyaw,0,,,,,,,,," >> "$CSV"; continue
+        echo "   the block is still in the bowl: $name at place $pi skipped"; echo "$pi,$name,$tx,$ty,$tyaw,0,,,,,,,,,," >> "$CSV"; continue
       fi
       echo "   block found neither on the table nor in the bowl: stopping"; say "i cannot see the block"; break 2
     fi
@@ -172,12 +175,16 @@ for P in "${PL[@]}"; do
     pkill -TERM -f "so100_lerobot.policy_node"; sleep 2      # the film runs on a moment: where the block comes to rest
     kill $pol 2>/dev/null      # a replay ends by itself; nothing may still be sending when the arm goes home
     kill $vid $jl $wv 2>/dev/null; wait $vid $jl $wv 2>/dev/null; vid=""; jl=""
+    # The jaws when the trial stops: a reading that stays above the last command is a hold (a rim or the thin side 0.03 to
+    # 0.08 rad, across the block about 0.12, along its 64 mm about 0.50). home opens the jaws where they stand, so a
+    # block held over the bowl falls into it after the trial: success as before, held_end tells (11 Dec)
+    held=$(awk -F, '$2=="cmd"{c=$8} $2=="state"{s=$8} END{if (c!="" && s!="" && s-c>0.045) printf "%.3f", s}' "${pre}_joints.csv" 2>/dev/null)
     home      # scored with the arm out of the way: at the rest pose the gripper hides a block lying under it, and the relay shut the jaws on one (10 Dec)
     look "${pre}_after.png"
     on_table=$([ "$BX" = "-" ] && echo 0 || echo 1); gain=$(( ${INB:-0} - ${inb0:-0} ))
     if [ "$on_table" = 0 ] && [ "$gain" -ge 300 ]; then ok=1; else ok=0; fi
-    echo "$pi,$name,$tx,$ty,$tyaw,$placed,$bx,$by,$byaw,$on_table,$inb0,${INB:-0},${ticks:-},$bface,$ok" >> "$CSV"
-    echo "   $name at place $pi: $([ $ok = 1 ] && echo SUCCESS || echo FAIL)  after: $BX $BY $BYAW $INB  ticks ${ticks:-none}"
+    echo "$pi,$name,$tx,$ty,$tyaw,$placed,$bx,$by,$byaw,$on_table,$inb0,${INB:-0},${ticks:-},$bface,$held,$ok" >> "$CSV"
+    echo "   $name at place $pi: $([ $ok = 1 ] && echo SUCCESS || echo FAIL)  after: $BX $BY $BYAW $INB  ticks ${ticks:-none}${held:+  jaws holding at the end ($held rad): let go by the script}"
   done
 done
 say "all done"
