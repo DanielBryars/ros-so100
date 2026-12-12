@@ -10,7 +10,7 @@ Conventions: datasets are LeRobot v3 under `~/.cache/huggingface/lerobot/danbhf/
 `outputs/train/<run>/` next to the repo that trained them; every checkpoint carries
 `training_metadata.json` (dataset, cameras, units, commit, command).
 
-## Where we are and what comes next (11 Dec 2026)
+## Where we are and what comes next (12 Dec 2026)
 
 This section is rewritten as the work moves on; the entries below it are the record.
 
@@ -127,7 +127,7 @@ recipe, three training runs per model; figures `outputs/sim_t12/e34_model_grid.p
 | plain ACT (T10): ResNet-18 | 44 | 42 | 31 | 12 deg | |
 | T16: ResNet-18 + coordinate token | 43 | 41 | 31 | 11 deg | no (0 mm of 40) |
 | T15: ViT-B/16 | 19 | 8 | 7 | 38 deg | |
-| T14 = vACT+: ViT-B/16 + coordinate token | 25 | 23 | 26 | 44 deg | yes (34 to 42 mm of 40) |
+| T14 = vACT+: ViT-B/16 + coordinate token | 26 | 24 | 27 | 43 deg | yes (34 to 42 mm of 40) |
 
 - **vACT+ as the paper has it delivers about half of what plain ACT does here.** The ViT backbone does
   not read the block from the pictures (640 x 480 squeezed to 224 x 224: the block is 19 x 13 px, one
@@ -148,7 +148,10 @@ recipe, three training runs per model; figures `outputs/sim_t12/e34_model_grid.p
   the delivery.
 - The arm run is half done: places 7 to 12 wait for the block, which ended out of reach and has to be
   put back by hand. The evaluation now lets go of a block held the long way and marks a trial that
-  ends with the block still in the jaws (`held_end`; one success of E30 was such a trial).
+  ends with the block still in the jaws (`held_end`; one success of E30 was such a trial). Taken up
+  again on 12 Dec, it stopped after three trials at place 7 (vACT+ run 2 delivered, run 3 did not):
+  plain ACT lifted the block without holding it and flung it off the mat. The block has left the mat
+  in both sessions; a rim round the mat is Daniel's to decide.
 - The sim's result does not hang on the scene's friction (41 to 45 of 49 over a factor of eight).
 - **Open:** how the ViT gets the block's turn (larger input, cropped pictures, the angle told with the
   place, more data; Daniel's to choose), or whether the coordinate goes on the ResNet-18 instead, where
@@ -165,46 +168,49 @@ picked. Which block is meant is given only by its place.
 | plain ACT (T10) | 40 % | 40 % (told nothing: equal by construction) | 32 |
 | T16: ResNet-18 + coordinate | 42 % | 41 % | 26 |
 | T15: ViT-B/16 | 22 % | 22 % | 13 |
-| T14 = vACT+ | 74 % | 0 % (217 of 217 picks the meant block) | 41 |
+| T14 = vACT+ | 76 % | 0 % (224 of 224 picks the meant block) | 42 |
 
 - **vACT+ takes the block it is told, never the other, without ever having seen two blocks.** Plain ACT
   takes whichever the layout favours (the one at larger y in 107 of 127 deliveries). What vACT+ loses
   is grasps, as with one block: the jaws do not turn to the block.
 - This differs from the paper, whose one-block model ignored the coordinate. Here the ViT cannot read
   the block from its pictures (E34), so the coordinate is all it has.
-- One block on a 5 x 5 grid: vACT+ picks up 61 % and comes within 6 cm in 95 % (the paper: 68 and 97 %);
+- One block on a 5 x 5 grid: vACT+ picks up 62 % and comes within 6 cm in 95 % (the paper: 68 and 97 %);
   plain ACT 58 and 85 %. Outside the demonstrated places vACT+ 41 %, plain ACT 27 %.
 - **Not done: the models trained on two blocks, which is the paper's experiment proper.** Thirty runs
   (plain ACT, vACT+, the other two cells of the backbone x coordinate table, instruction, marker, one
   camera, sim data only; three seeds each) were stopped by Modal part-way on 11 Dec at 21:15 ("workspace
   is disabled": the credits were used up); their checkpoints at 20,000 to 60,000 of 80,000 steps are now
   on this machine, checked, and the runs are finished here (Next, 1).
-- **One model above was measured from a damaged file (found 12 Dec, E36).** `modal volume get` now and
-  then leaves a stretch of zeros in a file it brings here, without an error. It did so in the weights
-  of vACT+ seed 1 (T14, fetched 11 Dec 10:52): 47 % of one layer's weights in the ViT were zero in
-  every result of that run in E34, E35 (run 1 on the arm) and E36. The intact file scores the same on
-  held-out frames (4.75 deg, the damaged one 4.74), so the change is likely small, but that run's
-  closed-loop numbers are to be measured again (Next, 2). The other 31 finished runs on the volume are
-  byte for byte what a second download gives.
+- **One model above had been measured from a damaged file (found 12 Dec, E36) and is measured again.**
+  `modal volume get` now and then leaves a stretch of zeros in a file it brings here, without an
+  error. It did so in the weights of vACT+ seed 1 (T14, fetched 11 Dec 10:52): 47 % of one layer's
+  weights in the ViT were zero. With the intact file that run delivers 21 of 49 in the reset area (19
+  with the damaged one) and 37 of 98 with two blocks (34), never the wrong block; the tables above
+  carry the intact numbers and no conclusion changes. Only E35's run 1 on the arm (6 of 6) still
+  stands on the damaged file. The other 31 finished runs on the volume are byte for byte what a second
+  download gives.
 
 **Next.**
 
-1. Finish the 30 two-block runs on this machine (Daniel, 12 Dec: the Modal credits are used up; he
-   restarts the machine first). `bash outputs/two_block/local_train.sh` decodes the frames (112 GB on
-   D:), checks them and trains from the checkpoints, plain ACT and vACT+ first. 1,430,000 steps are
-   left: 30 hours one run after another at the H100's speeds, 48 hours at the one speed measured on this
-   card (E8b); to be measured on the first run. Plain ACT and vACT+: the first 5 to 8 hours.
-2. Measure vACT+ seed 1 again with its intact weights: E34's 49 places, E36's two-block set, block B
-   alone and the grid (the old result files set aside); on the arm when the second half of E35 is run.
-   The desktop's copy is the damaged one (E34: checksums equal) and has to be replaced.
+1. Finish the 30 two-block runs on this machine (the Modal credits are used up). Running since 12 Dec
+   14:13, two at a time, plain ACT first, then vACT+ (`bash outputs/two_block/local_train.sh`; it can
+   be stopped and started again). 1,430,000 steps were left at the start. The card is the limit: plain
+   ACT trains at 13 to 14 steps a second in all (the H100: 21), about 6 hours for the ResNet-18 runs;
+   the ViT runs are estimated at 27 hours and are to be measured when the first one starts. TF32 for
+   matrix products, which lerobot's own trainer uses and ours does not, would take a third off the
+   ViT runs: for Daniel to decide (E36, 12 Dec afternoon).
+2. vACT+ seed 1 with its intact weights on the arm, with the rest of E35 (the block has to be put back
+   on the mat by hand first; it lies behind the arm's base).
 3. Score every finished run: 100 two-block scenes, each block alone, the grid, and the paper's probes
    (place told off or coarse, red block, blocks 4 to 15 cm apart, three blocks, the instruction in other
    words): `outputs/two_block/score_all.sh`, about 58,000 trials, about 9 hours with 8 evaluators at
-   once at the rate of 11 Dec.
+   once at the rate of 11 Dec. Running beside the training for the one-block checkpoints since 12 Dec
+   14:35; to be started again as runs finish.
 4. Then the real arm: a second block on the bench, the detector finding both, two-block demonstrations
    or the sim-trained models tried as they are. To be agreed with Daniel first.
 5. Still open from E34 and E35: how the ViT gets the block's turn (it is what vACT+ loses blocks to),
-   and the second half of the one-block arm run (places 7 to 12; the block has to be put back by hand).
+   and the second half of the one-block arm run (place 7 from vACT+ run 1 on, to place 12).
 6. For Daniel: the paper's "Tier A" (training at two fixed places), the moved bowl and the moved
    overhead camera have no counterpart here as the pipeline stands (E36).
 
@@ -3051,9 +3057,12 @@ where they agree).
 
 ## E34. The paper's model on the baseline's data: ViT-B/16 backbone and coordinate token, each alone and together, in the sim; friction sensitivity (11 Dec 2026)
 
-**Note, 12 Dec.** vACT+ seed 1 (T14 seed 1) was run from a damaged copy of its weights in everything
-below: 47 % of one ViT layer's weights were zero, left so by the download from Modal (E36, 12 Dec).
-Seeds 2 and 3 and every other run here are intact. Seed 1's rows are to be measured again.
+**Note, 12 Dec.** vACT+ seed 1 (T14 seed 1) was first run from a damaged copy of its weights: 47 % of
+one ViT layer's weights were zero, left so by the download from Modal (E36, 12 Dec). It was measured
+again on 12 Dec with the intact file, and **every number of vACT+ below is the intact one**; what the
+damaged file gave stands in E36 (12 Dec, "vACT+ seed 1 again") and in `outputs/sim_t12/damaged_T14s1/`.
+Seeds 2 and 3 and every other run here were intact throughout. Nothing in the answer changes: seed 1
+delivers 21 of 49 in the reset area in place of 19.
 
 **Asked.** Daniel, 11 Dec: train the new model design (vACT+: ViT-B/16 in place of the ResNet-18, and
 the block's place as a coordinate token) on the same dataset as the baseline, score it at the same sim
@@ -3062,14 +3071,14 @@ anything else, such as the friction, bring it closer?
 
 **Answer.**
 
-- **In the sim vACT+ delivers about half of what plain ACT does**: 23 of 49 in the reset area against
+- **In the sim vACT+ delivers about half of what plain ACT does**: 24 of 49 in the reset area against
   42, in each of three training runs. The ViT backbone without the coordinate delivers 8; the ResNet-18
   with the coordinate 41, the same as plain ACT.
 - **The cause is located.** The ViT models do not read the block from the pictures. Without the
   coordinate they close the jaws with the block a median 36 mm to their side and at a turn no better
   than chance. The coordinate gives vACT+ the place, and it goes by it entirely (told the block lies
   40 mm from where it does, its first plan ends 34 to 42 mm that way). The coordinate does not carry
-  the block's turn: vACT+ closes at a median 44 deg off square (a turn taken at random: 45; plain ACT:
+  the block's turn: vACT+ closes at a median 43 deg off square (a turn taken at random: 45; plain ACT:
   12; the demonstrations: 4), a jaw comes down on the block, and the block is lifted by a corner and
   lost on the way.
 - **The ResNet-18 with the coordinate ignores it**: told 40 mm off, its plan moves by under 0.1 mm.
@@ -3114,16 +3123,16 @@ one look per 100 actions; the same 49 places per set for every model.
 | plain ACT (T10) | 45, 41, 45 (43.7) | 43, 44, 42 (43.0) | 42, 43, 37, 44 (41.5) | 32, 27, 29, 37 (31.2) |
 | T16: ResNet-18 + coordinate | 44, 40, 44 (42.7) | 46, 39, 40 (41.7) | 41, 41, 41 (41.0) | 29, 25, 38 (30.7) |
 | T15: ViT-B/16 | 18, 21, 17 (18.7) | 21, 16, 14 (17.0) | 13, 4, 7 (8.0) | 5, 9, 6 (6.7) |
-| T14: vACT+ | 21, 32, 23 (25.3) | 21, 28, 20 (23.0) | 19, 25, 26 (23.3) | 28, 26, 24 (26.0) |
+| T14: vACT+ | 24, 32, 23 (26.3) | 27, 28, 20 (25.0) | 21, 25, 26 (24.0) | 31, 26, 24 (27.0) |
 
 - Place by place against plain ACT (the share of runs delivering at each place, Wilcoxon): T16 no
   different in any set (p 0.34 to 0.73); T15 lower at 40 to 46 of the 49 places and higher at 1 to 4
-  (p under 1e-7); vACT+ lower at 28 to 33 and higher at 1 to 7 in the first three sets (p under 1e-5),
-  and in the strip by the bowl lower at 25 and higher at 16 (p = 0.03).
-- vACT+ scores the same everywhere (23 to 26), the strip by the bowl included, where plain ACT is
+  (p under 1e-7); vACT+ lower at 26 to 36 and higher at 1 to 5 in the first three sets (p under 1e-5),
+  and in the strip by the bowl lower at 24 and higher at 17 (p = 0.06).
+- vACT+ scores the same everywhere (24 to 27), the strip by the bowl included, where plain ACT is
   weakest: with the place given, where the block lies no longer matters.
-- Lifted, reset area (mean of 49): plain ACT 46.5, T16 46.7, T15 17.7, vACT+ 42.3. vACT+ lifts nearly
-  as many blocks as plain ACT and loses 19 of them before the bowl.
+- Lifted, reset area (mean of 49): plain ACT 46.5, T16 46.7, T15 17.7, vACT+ 43.7. vACT+ lifts nearly
+  as many blocks as plain ACT and loses 20 of them before the bowl.
 - Plain ACT's first run had no reset-area score (E27 gave three runs: 43, 37, 44). All four were run
   again here with the paths kept: 42, and 43, 37, 44 again, block for block.
 
@@ -3136,16 +3145,17 @@ first closing of each trial; all runs of a model together, per run in brackets).
 | plain ACT (T10) | 195 of 196 | 176 | 12.0 (11, 15, 14, 9) | 39 (20 %) | 9.6 (11, 10, 7, 10) |
 | T16: ResNet-18 + coordinate | 143 of 147 | 128 | 11.4 (11, 12, 10) | 30 (21 %) | 9.4 (9, 7, 12) |
 | T15: ViT-B/16 | 96 of 147 | 37 | 37.7 (37, 39, 39) | 59 (61 %) | 36.2 (33, 42, 44) |
-| T14: vACT+ | 145 of 147 | 117 | 44.3 (46, 48, 37) | 95 (66 %) | 18.8 (22, 16, 18) |
+| T14: vACT+ | 143 of 147 | 119 | 42.9 (40, 48, 37) | 93 (65 %) | 18.9 (22, 16, 18) |
 
 - A turn taken at random has a median of 45 deg. Both ViT models are there; both ResNet models turn
   the jaws to the block.
-- The turn decides vACT+'s trials: delivered 24 deg, not delivered 57 deg (plain ACT: 10 and 41).
+- The turn decides vACT+'s trials: delivered 26 deg, not delivered 57 deg (plain ACT: 10 and 41).
 - In vACT+'s failing trials the jaw pads stay about 39 mm above the mat from tick 99 to tick 120,
   where its delivering trials and plain ACT's come down to 21 to 27 mm (medians over trials of the
   pads' height in `<tag>_area.npz`): a jaw stands on the block. The arm is a median of at most 2.5 deg
   from its command there, and the block has been pushed 15 to 20 mm before the jaws close (plain ACT:
-  9 mm).
+  9 mm). (Measured with seed 1's damaged run; the pads' height with its intact run is the same,
+  39 mm in the failing trials.)
 - T15 closes at the block at all in two trials of three.
 
 **Does a model go by the coordinate or by the pictures?** The reset area again with the place told
@@ -3155,7 +3165,7 @@ first plan, against the same trial told the truth (median over the 49 trials).
 | run | told 40 mm off in x: jaws moved by (x, y mm) | in the bowl | told 40 mm off in y: jaws moved by | in the bowl | in the bowl told the truth |
 |---|---|---|---|---|---|
 | T16 seeds 1, 2, 3 | 0.0, 0.0 (each) | 42, 41, 42 | 0.0, 0.0 (each) | 41, 42, 43 | 41, 41, 41 |
-| T14 seed 1 | +33.7, -4.3 | 2 | -6.3, +38.2 | 6 | 19 |
+| T14 seed 1 | +33.7, -5.0 | 2 | -6.1, +38.1 | 6 | 21 |
 | T14 seed 2 | +39.8, 0.0 | 0 | -5.7, +40.3 | 2 | 25 |
 | T14 seed 3 | +37.7, -0.5 | 2 | -7.5, +42.1 | 3 | 26 |
 
@@ -3174,7 +3184,7 @@ first plan, against the same trial told the truth (median over the 49 trials).
 | plain ACT (T10) | 10.8, 10.4, 10.3, 10.4 | 39, 24, 23, 21 | 4, 3, 3, 5 of 49 |
 | T16: ResNet-18 + coordinate | 9.9, 9.2, 9.8 | 22, 26, 28 | 3, 2, 4 |
 | T15: ViT-B/16 | 10.0, 10.8, 10.4 | 57, 70, 60 | 20, 9, 25 |
-| T14: vACT+ | 9.3, 10.0, 9.4 | 25, 18, 12 | 22, 26, 24 |
+| T14: vACT+ | 9.6, 10.0, 9.4 | 23, 18, 12 | 22, 26, 24 |
 
 - On real pictures the ViT without the coordinate misses the place as it does in the sim (57 to 70 mm
   against 21 to 39 mm for plain ACT); with the coordinate it ends as near the block as plain ACT or
@@ -3418,12 +3428,64 @@ python outputs/sim_t12/e34v/plot_e35.py      # every number above, e35_pairs.csv
 **Not done / open.**
 
 - **Places 7 to 12** (24 trials) and plain ACT at place 6. They need the block back on the mat by
-  hand. 18 trials leave vACT+'s rate between about 47 and 90 % (95 %).
+  hand. 18 trials leave vACT+'s rate between about 47 and 90 % (95 %). Started on 12 Dec and stopped
+  after three trials at place 7 (below); still open from vACT+ run 1 at place 7 on, and run 1 at
+  places 1 to 6 with its intact weights.
 - The second reach was not looked for in plain ACT's earlier real runs.
 - What would give the ViT the block's turn (E34's open point) stands as it was; the arm confirms that
   this is what vACT+ lacks here.
 - State at the end: follower parked, torque off, jaws open at 0.5 rad; drivers and cameras running;
   no relay, policy, expert or sim running on the desktop; the block on the mat out of reach (above).
+
+### E35, 12 Dec: the second half started; three trials at place 7, then plain ACT flung the block off the mat (14:17-14:27)
+
+Daniel had restarted the desktop and put the block back on the mat ("the area clear if you did need to
+drive the real robot").
+
+**Before the arm moved.**
+
+- vACT+ seed 1 on the desktop replaced by the intact weights (SHA-256 `0819f398e1ba`, the damaged copy
+  kept beside it as `model.safetensors.damaged`); all four checkpoints equal by SHA-256 to the verified
+  ones on the Windows machine. Desktop at commit `63b405c`.
+- Drivers and cameras started (the arms are found by their USB serial numbers, the wrist camera by its
+  USB port, the overhead colour device by its interface, so a restart cannot swap them): overhead
+  30.0 Hz, wrist 28 Hz, no "cannot open".
+- Fresh overhead picture against 11 Dec's pre-trial pictures: the bowl at (0.2608, -0.1824) m against
+  (0.2605 to 0.2612, -0.1824 to -0.1826); the picture 3 % brighter (mean of the mat patch 54.7, 58.1,
+  68.3 against 50.6 to 52.3, 55.7 to 57.2, 65.3 to 66.2, BGR); mat clear; the block on the mat studs
+  up at (0.247, 0.111). The leader at rest within 0.005 rad of where the follower stood at the first
+  tick of 11 Dec's first trial (gripper 0.017). The wrist picture at the parked pose is dark as on
+  11 Dec.
+
+**The run.** `FIRST=7 ~/claude-scratch/places_run.sh e35b "<the twelve places>" T10s3=... T14s1=...
+T14s2=... T14s3=...` (`policy_eval_places.sh` has `FIRST` and `LAST` now: only those places, with their
+numbers and the policies' order as in the whole run). Run directory
+`places_eval_e35b_20261212_141709`, copied to `outputs/sim_t12/e35b/`.
+
+| place 7 (0.264, 0.081, -68 deg) | block lay at | face | result | first closing (`closing_points.py real`) |
+|---|---|---|---|---|
+| vACT+ run 2 | 0.286, 0.079, -69 deg | studs | in the bowl | at 5.0 s on the block, 13 mm to the side, 70 deg off square, held (0.137 rad) |
+| vACT+ run 3 | 0.279, 0.090, -69 deg | hollow (one drop did not turn it) | no: block left at 0.239, 0.121 | at 5.2 s on nothing, 32 mm to the side, 90 deg off square |
+| plain ACT (T10 seed 3) | 0.275, 0.106, -72 deg | studs (on its side after the first drop, studs up after the second) | no: block flung off the mat | none found at the block; jaws shut on nothing at 5 s (-0.153 rad) |
+| vACT+ run 1 (intact weights) | | | not run | |
+
+- **How it ended.** Plain ACT shut its jaws at the block at 4 to 5 s and read -0.153 rad, shut on
+  nothing; the block left its place with the gripper all the same (film: under the gripper from 4.6 s,
+  not between the pads). When the arm swung to the bowl the block flew off (frames 77 and 80 of
+  `p7_T10s3_trial.mp4`, 6.4 and 6.7 s; contact sheet `p7_T10s3_flung_sheet.png`): up and out of the
+  overhead picture past the arm's base. It lies behind the base, off the mat.
+- The look-around with the wrist camera reported four places 0.9 to 1.4 m from the base, all false (a
+  keyboard and other bright things beside the bench, `p7_T14s1_lost/sheet.png`); the run stopped itself
+  ("the block is out of the overhead picture").
+- vACT+ run 2 delivered a block lying 70 deg off square to its jaws, above the 55 deg over which none
+  of 4 delivered on 11 Dec. One trial.
+- **Twice in two sessions the block has left the mat** (11 Dec: carried home along its length and
+  dropped out of reach; 12 Dec: flung in the swing), each time after fewer than 25 trials; E30 to E32
+  had run their 48, 36 and 36 trials to the end. A hands-free run of 24 trials cannot be counted on to
+  finish as the bench is. A rim round the mat would keep the block in reach; that is a change to the bench and Daniel's to
+  decide.
+- State at the end: follower parked, torque off, jaws shut; drivers and cameras running; no relay,
+  policy or expert running; the block off the mat behind the arm's base.
 
 ## E36. Two identical blocks in the sim: the one-block models in front of two; the paper's experiments set up, their training stopped part-way (11 Dec 2026, afternoon to 21:30; 12 Dec: the checkpoints brought here, a download fault found)
 
@@ -3446,14 +3508,14 @@ below is the paper's main experiment yet.
 | plain ACT (T10, 4 runs) | nothing | 39.8 % (42, 42, 37, 39) | 39.8 % | 20.4 % | 31.8 of 98 (34, 31, 32, 30) | 31.8 |
 | T16: ResNet-18 + coordinate | the meant block's place | 41.5 % (42, 38, 45) | 40.5 % (40, 39, 43) | 18.0 % | 25.7 (22, 27, 28) | 25.0 (21, 24, 30) |
 | T15: ViT-B/16 | nothing | 21.8 % (23, 19, 22) | 21.8 % | 56.5 % | 12.7 (13, 12, 13) | 12.7 |
-| T14 = vACT+: ViT-B/16 + coordinate | the meant block's place | 73.8 % (68, 72, 81) | 0 % | 26.2 % | 40.7 (34, 46, 42) | 0 (0 of 294 trials) |
+| T14 = vACT+: ViT-B/16 + coordinate | the meant block's place | 76.2 % (76, 72, 81) | 0 % | 23.8 % | 41.7 (37, 46, 42) | 0 (0 of 294 trials) |
 
 A model that is told nothing sees the same thing whichever block is meant, so its one trial per scene
 counts for both meanings and its two pick columns are equal by construction.
 
-- **vACT+ takes the block it is told and never the other one**: 217 picks, 217 of them the meant block;
-  it touches the meant block first in 92 of 98 trials and lifts the other one in 1 of 294. It was never
-  shown two blocks. The other block is pushed more than 10 mm in 26 of 294 trials.
+- **vACT+ takes the block it is told and never the other one**: 224 picks, 224 of them the meant block;
+  it touches the meant block first in 93 of 98 trials and lifts the other one in 2 of 294. It was never
+  shown two blocks. The other block is pushed more than 10 mm in 25 of 294 trials.
 - **This is not what the paper found for its one-block model** (there the model trained on one block
   ignored the coordinate: the wrong block in 24 and 38 % of trials, n = 20, which is the paper's reason
   for training on scenes with two). Here the ViT does not read the block from the 224 x 224 pictures
@@ -3464,8 +3526,8 @@ counts for both meanings and its two pick columns are equal by construction.
 - **The ResNet-18 with the coordinate ignores it with two blocks as with one** (E34): 122 of its 241
   picks are the meant block. It pushes the other block in 185 of 294 trials.
 - **A second block on the mat costs each model something.** The meant block alone at the same 98 places
-  (controls): plain ACT 76.0 in the bowl (77, 73, 74, 80), T16 76.0, T15 16.7, vACT+ 45.0 (40, 44, 51).
-  With two blocks vACT+ delivers 40.7, and its losses are grasps, not choices: 20 % of its trials lift
+  (controls): plain ACT 76.0 in the bowl (77, 73, 74, 80), T16 76.0, T15 16.7, vACT+ 45.7 (42, 44, 51).
+  With two blocks vACT+ delivers 41.7, and its losses are grasps, not choices: 21 % of its trials lift
   the meant block and lose it on the way (the jaws do not turn to the block, E34 and E35).
 - By how far apart the blocks lie (90 to 421 mm) nothing changes for vACT+: no wrong block at any
   distance.
@@ -3479,15 +3541,15 @@ pickup: the block rises above 5 cm; approach: the jaw pads' midpoint comes withi
 | trained on one block | pickup | approach | in the bowl | pickup, trained region (12 cells) | pickup, the other 11 cells |
 |---|---|---|---|---|---|
 | plain ACT (T10, 4 runs) | 57.7 % (59, 58, 53, 62) | 84.9 % | 43.5 % | 86.4 % | 26.5 % |
-| vACT+ (T14, 3 runs) | 61.1 % (57, 65, 62) | 95.1 % | 30.0 % | 79.3 % | 41.2 % |
+| vACT+ (T14, 3 runs) | 62.0 % (59, 65, 62) | 95.0 % | 29.8 % | 81.0 % | 41.2 % |
 | T16, one run of three | 60.4 % | 89.6 % | 39.1 % | 89.6 % | 28.6 % |
 
 - The paper's vACT+ trained on continuous places: 67.9 % pickup and 97.3 % approach on its grid. vACT+
-  here: 61 % and 95 %. It reaches every cell but the far corner (x 0.34, y 0.28: 13 %). Plain ACT does
+  here: 62 % and 95 %. It reaches every cell but the far corner (x 0.34, y 0.28: 15 %). Plain ACT does
   not reach the two far cells at y 0.28 (25 and 0 %). Both pick up little in the column by the bowl
-  (y -0.06: plain ACT 5 to 36 %, vACT+ 5 to 17 % and 77 % at x 0.34).
+  (y -0.06: plain ACT 5 to 36 %, vACT+ 8 to 20 % and 70 % at x 0.34).
 - Outside the places the demonstrations cover vACT+ picks up more than plain ACT (41 against 27 %);
-  inside them less (79 against 86 %), and it delivers less everywhere (30 against 44 %): the lost
+  inside them less (81 against 86 %), and it delivers less everywhere (30 against 44 %): the lost
   grasps again.
 - T15 (three runs) and two runs of T16 were being scored when the queue was stopped; they are missing.
 - Figure: `outputs/two_block/e36_grid.png`. Trained region: the cells with at least five of the 233
@@ -3685,18 +3747,100 @@ a wrong frame count are each caught). The builder now flushes what it has writte
 `score_all.sh` runs the scoring lists, plain ACT and vACT+ first; the grid at 10 a cell with the place
 told exactly (`_grid10`, the baseline of the noise and snap runs) is in the lists now.
 
+### E36, 12 Dec afternoon: training started on this machine; vACT+ seed 1 again; how fast this card trains
+
+Daniel, after restarting the machine: "you can start training now". 43.9 GB of 63 GB free at the start.
+
+**The frames.** `local_train.sh` decoded the three sets to `D:\so100_frame_cache` in 18 minutes (60,862
+frames, 106 GB: 12,989 real, 10,457 and 37,416 two-block sim; 55 to 69 frames a second with 10
+workers), and `frame_cache.py check` found the 24 frames it decoded again in each set equal to the
+cache (largest pixel difference 0; state, action and episode equal).
+
+- **The builder is what ran the machine out of memory on 11 Dec.** Windows keeps the pages of a written
+  memory map in the writer's working set: 21 GB after 22 GB written, with 11 GB left free while six
+  evaluators ran beside it. Released by hand (`EmptyWorkingSet`), free memory went back to 27 GB at
+  once, and a watcher did the same every 15 s until the build ended (17 times). The builder now does
+  it itself after every flush (`drop_written_pages`; tried on a 1.3 GB map: working set 1.77 GB to
+  0.00, content unchanged). Commit `63b405c`.
+
+**vACT+ seed 1 again, intact weights** (`outputs/sim_t12/remeasure_T14s1.sh`; the results made from the
+damaged file are in `outputs/sim_t12/damaged_T14s1/` and `outputs/two_block/damaged_T14s1/`).
+
+- Two controls first, on seed 2, whose file was never damaged: its reset-area set and the 23 spots of
+  E35 came out byte for byte as on 10 and 11 Dec (CSV and trajectories). So the evaluator and the
+  machine are as they were, and the 23 spots rebuilt from the old result file are the same spots.
+
+| vACT+ seed 1 | intact weights | damaged weights |
+|---|---|---|
+| demonstrated places, in the bowl of 49 (lifted) | 24 (43) | 21 (36) |
+| near them (10 mm, 10 deg) | 27 (43) | 21 (40) |
+| reset area | 21 (43) | 19 (39) |
+| strip by the bowl | 31 (46) | 28 (43) |
+| reset area, told 40 mm off in x; in y | 2; 6 | 2; 6 |
+| the 23 spots of E35's arm trials | 13 (20) | 14 (19) |
+| two blocks, 98 trials: the told block in the bowl; the other | 37; 0 | 34; 0 |
+| block B alone, of 49 | 21 (39) | 21 (39) |
+| grid, of 460 (lifted) | 135 (296) | 138 (275) |
+| action error on the four real episodes no run saw, deg | 9.59 | 9.34 |
+| first reach on the four held-out real frames, mean mm | 23 | 25 |
+
+- The intact file delivers 2 to 6 blocks more in four of the one-block sets and the same or a block or
+  three fewer in the others; it lifts as many or more in every set but one. Seed 1 stays the weakest of the three vACT+
+  runs in the reset area (21; 25, 26). No conclusion of E34 or E36 changes: the tables there now carry
+  the intact numbers (vACT+ reset area 24.0 for 23.3; two-block picks 76.2 % for 73.8 %, the other
+  block still never).
+- E35's table is left as it was measured: its run 1 on the arm and its sim trials at the same spots
+  both used the damaged file, so they are like for like. `plot_e35.py` reads
+  `outputs/sim_t12/T14s1_e34vspots.*`, which is now the intact run; to draw E35's figure again point it
+  at `damaged_T14s1/`.
+- The desktop's copy is replaced (E35, 12 Dec).
+
+**Training, as started** (`local_train.sh`, lane 1 at 14:13, a second lane beside it at 14:18):
+
+| | steps a second |
+|---|---|
+| plain ACT (ResNet-18, two cameras), one run on the card, evaluators running beside it | 11.6 to 11.9 |
+| two such runs side by side | 6.5 to 6.8 each, 13.3 to 13.6 together |
+| three (the third a 300-step test) | 4.5 to 5.2 each, about 14.5 together |
+
+- One run keeps one CPU core fully busy (107 % of a core for the trainer, 4 % for each of its four
+  loader workers) and the card at 92 %; two runs put the card at 97 % and 480 W. The card is the limit:
+  a second lane adds 12 %, a third about 7 % more. Two lanes are kept.
+- The H100 did 21 steps a second on the same run; this card does 13 to 14.
+- **What would make it faster** (`outputs/two_block/bench_speed.sh`: 300 steps from scratch, the rate of
+  the last 100, each run as a third process beside the two lanes, so the ratios count and not the
+  numbers):
+
+| | vACT+ (ViT-B/16, two cameras) | plain ACT (ResNet-18) |
+|---|---|---|
+| as the trainer is | 2.8 | 4.5 |
+| `torch.backends.cudnn.benchmark` | | 4.6 |
+| TF32 for matrix products (`torch.backends.cuda.matmul.allow_tf32`) | 4.4 (x 1.57) | |
+| both | 4.3 | 5.2 (x 1.16) |
+| `--amp` (bfloat16 forward pass) | 3.8 (x 1.36) | |
+
+- lerobot's own training script turns both settings on; `tools/training/train_act.py` never did, on
+  Modal or here. With TF32 the inputs of float32 matrix products are rounded to 10 bits of mantissa on
+  this kind of card; convolutions already run so by default (PyTorch's default, on Modal and here).
+  **Not switched on**: the second part of each run would be computed at a lower precision than its
+  first part, and unevenly so (the ViT runs have more steps left). For Daniel to decide; it would take
+  about a third off the ViT runs' time.
+- Checkpoints every 10,000 steps from 14:35 on (20,000 before: a stopped ViT lane would have lost up to
+  two hours).
+- Scoring beside the training from 14:35 (`score_all.sh 6`; 35 GB free before it started): the 100-scene
+  two-block set and both controls for the 13 one-block checkpoints, and the five grid runs stopped on
+  11 Dec. `pq.sh` no longer fetches a missing checkpoint from the volume by itself.
+
 ### E36 not done, open
 
-- **The paper's main experiment: every model trained on two blocks.** 1,430,000 steps are left
-  (ResNet-18 310,000, ViT with two cameras 880,000, ViT with one camera 240,000): 30 hours one run
-  after another at the H100's speeds (21, 11 and 20 steps a second), 48 hours if this card is as much
-  slower as in the one measurement there is (13 steps a second for ResNet-18 at batch 8, E8b, 4 Dec).
-  The 20 hours said on 11 Dec were wrong. Whether two runs side by side are faster in total is not
-  measured.
-- **vACT+ seed 1 again with its intact weights**: E34's 49 places and the told-40-mm-off runs, E36's
-  two-block set, block B alone and the grid; the result files made with the damaged copy to be set
-  aside first (`outputs/two_block/T14s1_*`). On the desktop the damaged copy has to be replaced before
-  the arm runs it again (the desktop did not answer on 12 Dec).
+- **The paper's main experiment: every model trained on two blocks.** Training runs on this machine
+  since 12 Dec 14:13, two runs at a time. 1,430,000 steps were left at the start (ResNet-18 310,000,
+  ViT with two cameras 880,000, ViT with one camera 240,000). ResNet-18 goes at 13 to 14 steps a second
+  in all (the H100: 21), so about 6 hours for those; the ViT runs are not measured alone yet (from the
+  test beside the two lanes: about 0.6 of the ResNet's rate with two cameras, so about 27 hours, 17
+  with TF32; the first one starts when plain ACT's runs are through). The 20 hours said on 11 Dec
+  were wrong.
+- vACT+ seed 1 with its intact weights: done in the sim (above); on the arm not yet (E35, 12 Dec).
 - Then, per run, already written as job lists (`outputs/two_block/jobs.sh`, `pq.sh`, `score_all.sh`; about
   58,000 trials, about 9 hours with 8 evaluators at once at 11 Dec's rate): the two-block set
   with 100 scenes, each block alone, the grid, and the probes of the paper: the place told off by 1 to
@@ -3704,6 +3848,7 @@ told exactly (`_grid10`, the baseline of the noise and snap runs) is in the list
   (`--pair`), three blocks with each meant in turn (`--third area`; the middle one is new to every
   model), the instruction in other words (`--paraphrase`). The probes run on test checkpoints; none
   has been run on a trained model.
-- The grid for T15 and two runs of T16; the 100-scene set for the 13 one-block checkpoints.
+- The grid for T15 and two runs of T16; the 100-scene set for the 13 one-block checkpoints: being
+  scored (12 Dec, 14:35 on).
 - With the blocks anywhere, "left" and "right" in the instruction are told by y alone; two blocks at
   nearly the same y make the instruction a coin toss. To be read by the blocks' distance in y.
