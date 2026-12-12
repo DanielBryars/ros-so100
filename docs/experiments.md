@@ -177,22 +177,35 @@ picked. Which block is meant is given only by its place.
 - **Not done: the models trained on two blocks, which is the paper's experiment proper.** Thirty runs
   (plain ACT, vACT+, the other two cells of the backbone x coordinate table, instruction, marker, one
   camera, sim data only; three seeds each) were stopped by Modal part-way on 11 Dec at 21:15 ("workspace
-  is disabled"); their checkpoints up to 20,000 to 60,000 of 80,000 steps are on the volume. Finishing
-  them on this machine was stopped for lack of memory.
+  is disabled": the credits were used up); their checkpoints at 20,000 to 60,000 of 80,000 steps are now
+  on this machine, checked, and the runs are finished here (Next, 1).
+- **One model above was measured from a damaged file (found 12 Dec, E36).** `modal volume get` now and
+  then leaves a stretch of zeros in a file it brings here, without an error. It did so in the weights
+  of vACT+ seed 1 (T14, fetched 11 Dec 10:52): 47 % of one layer's weights in the ViT were zero in
+  every result of that run in E34, E35 (run 1 on the arm) and E36. The intact file scores the same on
+  held-out frames (4.75 deg, the damaged one 4.74), so the change is likely small, but that run's
+  closed-loop numbers are to be measured again (Next, 2). The other 31 finished runs on the volume are
+  byte for byte what a second download gives.
 
 **Next.**
 
-1. Daniel: why the Modal workspace is disabled, and whether the 30 runs are finished there (about an
-   hour from the checkpoints, a few at a time) or on this machine (about 20 hours, and it needs the
-   memory free).
-2. Score every finished run: 100 two-block scenes, each block alone, the grid, and the paper's probes
+1. Finish the 30 two-block runs on this machine (Daniel, 12 Dec: the Modal credits are used up; he
+   restarts the machine first). `bash outputs/two_block/local_train.sh` decodes the frames (112 GB on
+   D:), checks them and trains from the checkpoints, plain ACT and vACT+ first. 1,430,000 steps are
+   left: 30 hours one run after another at the H100's speeds, 48 hours at the one speed measured on this
+   card (E8b); to be measured on the first run. Plain ACT and vACT+: the first 5 to 8 hours.
+2. Measure vACT+ seed 1 again with its intact weights: E34's 49 places, E36's two-block set, block B
+   alone and the grid (the old result files set aside); on the arm when the second half of E35 is run.
+   The desktop's copy is the damaged one (E34: checksums equal) and has to be replaced.
+3. Score every finished run: 100 two-block scenes, each block alone, the grid, and the paper's probes
    (place told off or coarse, red block, blocks 4 to 15 cm apart, three blocks, the instruction in other
-   words). The job lists are written (`outputs/two_block/jobs.sh`).
-3. Then the real arm: a second block on the bench, the detector finding both, two-block demonstrations
+   words): `outputs/two_block/score_all.sh`, about 58,000 trials, about 9 hours with 8 evaluators at
+   once at the rate of 11 Dec.
+4. Then the real arm: a second block on the bench, the detector finding both, two-block demonstrations
    or the sim-trained models tried as they are. To be agreed with Daniel first.
-4. Still open from E34 and E35: how the ViT gets the block's turn (it is what vACT+ loses blocks to),
+5. Still open from E34 and E35: how the ViT gets the block's turn (it is what vACT+ loses blocks to),
    and the second half of the one-block arm run (places 7 to 12; the block has to be put back by hand).
-5. For Daniel: the paper's "Tier A" (training at two fixed places), the moved bowl and the moved
+6. For Daniel: the paper's "Tier A" (training at two fixed places), the moved bowl and the moved
    overhead camera have no counterpart here as the pipeline stands (E36).
 
 ## Hardware and software, as of 3 Dec 2026
@@ -3038,6 +3051,10 @@ where they agree).
 
 ## E34. The paper's model on the baseline's data: ViT-B/16 backbone and coordinate token, each alone and together, in the sim; friction sensitivity (11 Dec 2026)
 
+**Note, 12 Dec.** vACT+ seed 1 (T14 seed 1) was run from a damaged copy of its weights in everything
+below: 47 % of one ViT layer's weights were zero, left so by the download from Modal (E36, 12 Dec).
+Seeds 2 and 3 and every other run here are intact. Seed 1's rows are to be measured again.
+
 **Asked.** Daniel, 11 Dec: train the new model design (vACT+: ViT-B/16 in place of the ResNet-18, and
 the block's place as a coordinate token) on the same dataset as the baseline, score it at the same sim
 places, and run it on the arm as well. And: is the sim now close to the real bench, and would changing
@@ -3248,6 +3265,10 @@ python tools/analysis/model_grid.py --plot outputs/sim_t12/e34_model_grid.png   
 
 ## E35. vACT+ on the real arm, hands-free: 13 of 18 at six places, plain ACT 4 of 5; the sim at the same spots (11 Dec 2026, 12:44-13:46)
 
+**Note, 12 Dec.** Run 1 of vACT+ (T14 seed 1: 6 of 6 below) ran from a damaged copy of its weights,
+the same file as on the Windows machine (E34: checksums equal; the fault: E36, 12 Dec). Runs 2 and 3
+and plain ACT are intact.
+
 **Asked.** The arm run of E34 (Daniel, 11 Dec: "We can also do a run in the real too"): the three vACT+
 training runs on the real arm, with plain ACT in the same session as the control.
 
@@ -3404,7 +3425,7 @@ python outputs/sim_t12/e34v/plot_e35.py      # every number above, e35_pairs.csv
 - State at the end: follower parked, torque off, jaws open at 0.5 rad; drivers and cameras running;
   no relay, policy, expert or sim running on the desktop; the block on the mat out of reach (above).
 
-## E36. Two identical blocks in the sim: the one-block models in front of two; the paper's experiments set up, their training stopped part-way (11 Dec 2026, afternoon to 21:30)
+## E36. Two identical blocks in the sim: the one-block models in front of two; the paper's experiments set up, their training stopped part-way (11 Dec 2026, afternoon to 21:30; 12 Dec: the checkpoints brought here, a download fault found)
 
 **Asked.** Daniel, 11 Dec: "let's do the two block test in sim compare the two policies", and after the
 first result: "please can you recreate the paper in SIM only. Then we'll try the real." The paper is the
@@ -3547,7 +3568,7 @@ one-block episodes with the two two-block sim sets (T23 and T24: the two sim set
 | T18 | vACT+ | `--backbone vit_b_16 --coord` | 30,000, 30,000, 20,000 |
 | T19 | ResNet-18 + coordinate | `--coord` | 40,000 each |
 | T20 | ViT-B/16 | `--backbone vit_b_16` | 20,000 each |
-| T21 | vACT+, wrist camera only | `--backbone vit_b_16 --coord --cameras wrist_cam` | 50,000, 40,000, 40,000 |
+| T21 | vACT+, wrist camera only | `--backbone vit_b_16 --coord --cameras wrist_cam` | 50,000 (cut short, see 12 Dec: 40,000 is used), 40,000, 40,000 |
 | T22 | vACT+, overhead camera only | `--backbone vit_b_16 --coord --cameras overhead_cam` | 40,000 each |
 | T23 | plain ACT, sim data only | | 50,000, 50,000, 30,000 |
 | T24 | vACT+, sim data only | `--backbone vit_b_16 --coord` | 20,000 each |
@@ -3559,8 +3580,7 @@ Run names `real_sim_twin_turned_two_v0_b8_T17_resnet_s1` and so on (`outputs/two
 
 - **Stopped by Modal.** 24 runs started at 20:19 and 6 at 20:33, each on an H100. At about 21:15 every
   one ended with `ConflictError: workspace ac-JibDlM0FobWHTvTXcCIuuS is disabled` (about 26 GPU-hours
-  in all). The cause is not known here; 30 GPUs at once is the likely trigger. Nothing was relaunched
-  on Modal. The volume `so100-train` is readable and holds a checkpoint with its training state every
+  in all). The cause (Daniel, 12 Dec): the credits were used up. Nothing was relaunched on Modal. The volume `so100-train` is readable and holds a checkpoint with its training state every
   10,000 steps.
 - **Stopped on this machine.** The runs can be finished from those checkpoints on the RTX 5090
   (`outputs/two_block/local_one.sh`, `local_queue.sh`; frames decoded once to `D:\so100_frame_cache`,
@@ -3579,13 +3599,106 @@ Run names `real_sim_twin_turned_two_v0_b8_T17_resnet_s1` and so on (`outputs/two
 - Every option trained six steps on this machine and its checkpoint ran in the evaluator (plain, vACT+,
   wrist camera only, instruction, marker).
 
+### E36, 12 Dec: the checkpoints brought to this machine, a download fault found, resuming checked
+
+Daniel, 12 Dec: "Yeah I'm out of credits, I'm using the machine now, but I'll restart the machine in a
+bit and we can train on here." Nothing was trained on 12 Dec before that restart; what was done is light
+work: the checkpoints fetched and checked, the queue written.
+
+**The checkpoints.** The last checkpoint of each of the 30 runs was fetched from the volume to
+`E:\so100_train\<run>\` (35 GB; a junction at `outputs/train/<run>`; `outputs/two_block/fetch_all.sh`).
+T21 seed 1's checkpoint at 50,000 is cut short on the volume itself (its training state is 218 MB of
+1,012: the run was stopped while writing it), so that run goes on from 40,000; the cut one is kept in
+`E:\so100_train_damaged`.
+
+**The download fault.** `modal volume get` now and then leaves the end of an 8 MiB block unwritten: the
+file has its full size, and 2.9 to 4.4 MiB of it are zeros, ending on a multiple of 8 MiB. No error is
+reported. How it was found: the resume check below failed on one file, `torch.load` refused two, and
+two downloads of the same file differed. Loading proves nothing either way: a training state with one
+bit flipped loads without complaint (tried), safetensors has no checksum, and two of the four damaged
+files of 12 Dec loaded.
+
+| file | fetched | zeros | what they stand in | used for |
+|---|---|---|---|---|
+| T14 seed 1 (vACT+, one-block data), `final/model.safetensors` | 11 Dec 10:52 | 4.25 MiB | 47 % of `backbone.vit.encoder.layers.encoder_layer_8.mlp.0.weight` (1,114,112 of 2,359,296 values) | **every result of this run so far**: E34, E35 run 1 (the desktop's copy has the same checksum), E36 |
+| T19 seed 3, checkpoint 40,000, `model.safetensors` | 12 Dec | 4.06 MiB | 45 % of `backbone.layer4.0.conv2.weight` | nothing: found before training went on from it; it loaded without error |
+| T21 seed 2 (40,000), T22 seed 1 (40,000), T25 seed 3 (20,000), `training_state.pt` | 12 Dec | 4.44, 3.13, 4.44 MiB | optimizer moments | nothing; T22's loaded without error |
+| T11_real56, T16 seeds 1 and 3, `final/training_state.pt` | before 12 Dec | 4.06, 3.81, 2.94 MiB | optimizer moments | nothing: a finished run's training state is not used |
+
+- **Every file was fetched a second time and compared by SHA-256**; where two copies differed, more
+  were fetched until two agreed (`outputs/two_block/verify_fetch.py`). The 30 checkpoints: 240 files,
+  34.9 GiB: 236 equal, the 4 above replaced; one of the second copies was itself damaged and a third
+  settled it. The finished runs: `final` without the training state of the 32 run folders that are on
+  the volume, 224 files, 7.8 GiB: all equal once T14 seed 1's weights were replaced. The three damaged
+  training states of finished runs were replaced as well. Ten run folders here were trained on this
+  machine and are not on the volume.
+- `outputs/two_block/zero_holes.py` reads every `model.safetensors` and `training_state.pt` and reports
+  runs of 64 KiB or more of zeros. After the repair the only ones left are two runs of 0.996 MiB at
+  the same place in every training state (optimizer moments of a parameter that gets no gradient).
+  All 30 checkpoints load, weights and state, with the step their name says
+  (`check_checkpoints.py`).
+- In all: 9 damaged copies in about 250 downloads of a file over 100 MB.
+- **What the damage did to vACT+ seed 1, open loop:** nearly nothing. Held-out error of the damaged
+  file 4.74 deg (per joint 3.60, 5.10, 4.97, 4.79, 6.25, 3.72), of the intact one 4.75 (3.60, 5.10,
+  4.95, 4.80, 6.34, 3.71); Modal's log at the end of training: 4.75 (3.61, 5.11, 4.96, 4.80, 6.34,
+  3.71). Scored by resuming a copy of each for 20 steps at a learning rate of 1e-7. Closed loop it is
+  not measured yet; seed 1 was the weakest of the three in E34 (19 of 49; 25, 26) and in E36 (68 picks
+  of 98; 72, 81). The damaged file is kept as `final/model.safetensors.damaged`.
+
+**Does a Modal checkpoint go on correctly here?** One run of each of the ten configurations: a copy of
+its checkpoint trained 100 steps on this machine (one process, frames decoded from the videos), then
+scored on the held-out frames; beside it the Modal run's own held-out error at the checkpoint
+(`outputs/two_block/resume_test.sh`). Same weights, 100 more steps, so close and not equal.
+
+| run | checkpoint | held-out error here after 100 steps, deg | Modal's at the checkpoint, deg |
+|---|---|---|---|
+| T17 seed 1, plain ACT | 60,000 | 6.12 | 6.15 |
+| T18 seed 3, vACT+ | 20,000 | 5.97 | 5.84 |
+| T19 seed 1, ResNet-18 + coordinate | 40,000 | 6.22 | 6.16 |
+| T20 seed 1, ViT-B/16 | 20,000 | 6.15 | 6.14 |
+| T25 seed 1, instruction | 20,000 | 6.39 | 6.53 |
+| T26 seed 1, marker | 20,000 | 6.44 | 6.33 |
+| T21 seed 2, wrist camera only | 40,000 | 5.15 | 5.19 |
+| T22 seed 1, overhead camera only | 40,000 | 5.98 | 5.99 |
+| T23 seed 1, plain ACT, sim data only | 50,000 | 5.53 | 5.49 at 48,000, 5.44 at 52,000 |
+| T24 seed 1, vACT+, sim data only | 20,000 | 5.22 | 5.41 |
+
+- Every configuration goes on where it stopped: the learning rate printed is the schedule's at that
+  step, the training loss is at Modal's level, the held-out error within 0.2 deg. This covers the
+  weights, the normalisation, the held-out split, the coordinate, the instruction and the marker as
+  the trainer feeds them here.
+- A resumed run is not the run an uninterrupted one would have been: after the checkpoint the batches
+  are drawn afresh from the seed's start.
+- Both machines decode the videos with PyAV (here 15.1.0; Modal's image did not pin it and its version
+  was not recorded).
+
+**Written for the training here** (`outputs/two_block/`): `local_train.sh [runs at a time] [loader
+workers]` decodes the frames to `D:\so100_frame_cache` if that is not done, checks them, and goes
+through `local_all.txt` (plain ACT, vACT+, ResNet-18 + coordinate, ViT-B/16, instruction, marker,
+wrist camera, overhead camera, the two sim-only variants; seeds 1 to 3 each); a finished run is
+skipped, a run being trained is locked, an interrupted one goes on from its last checkpoint (saved
+every 20,000 steps here). `tools/training/frame_cache.py check` (new) decodes 24 frames of each set
+again and compares them and their state, action and episode with the cache; the queue does not start
+unless they are equal (tried on a made-up set: equal passes; one changed pixel, one changed action and
+a wrong frame count are each caught). The builder now flushes what it has written every 1,600 frames.
+`resume_compare.py` puts the Modal log's losses past the checkpoint beside this machine's.
+`score_all.sh` runs the scoring lists, plain ACT and vACT+ first; the grid at 10 a cell with the place
+told exactly (`_grid10`, the baseline of the noise and snap runs) is in the lists now.
+
 ### E36 not done, open
 
-- **The paper's main experiment: every model trained on two blocks.** To finish the 30 runs: about an
-  hour on Modal from the checkpoints once the workspace works again (a few runs at a time), or about
-  20 hours on this machine if it trains as fast as the H100 did (not measured), which needs memory
-  that was not there tonight.
-- Then, per run, already written as job lists (`outputs/two_block/jobs.sh`, `pq.sh`): the two-block set
+- **The paper's main experiment: every model trained on two blocks.** 1,430,000 steps are left
+  (ResNet-18 310,000, ViT with two cameras 880,000, ViT with one camera 240,000): 30 hours one run
+  after another at the H100's speeds (21, 11 and 20 steps a second), 48 hours if this card is as much
+  slower as in the one measurement there is (13 steps a second for ResNet-18 at batch 8, E8b, 4 Dec).
+  The 20 hours said on 11 Dec were wrong. Whether two runs side by side are faster in total is not
+  measured.
+- **vACT+ seed 1 again with its intact weights**: E34's 49 places and the told-40-mm-off runs, E36's
+  two-block set, block B alone and the grid; the result files made with the damaged copy to be set
+  aside first (`outputs/two_block/T14s1_*`). On the desktop the damaged copy has to be replaced before
+  the arm runs it again (the desktop did not answer on 12 Dec).
+- Then, per run, already written as job lists (`outputs/two_block/jobs.sh`, `pq.sh`, `score_all.sh`; about
+  58,000 trials, about 9 hours with 8 evaluators at once at 11 Dec's rate): the two-block set
   with 100 scenes, each block alone, the grid, and the probes of the paper: the place told off by 1 to
   20 cm or snapped to 1 to 8 cm, the meant or the other block red, the two blocks 4 to 15 cm apart
   (`--pair`), three blocks with each meant in turn (`--third area`; the middle one is new to every

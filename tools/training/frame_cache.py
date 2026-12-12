@@ -1,6 +1,7 @@
 """Decode a dataset's videos once into raw uint8 arrays, so training reads frames instead of seeking video.
 
     python tools/training/frame_cache.py build danbhf/so100_real_expert_v0[,more] --cache /path/to/cache [--workers 12]
+    python tools/training/frame_cache.py check danbhf/so100_real_expert_v0[,more] --cache /path/to/cache      (24 frames a set decoded again and compared)
     python tools/training/train_act.py danbhf/so100_real_expert_v0[,more] --frame_cache /path/to/cache ...
 
 Why: with video datasets the trainer is bound by CPU decoding (random seeks into H.264/AV1), not by
@@ -57,11 +58,38 @@ def build(repo_id, cache, workers=8, batch=32):
         i += k
         if (i // batch) % 50 == 0:
             print(f'{repo_id}: {i}/{n} frames, {i / (time.time() - t0):.0f} frames/s', flush=True)
+            for m in maps.values():      # written pages go to disk now, so the system can drop them (the map is larger than the RAM)
+                m.flush()
     for m in maps.values():
         m.flush()
     np.savez(out / 'data.npz', state=state, action=action, episode_index=episode)
     (out / 'meta.json').write_text(json.dumps({'repo_id': repo_id, 'frames': n, 'cameras': cams, 'task': first['task'], 'fps': ds.fps}))
     print(f'{repo_id}: cached {n} frames in {time.time() - t0:.0f} s at {out}')
+
+
+def check(repo_id, cache, n=24, seed=0):
+    """Decode n frames again (the first, the last, the rest at random) and compare them with the cache. Returns the largest difference."""
+    from lerobot.datasets.lerobot_dataset import LeRobotDataset
+    d = Path(cache) / repo_id
+    meta = json.loads((d / 'meta.json').read_text())
+    ds = LeRobotDataset(repo_id, root=lerobot_home() / repo_id)
+    if len(ds) != meta['frames']:
+        print(f'{repo_id}: the cache holds {meta["frames"]} frames, the dataset {len(ds)}')
+        return 255
+    z = np.load(d / 'data.npz')
+    maps = {c: np.load(d / (c.split('.')[-1] + '.npy'), mmap_mode='r') for c in meta['cameras']}
+    idx = sorted({0, len(ds) - 1} | set(np.random.default_rng(seed).integers(0, len(ds), n - 2).tolist()))
+    worst, rows = 0, True
+    for i in idx:
+        item = ds[i]
+        for c in meta['cameras']:
+            want = (item[c] * 255.0).round().clamp(0, 255).byte().permute(1, 2, 0).numpy()
+            worst = max(worst, int(np.abs(maps[c][i].astype(np.int16) - want.astype(np.int16)).max()))
+        rows = rows and np.array_equal(z['state'][i], item['observation.state'].numpy()) and np.array_equal(z['action'][i], item['action'].numpy()) \
+            and int(z['episode_index'][i]) == int(item['episode_index'])
+    print(f'{repo_id}: {len(idx)} frames of {len(ds)}, {len(maps)} cameras, decoded again: largest pixel difference {worst} of 255; '
+          f'state, action and episode {"equal" if rows else "DIFFER"}', flush=True)
+    return worst if rows else 255
 
 
 class CachedFrames(torch.utils.data.Dataset):
@@ -120,10 +148,12 @@ class CachedFrames(torch.utils.data.Dataset):
 if __name__ == '__main__':
     import argparse
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('cmd', choices=['build'])
+    ap.add_argument('cmd', choices=['build', 'check'])
     ap.add_argument('datasets', help='comma-separated repo ids')
     ap.add_argument('--cache', required=True)
     ap.add_argument('--workers', type=int, default=8)
     a = ap.parse_args()
+    if a.cmd == 'check':     # exit code 1 unless every checked frame equals its decoded picture
+        sys.exit(int(max(check(r.strip(), a.cache) for r in a.datasets.split(',')) > 0))
     for r in a.datasets.split(','):
         build(r.strip(), a.cache, a.workers)
