@@ -26,6 +26,16 @@ def lerobot_home():
     return Path(os.environ.get('HF_LEROBOT_HOME', Path.home() / '.cache' / 'huggingface' / 'lerobot'))
 
 
+def drop_written_pages():
+    """Windows keeps the pages of a written memory map in the writer's working set until memory runs short: 19 GB after
+    22 GB written, with the rest of the machine left 10 GB (E36, 12 Dec). Flushed pages can leave the working set at once."""
+    if os.name == 'nt':
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.GetCurrentProcess.restype = ctypes.c_void_p
+        ctypes.windll.psapi.EmptyWorkingSet(ctypes.c_void_p(k.GetCurrentProcess()))
+
+
 def build(repo_id, cache, workers=8, batch=32):
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
     out = Path(cache) / repo_id
@@ -60,6 +70,7 @@ def build(repo_id, cache, workers=8, batch=32):
             print(f'{repo_id}: {i}/{n} frames, {i / (time.time() - t0):.0f} frames/s', flush=True)
             for m in maps.values():      # written pages go to disk now, so the system can drop them (the map is larger than the RAM)
                 m.flush()
+            drop_written_pages()
     for m in maps.values():
         m.flush()
     np.savez(out / 'data.npz', state=state, action=action, episode_index=episode)

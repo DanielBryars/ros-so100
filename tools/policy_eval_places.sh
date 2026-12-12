@@ -10,6 +10,8 @@
 #   ANY_FACE=1 ...                                                     # never try to turn the block
 #   FLIPS=1 ...                                                        # how many drops into the bowl to turn a block lying hollow side up
 #   WRIST_FILM=1 ...                                                   # film the wrist camera as well (<trial>_wrist.mp4)
+#   FIRST=7 LAST=12 ...                                                # only these of the places given; their numbers and the policies' order stay
+#                                                                      # as in the whole run (carrying on a run that stopped, with OUT or a new tag)
 #   ... <name>=replay:<dir>                                            # in place of a checkpoint: the recorded commands of an episode
 #                                                                      # per place, <dir>/p<place>.npy (tools/replay_real.py, tools/analysis/replay_set.py)
 # Needs the drivers and cameras running and the leader lying at rest. Nobody has to be at the bench: it says
@@ -137,11 +139,13 @@ vid=""
 trap 'pkill -TERM -f "so100_lerobot.policy_node"; [ -n "$vid" ] && kill $vid $jl 2>/dev/null; exit' INT TERM
 IFS=';' read -ra PL <<< "$PLACES"
 n=${#POL[@]}
-echo "evaluating ${POL[*]%%=*} at ${#PL[@]} places -> $OUT"
+FIRST=${FIRST:-1}; LAST=${LAST:-${#PL[@]}}
+echo "evaluating ${POL[*]%%=*} at ${#PL[@]} places$([ $FIRST -gt 1 ] || [ $LAST -lt ${#PL[@]} ] && echo " (places $FIRST to $LAST only)") -> $OUT"
 say "keep clear"; sleep 3
 pi=0
 for P in "${PL[@]}"; do
-  pi=$((pi+1)); IFS=',' read -r tx ty tyaw <<< "$P"
+  pi=$((pi+1)); [ $pi -lt $FIRST ] && continue; [ $pi -gt $LAST ] && break
+  IFS=',' read -r tx ty tyaw <<< "$P"
   tx=$(awk -v v="$tx" 'BEGIN{printf "%.4f", v}'); ty=$(awk -v v="$ty" 'BEGIN{printf "%.4f", v}'); tyaw=$(awk -v v="$tyaw" 'BEGIN{printf "%.1f", v}')
   for k in $(seq 0 $((n-1))); do
     j=$(( (k + pi - 1) % n )); name=${POL[$j]%%=*}; ck=${POL[$j]#*=}; pre=$OUT/p${pi}_$name
