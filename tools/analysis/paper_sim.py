@@ -48,6 +48,8 @@ ARMS = [('T10', 'plain ACT', '', 'one block', ['T10', 'T10b', 'T10s2', 'T10s3'])
         ('T23', 'plain ACT, sim data only', '', 'two blocks, sim only', ['T23s1', 'T23s2', 'T23s3']),
         ('T24', 'vACT+, sim data only', 'coordinate', 'two blocks, sim only', ['T24s1', 'T24s2', 'T24s3'])]
 PICK = ('correct', 'wrong', 'none')
+KEEP_ALL = False      # --keep-all: also count the trials that settled() leaves out
+LEFT = {}             # (tag, stem) -> (trials left out, trials, scenes or trial numbers left out)
 
 
 def read(f):
@@ -63,6 +65,18 @@ def ms(v, fmt='%5.1f'):
     return (fmt + ' +- %4.1f (%s)') % (np.mean(v), np.std(v, ddof=1) if len(v) > 1 else 0.0, ', '.join('%.0f' % x for x in v))
 
 
+def settled(row0, places):
+    """False if a block does not lie where it was put when the trial begins. The scene sampler can put a block against the
+    resting arm; the block is then pushed (in one scene thrown 0.7 m up) while the scene settles, before the policy sees
+    anything, and its place as told is no longer where it lies. Found on 13 Dec: 8 of the 100 two-block scenes (the same 8
+    for every model: blocks at x 0.18 to 0.21, y -0.05 to 0.02). Every other block lies within 0.1 mm of its place."""
+    for k, (x, y) in enumerate(places):
+        c = 12 if k == 0 else 19 + 4 * (k - 1)
+        if math.hypot(row0[c] - x, row0[c + 1] - y) > 0.001 or abs(row0[c + 2] - 0.0095) > 0.001:
+            return False
+    return True
+
+
 def many(d, tag, stem):
     """The trials of a run with two or three blocks, one per scene and block that is meant:
     dict(scene, meant, pick, picked, took, success, end, sep, row)."""
@@ -71,8 +85,10 @@ def many(d, tag, stem):
         return None
     z = np.load(d / ('%s_%s.npz' % (tag, stem))); nb = (z['traj'].shape[2] - 15) // 4; L = 'abc'[:nb]
     Z = np.nan_to_num(z['traj'][:, :, [14] + [21 + 4 * k for k in range(nb - 1)]], nan=0.0); assert len(Z) == len(rows), (tag, stem)
-    out = []
+    out = []; left = []
     for i, r in enumerate(rows):
+        if not KEEP_ALL and not settled(z['traj'][i, 0], [(float(r[m + 'x']), float(r[m + 'y'])) for m in L]):
+            left.append(int(r['scene'])); continue
         up = [int(np.argmax(Z[i, :, k] > 0.05)) if Z[i, :, k].max() > 0.05 else -1 for k in range(nb)]; t = [u for u in up if u >= 0]
         picked = ''.join(L[k] for k in range(nb) if t and up[k] == min(t)); took = r['in_bowl']
         for m in (L if r['told'] == '-' else r['told']):
@@ -81,6 +97,7 @@ def many(d, tag, stem):
             end = 'in the bowl' if m in took else 'never picked up' if mz <= 0.05 else 'still held or up' if z1 >= 0.03 else 'dropped on the way' if far > 0.12 else 'missed the bowl'
             out.append(dict(scene=int(r['scene']), meant=m, pick=pick, picked=picked, took=took, success=m in took, wrong_in_bowl=bool(took) and m not in took, end=end,
                             sep=float(r['sep_mm']), row=r, told=r['told'] != '-'))
+    LEFT[(tag, stem)] = (len(left), len(rows), sorted(set(left)))
     return out
 
 
@@ -95,10 +112,14 @@ def one(d, tag, stem):
         return None
     x0 = np.array([float(r['x0']) for r in rows]); y0 = np.array([float(r['y0']) for r in rows]); out = dict(x0=x0, y0=y0, n=len(rows))
     out['pickup'] = np.array([float(r['max_z']) > 0.05 for r in rows]); out['success'] = np.array([int(r['success']) == 1 for r in rows])
-    f = d / ('%s_%s.npz' % (tag, stem))
+    f = d / ('%s_%s.npz' % (tag, stem)); ok = np.ones(len(rows), bool)
     if f.exists():
         t = np.load(f)['traj']; out['approach'] = np.nanmin(np.linalg.norm(t[:, :, 16:19] - t[:, :, 12:15], axis=2), axis=1) < 0.06
+        if not KEEP_ALL:
+            ok = np.array([settled(t[i, 0], [(x0[i], y0[i])]) for i in range(len(rows))])
     out['cell'] = np.argmin(np.abs(x0[:, None] - GRID_X[None]), 1) * 5 + np.argmin(np.abs(y0[:, None] - GRID_Y[None]), 1)
+    LEFT[(tag, stem)] = (int((~ok).sum()), len(rows), [int(i) + 1 for i in np.flatnonzero(~ok)])
+    out = {k: (v[ok] if isinstance(v, np.ndarray) else v) for k, v in out.items()}; out['n'] = int(ok.sum())
     return out
 
 
@@ -224,13 +245,26 @@ def table_probes(d, res):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--dir', default=str(REPO / 'outputs' / 'two_block')); ap.add_argument('--plots', default=''); ap.add_argument('--only', default='')
+    ap.add_argument('--keep-all', action='store_true', help='also count the trials in which a block did not lie where it was put when the trial began')
     a = ap.parse_args(); d = Path(a.dir); res = grid = None
+    global KEEP_ALL
+    KEEP_ALL = a.keep_all
     if a.only in ('', 'two'):
         res = table_two(d); detail_two(res); table_alone(d, res)
     if a.only in ('', 'grid'):
         grid = table_grid(d)
     if a.only in ('', 'probes'):
         table_probes(d, res if res is not None else {})
+    if KEEP_ALL:
+        print('\nEvery trial counted (--keep-all), also those in which a block did not lie where it was put when the trial began.')
+    else:
+        print('\nLeft out: trials in which a block did not lie where it was put when the trial began (put against the resting arm). Per set, the same for every run unless noted:')
+        by = {}
+        for (tag, stem), v in sorted(LEFT.items()):
+            by.setdefault(stem, {}).setdefault((v[0], v[1], tuple(v[2])), []).append(tag)
+        for stem, vs in by.items():
+            for (n, tot, which), tags in vs.items():
+                print('  %-12s %3d of %d trials%s%s' % (stem, n, tot, (' (scenes or trials %s)' % ', '.join(map(str, which[:12])) + (' ...' if len(which) > 12 else '')) if n else '', '' if len(vs) == 1 else '   [%s]' % ', '.join(tags)))
     if a.plots:
         import paper_sim_plots
         paper_sim_plots.draw(d, Path(a.plots), res, grid)

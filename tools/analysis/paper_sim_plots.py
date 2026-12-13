@@ -63,7 +63,8 @@ def selection(res, out):
         y += 0.0
     ax.text(103, -0.05, 'meant block\nin the bowl', ha='left', va='center', color=INK2, fontsize=8.5)
     ax.set_yticks(ticks); ax.set_yticklabels(names, color=INK); ax.set_ylim(y - 0.4, -0.6); ax.set_xlim(0, 100); ax.set_xticks(range(0, 101, 25))
-    ax.set_xlabel('% of trials (100 scenes, either block meant; mean of the training runs)'); ax.grid(axis='x', color=GRID, linewidth=0.8); ax.set_axisbelow(True)
+    ns = len({x['scene'] for g in G for k in g[1] for _, r in res[k] for x in r})
+    ax.set_xlabel('%% of trials (%d scenes, either block meant; mean of the training runs)' % ns); ax.grid(axis='x', color=GRID, linewidth=0.8); ax.set_axisbelow(True)
     ax.spines[['top', 'right', 'left']].set_visible(False); ax.tick_params(length=0)
     legend(fig, plt, [Line2D([], [], color=INK, marker='|', linestyle='none', markersize=6, markeredgewidth=1.3, label='each training run (meant block picked up)')], ncol=4)
     fig.suptitle('Two identical blocks, one of them meant: which one is picked up (sim)', x=0.02, ha='left', fontsize=12, fontweight='bold')
