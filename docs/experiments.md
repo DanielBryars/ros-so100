@@ -243,8 +243,14 @@ count (below); three training runs per model, four for plain ACT on one block.
   resting arm and is pushed, once thrown, before the policy sees anything. The same 8 for every model.
   They are left out of every number above (`paper_sim.py`; `--keep-all` gives the numbers as scored:
   vACT+ then shows 0.5 % wrong picks, all of them the thrown block). The grid has no such trial.
-- **15 of the 30 two-block runs are still training** (13 Dec 13:50): marker, one camera each, sim data
-  only.
+- **Training is stopped since 13 Dec 17:32, 17 of the 30 two-block runs finished.** The machine ran
+  short of memory while Daniel worked on it and the session's memory guard ended both training lanes
+  and the scoring loop. Nothing is damaged: the marker model's third run goes on from 60,000 of
+  80,000 steps (2,000 steps lost), the first wrist-camera run from 70,000 (nothing lost), both
+  checkpoints load. Not started again: that waits for Daniel's word. Left: 13 runs, 520,000 steps,
+  about 13 hours.
+- The marker model, two of its three runs so far: the meant block picked up in 15.5 %, another in
+  10.6 %, 57 of 96 picks the meant block. To be looked at closely when the third run is in.
 - Two faults of mine on 12 Dec (E36, night to 13 Dec): the scoring queue stood still for nine hours
   behind one hung evaluator (every job has a time limit now), and the text logs of two plain ACT runs
   were overwritten by editing a script that was running (models and curves intact).
@@ -259,14 +265,13 @@ count (below); three training runs per model, four for plain ACT on one block.
 
 **Next.**
 
-1. Finish the 15 two-block runs still open on this machine (the Modal credits are used up):
-   `bash outputs/two_block/local_train.sh`, two at a time since 12 Dec 14:13, 15 finished by 13 Dec
-   12:36. A ViT run goes at 4.3 to 4.8 steps a second per lane (the H100: 11). About 19 hours are
-   left from 13 Dec 13:50 at that speed, so Monday 14 Dec about 09:00, sooner if the one-camera runs
-   go faster (not measured yet); about a third less with TF32 for matrix products, which lerobot's
-   own trainer uses and ours does not: for Daniel to decide (E36, 12 Dec afternoon). It is off. If
-   the training is interrupted it goes on from the last checkpoint (every 10,000 steps) when the
-   same command is started again; it is not started again without Daniel's word.
+1. Finish the 13 two-block runs still open on this machine (the Modal credits are used up), **when
+   Daniel says to start again** (stopped 13 Dec 17:32, above): `bash outputs/two_block/local_train.sh
+   1 4` twice for two lanes, then `bash outputs/two_block/score_loop.sh 6 40`. Every run goes on from
+   its last checkpoint (every 10,000 steps). A two-camera ViT run goes at 4.3 to 4.9 steps a second
+   per lane, a one-camera ViT run at 7.7, a ResNet-18 run at 5 to 7 (the H100: 11 for the ViT). About
+   13 hours are left; about a third less with TF32 for matrix products, which lerobot's own trainer
+   uses and ours does not: for Daniel to decide (E36, 12 Dec afternoon). It is off.
 2. Each run is scored as it finishes (`outputs/two_block/score_loop.sh`, running since 13 Dec 07:45):
    the 100 two-block scenes, each block alone, the grid; then three blocks for the marker model and
    the place told off or coarse for the one-camera models. The probes on vACT+ and on the
@@ -4434,13 +4439,43 @@ Not tried: the instruction model with one block in the sim is told "pick the blo
 only with real pictures. Whether "on the left" or "on the right" serves it better there is open
 (`--prompt`, three grid jobs); it does not touch the two-block rows.
 
+### E36, 13 Dec 17:32: training and scoring stopped by the session's memory guard
+
+At 17:32 the session ended all four background jobs because the machine was critically short of
+memory: both training lanes, the scoring loop and the watcher for the marker model. Daniel was using
+the machine for other work (free memory 8 GB at 13:45, 23 GB at the scoring rounds of 14:57 and 16:22,
+34 GB again at 17:33 with training gone). Nothing was started again: that is Daniel's to say.
+
+| | at the stop | resumes from | lost |
+|---|---|---|---|
+| marker model (T26) seed 1, seed 2 | finished 14:53 and 16:19 (held-out error 5.64, 5.70 deg), scored by 15:46 and 17:07 | | |
+| marker model (T26) seed 3 | step 62,000 of 80,000, 4.9 steps a second | `checkpoint_060000` (written 17:23) | 2,000 steps, 7 minutes |
+| vACT+ wrist camera only (T21) seed 1 | step 70,000, 7.7 steps a second | `checkpoint_070000` (written 17:32:15, as the stop came) | nothing |
+| scoring loop | idle, no job open (rounds 5 and 6: 10 jobs, none without a result) | | |
+
+Checked after the stop (13 Dec 17:35): no Python process left, the card idle; the three checkpoints
+concerned (T21 seed 1 at 70,000 and 60,000, T26 seed 3 at 60,000) have every file at its full size
+and load: weights finite, no tensor with stretches of zeros, training state and metadata at the
+checkpoint's step. Each of the two interrupted runs left its `.running` folder behind;
+`local_one.sh` takes a run over when the process named there is gone.
+
+Measured on the way: a one-camera ViT run goes at 7.7 steps a second beside a two-camera one (the
+two-camera runs 4.7 to 4.9). Left: T26 seed 3 20,000 steps, T21 90,000, T22 120,000, T23 110,000,
+T24 180,000: 520,000 steps, about 13 hours with two lanes and scoring beside.
+
+The marker model so far (two of three runs; `outputs/two_block/paper_sim_1213f.log`): correct pick
+15.5 % (14, 17), wrong 10.6 %, no pick 73.9 %, task success 6.2 %; 57 of 96 picks the meant block.
+The paper's marker model picked the meant block in 69 and 72 %. Not read further before the third
+run is in and the marker's path is looked at once more.
+
 ### E36 not done, open
 
 - **The paper's main experiment: every model trained on two blocks.** Training runs on this machine
-  since 12 Dec 14:13, two runs at a time; 15 of 30 finished by 13 Dec 12:36 and scored: plain ACT, the
-  ResNet-18 with the coordinate, the ViT without the coordinate, vACT+, the instruction (three runs
-  each). Left to train: the marker (T26, in training), one camera each (T21, T22), the two sim-only
-  variants (T23, T24): about 19 hours from 13 Dec 13:50. Scoring follows by itself
+  from 12 Dec 14:13 to 13 Dec 17:32, two runs at a time, then stopped by the memory guard (above); 17
+  of 30 finished and scored: plain ACT, the ResNet-18 with the coordinate, the ViT without the
+  coordinate, vACT+, the instruction (three runs each), the marker (two runs). Left to train: the
+  marker's third run, one camera each (T21, T22), the two sim-only variants (T23, T24): about 13
+  hours once it is started again. Scoring follows by itself while its loop runs
   (`outputs/two_block/score_loop.sh`: a round of `score_all.sh` whenever a finished run has a job
   without a result).
 - The probes on vACT+ (13 Dec morning) and on the instruction model (three blocks, other words;
