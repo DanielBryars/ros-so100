@@ -3429,8 +3429,9 @@ python outputs/sim_t12/e34v/plot_e35.py      # every number above, e35_pairs.csv
 
 - **Places 7 to 12** (24 trials) and plain ACT at place 6. They need the block back on the mat by
   hand. 18 trials leave vACT+'s rate between about 47 and 90 % (95 %). Started on 12 Dec and stopped
-  after three trials at place 7 (below); still open from vACT+ run 1 at place 7 on, and run 1 at
-  places 1 to 6 with its intact weights.
+  after three trials at place 7 (below); places 8 to 10 and one trial at place 11 run in the night to
+  13 Dec (below). Still open, 15 trials: place 11 (vACT+ runs 3 and 1, plain ACT), place 12 (all
+  four), vACT+ run 1 with its intact weights at places 1 to 7, plain ACT at place 6.
 - The second reach was not looked for in plain ACT's earlier real runs.
 - What would give the ViT the block's turn (E34's open point) stands as it was; the arm confirms that
   this is what vACT+ lacks here.
@@ -3486,6 +3487,63 @@ numbers and the policies' order as in the whole run). Run directory
   decide.
 - State at the end: follower parked, torque off, jaws shut; drivers and cameras running; no relay,
   policy or expert running; the block off the mat behind the arm's base.
+
+### E35, night to 13 Dec: places 8 to 10 and one trial at place 11; then the reset lost the block out of reach (12 Dec 23:58 to 13 Dec 00:36)
+
+Daniel, 12 Dec about 23:50: "No rim around the mat. It wouldnt' work any way. I'm back now and have
+replaced the block."
+
+**Before the arm moved** (23:53 to 23:58).
+
+- The desktop up since the afternoon's restart, drivers and cameras as left: overhead 29.98 Hz, wrist
+  30.03 Hz, follower and leader joint states 30.00 and 30.24 Hz. Nothing else running.
+- The four checkpoints equal by SHA-256 to the verified ones (`b3209b81177c`, `0819f398e1ba`,
+  `e8c6e3d45cd7`, `1a79ec8fd72b`). Desktop pulled to `5796df5`.
+- Fresh overhead picture beside the afternoon's pre-trial picture, by eye: bowl where it was, mat
+  clear, the block on the mat studs up. The leader's rest pose equal to the afternoon's to 0.001 rad.
+  The wrist picture at the parked pose dark as before.
+
+**The run.** One script on the desktop (`~/claude-scratch/places_chain_e35.sh`) for the 28 trials still
+open, in the order that loses least if the block goes: places 8 to 12 with all four policies (tag
+`e35c`), then places 1 to 7 with vACT+ run 1 alone, then place 6 with plain ACT alone, the follower
+parked between them. 14 trials ran, all in the first part. Run directory
+`places_eval_e35c_20261212_235833`, copied to `outputs/sim_t12/e35c/` (`run.log`,
+`closings_real_e35c.csv`, `after_run_overhead.png` beside it).
+
+In brackets: degrees off square at the first closing at the block (`closing_points.py real`).
+
+| place: where the block lay (x, y m; turn deg) | plain ACT (T10 seed 3) | vACT+ run 1 (intact weights) | run 2 | run 3 |
+|---|---|---|---|---|
+| 8: 0.23 to 0.24, 0.18 to 0.19; -22 to -25 | yes (54, on nothing; took it at the second try, 17) | yes (44) | no (62, on nothing; block hollow side up; held by its thin side at the last tick) | no (66, on nothing; took it at 13.8 s and held it at the last tick) |
+| 9: 0.25 to 0.26, 0.04 to 0.05; -36 to -40 | no (3, on nothing, 32 mm to the side; no second try) | yes (23) | yes (8) | yes (10) |
+| 10: 0.29 to 0.30, 0.00; 41 to 44 | no (44, on nothing, 64 mm to the side) | no (no closing at the block; the block ended 26 cm to the side) | no (50, on nothing); block put down 36 mm from the place, 6 mm over the tolerance: not a placed trial | no (68, on nothing, the jaw tip 48 mm up) |
+| 11: 0.20, 0.14; -78 | not run | not run | no (76, on nothing; the block pushed 17 cm outward) | run with the block out of reach: not a trial |
+| in the bowl, placed trials | 1 of 3 | 2 of 3 | 1 of 3 | 1 of 3 |
+
+- **E35 so far, placed trials at places 1 to 11:** plain ACT 5 of 9; vACT+ run 1 6 of 6 with the
+  damaged weights and 2 of 3 with the intact ones, run 2 6 of 10, run 3 4 of 10: vACT+ 18 of 29.
+- **The turn still decides vACT+'s trials.** Tonight, first closings at the block under 55 deg off
+  square: 4 of 4 delivered; over 55 deg: none of 4. With 11 Dec and place 7: under 55 deg 17 of 17,
+  over 55 deg 1 of 10 (placed trials with a closing at the block). The one trial put down outside the
+  tolerance closed at 50 deg on nothing.
+- **No policy delivered at place 10** (x 0.29, the farthest of the twelve; block lying 44 deg). Plain
+  ACT closed 64 mm to the block's side; vACT+ run 1 never closed within 9 cm of it.
+- vACT+ run 3 at place 8 and run 2 at place 8 had the block in the jaws when the 15 s ran out
+  (`held_end` 0.122 and -0.024 rad), both away from the bowl: scored as failures.
+- **How it ended.** vACT+ run 2 at place 11 shut its jaws on nothing at 3.4 s, 76 deg off square, and
+  pushed the block 17 cm outward to (0.323, 0.253), 0.41 m from the pan axis. The reset took it there
+  and lost it in the lift; it came to rest leaning at (0.361, 0.298), 0.47 m from the pan axis, where
+  the expert refuses ("cannot be reached, not even low"). The script then ran vACT+ run 3's trial with
+  the block lying there (`placed` 0: not a trial) and began plain ACT's; stopped by hand at 00:36.
+- `policy_eval_places.sh` now ends the run when the expert reports the block out of reach (commit
+  `6945182`, pulled on the desktop).
+- **Three sessions, three stops by the block**: carried home and dropped (11 Dec), flung by plain ACT
+  (12 Dec), lost by the reset after a policy pushed it to the edge of reach (13 Dec). No rim (Daniel,
+  above): the block goes back by hand each time.
+- Not done: the sim at tonight's spots; the 15 trials listed under "Not done / open" above
+  (`~/claude-scratch/places_chain_e35b2.sh` is ready for them, not started).
+- State at the end: follower parked, torque off, jaws open at 0.5 rad; drivers and cameras running; no
+  relay, policy or expert running; the block at the mat's far left corner, out of reach.
 
 ## E36. Two identical blocks in the sim: the one-block models in front of two; the paper's experiments set up, their training stopped part-way (11 Dec 2026, afternoon to 21:30; 12 Dec: the checkpoints brought here, a download fault found)
 
