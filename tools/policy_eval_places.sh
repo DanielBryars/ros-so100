@@ -85,7 +85,7 @@ still_block() {      # 0 once the block is seen twice within 5 mm on the table, 
   done
   return 1
 }
-put_block() {      # x y yaw file-prefix -> 0: the block lies within TOL_MM of the place; 1: elsewhere, or in the bowl; 2: nowhere to be seen. FACE: which face is up
+put_block() {      # x y yaw file-prefix -> 0: the block lies within TOL_MM of the place; 1: elsewhere, or in the bowl; 2: nowhere to be seen; 3: seen, but out of the arm's reach. FACE: which face is up
   local x=$1 y=$2 yaw=$3 pre=$4 go=0 tries=0 flips=0 how log miss ws
   while [ $tries -lt 2 ] && [ $go -lt 9 ]; do
     go=$((go+1))
@@ -105,6 +105,9 @@ put_block() {      # x y yaw file-prefix -> 0: the block lies within TOL_MM of t
       expert -p episodes:=0 -p robot_reset:=true -p "reset_to:=[$x, $y, $yaw]" -p place_tol:=$PTOL -p place_tries:=1 -p place_yaw_tol_deg:=25.0 -p save_images:="${pre}_reset$go" > "$log"
     fi
     grep -E "block lies at|FAILED|slipped|out of reach|cannot be reached|19 mm side" "$log" | cut -c1-150 | sed 's/^/   /'
+    # Out of reach ends the run: on 13 Dec a trial was run with the block 0.47 m from the pan axis (placed 0), and every
+    # trial after it would have been run the same way
+    grep -q "cannot be reached" "$log" && return 3
     look "${pre}_put$go.png"
     if [ "$BX" = "-" ]; then tries=$((tries+1)); continue; fi      # still in the bowl, beside the base, or gone: the next go finds out which
     miss=$(awk -v a="$BX" -v b="$BY" -v x="$x" -v y="$y" 'BEGIN{printf "%.0f", 1000*sqrt((a-x)^2+(b-y)^2)}')
@@ -153,6 +156,7 @@ for P in "${PL[@]}"; do
     put_block "$tx" "$ty" "$tyaw" "$pre"; r=$?
     if [ $r = 2 ] && find_lost "${pre}_lost"; then put_block "$tx" "$ty" "$tyaw" "$pre"; r=$?; fi
     if [ $r = 2 ]; then echo "   the block is out of the overhead picture: stopping"; say "i cannot see the block"; break 2; fi
+    if [ $r = 3 ]; then echo "   the block is out of the arm's reach: stopping"; say "i cannot see the block"; break 2; fi
     placed=$([ $r = 0 ] && echo 1 || echo 0)
     relay_on; sleep 2      # the leader's rest pose, where the demonstrations start
     if ! still_block "${pre}_before.png"; then
