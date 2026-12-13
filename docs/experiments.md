@@ -178,8 +178,10 @@ count (below); three training runs per model, four for plain ACT on one block.
 | ViT-B/16 (T20) | 10.7 +- 2.5 | 10.7 | 78.6 | 5.4 +- 2.8 |
 | vACT+ (T18) | 77.9 +- 6.1 | 0 (430 of 430 picks the meant block) | 22.1 | 44.4 +- 8.1 |
 | ViT-B/16 + instruction in place of the coordinate (T25) | 21.4 +- 4.4 | 5.6 +- 4.2 (118 of 149 picks the meant block) | 73.0 | 9.4 +- 2.7 |
+| ViT-B/16 + marker in the overhead picture in place of the coordinate (T26) | 14.1 +- 2.7 | 11.6 +- 1.7 (78 of 142 picks the meant block) | 74.3 | 6.9 +- 1.4 |
 | the paper's vACT+ (its Table 1), Block 1; Block 2 | 80.0; 72.0 | 2.7; 1.7 | 17.3; 26.3 | 60.0; 54.0 |
 | the paper's instruction model, Block 1; Block 2 | 79.7; 62.7 | 5.7; 0.0 | 14.6; 37.3 | not given |
+| the paper's marker model (with three blocks, at its two trained places), Block 1; Block 2 | 69.0; 71.7 | 10.7; 4.3 | 20.3; 24.0 | 39.0; 54.0 |
 | **trained on one block** (E34's checkpoints): plain ACT (T10) | 41.0 | 41.0 | 17.9 | 33.0 |
 | T16: ResNet-18 + coordinate | 41.7 | 41.8 | 16.5 | 28.3 |
 | T15: ViT-B/16 | 21.6 | 21.6 | 56.9 | 12.5 |
@@ -219,6 +221,18 @@ count (below); three training runs per model, four for plain ACT on one block.
   both. Two things come out as in the paper: "on the right side" for "on the right" is taken as left
   (4 % correct, 19 % wrong), and "in the middle" with three blocks, never trained, is chance (22 of
   its 61 picks the meant block).
+- **A marker in the overhead picture in place of the coordinate is not gone by here** (13 Dec
+  evening; the paper's marker baseline, a red disc drawn on the meant block, three runs): the meant
+  block is picked up in 14 % of trials and the other in 12 %; 78 of its 142 picks are the meant
+  block, which chance gives as readily. With the disc on the one block or on the other it makes
+  nearly the same first plan (the jaws 1.6 cm apart after it; vACT+ 13.6 cm, the instruction model
+  13.2 cm) and goes to the same block in 79 % of scenes, mostly the left one (117 of its 142 picks),
+  as the ViT told nothing does. The paper's marker model was level with its vACT+ where it was
+  trained (69 and 72 % picked up). The disc is where it should be: within 5 px of the block's middle
+  in the first picture of all 233 training episodes, and on the meant block in the evaluator's
+  pictures (`tools/training/check_marker.py`). My reading: a disc has to be read as a place in the
+  picture, and that is what this ViT does not do with the block itself; at the paper's two fixed
+  places it only had to say which of two.
 - One block on a 5 x 5 grid: vACT+ picks up 61 to 62 % and comes within 6 cm in 95 % whichever data it
   had (the paper: 68 and 97 %); plain ACT 58 and 85 % trained on one block, 24 and 56 % trained on
   two. Outside the demonstrated places vACT+ 39 to 41 %, plain ACT 27 % and 5 %.
@@ -243,15 +257,17 @@ count (below); three training runs per model, four for plain ACT on one block.
   resting arm and is pushed, once thrown, before the policy sees anything. The same 8 for every model.
   They are left out of every number above (`paper_sim.py`; `--keep-all` gives the numbers as scored:
   vACT+ then shows 0.5 % wrong picks, all of them the thrown block). The grid has no such trial.
-- **Training runs again since 13 Dec 20:35 (Daniel's word), 17 of the 30 two-block runs finished.**
-  It stood still from 17:32: the machine ran short of memory while Daniel worked on it and the
-  session's memory guard ended both training lanes and the scoring loop. Nothing was damaged: the
-  marker model's third run went on from 60,000 of 80,000 steps (2,000 steps lost), the first
-  wrist-camera run from 70,000 (nothing lost), learning rate and loss as before the stop. Left at
-  the restart: 13 runs, 520,000 steps, about 13 hours, so to about 10:00 on 14 Dec if nothing stops
-  it. If the guard stops it again it is not started again without Daniel's word.
-- The marker model, two of its three runs so far: the meant block picked up in 15.5 %, another in
-  10.6 %, 57 of 96 picks the meant block. To be looked at closely when the third run is in.
+- **Training runs again since 13 Dec 20:35 (Daniel's word); 20 of the 30 two-block runs finished
+  by 22:39.** It stood still from 17:32: the machine ran short of memory while Daniel worked on it
+  and the session's memory guard ended both training lanes and the scoring loop. Nothing was
+  damaged: the marker model's third run went on from 60,000 of 80,000 steps (2,000 steps lost), the
+  first wrist-camera run from 70,000 (nothing lost), learning rate and loss as before the stop. Left
+  at 22:40: 10 runs (one wrist-camera run, the overhead-camera runs, the two sim-only variants),
+  433,000 steps, about 10.5 hours, so to between 09:00 and 10:00 on 14 Dec if nothing stops it. If
+  the guard stops it again it is not started again without Daniel's word.
+- vACT+ with the wrist camera only, the first of its three runs: the meant block picked up in 86 %
+  of trials, never the other, delivered in 57 % (vACT+ with both cameras: 78 and 44 %). One run; to
+  be read when all three are in.
 - Two faults of mine on 12 Dec (E36, night to 13 Dec): the scoring queue stood still for nine hours
   behind one hung evaluator (every job has a time limit now), and the text logs of two plain ACT runs
   were overwritten by editing a script that was running (models and curves intact).
@@ -277,9 +293,9 @@ count (below); three training runs per model, four for plain ACT on one block.
    afternoon). It is off.
 2. Each run is scored as it finishes (`outputs/two_block/score_loop.sh`, running again since 13 Dec
    20:36):
-   the 100 two-block scenes, each block alone, the grid; then three blocks for the marker model and
-   the place told off or coarse for the one-camera models. The probes on vACT+ and on the
-   instruction model are done.
+   the 100 two-block scenes, each block alone, the grid; then the place told off or coarse for the
+   one-camera models. The probes on vACT+, on the instruction model and on the marker model are
+   done.
 3. The 15 arm trials left of E35, when the block is back on the mat
    (`~/claude-scratch/places_chain_e35b2.sh` on the desktop, ready).
 4. Then the real arm with two blocks: a second block on the bench, the detector finding both,
@@ -4509,19 +4525,122 @@ Left at the restart: 520,000 steps in 13 runs, about 13 hours with two lanes, so
 14 Dec if nothing stops it. If the memory guard stops it again, it is reported and not started again
 without Daniel's word.
 
+### E36, 13 Dec evening: a marker in the overhead picture in place of the coordinate (the paper's marker baseline), trained on two blocks
+
+**Trained:** T26, ViT-B/16 with `--marker`, three runs, the same data and recipe as vACT+ (T18). A
+red disc (255, 60, 60; radius 10 px in the 640 x 480 picture, "as the paper's code") is drawn in the
+overhead picture at the pixel of the meant block's start, on every frame; nothing else says which
+block is meant; the wrist picture is untouched. Finished 13 Dec 14:53, 16:19 and 21:55 (the third
+run went through the stop of 17:32). Held-out error 5.64, 5.70, 5.53 deg (the ViT told nothing 5.43,
+5.44, 5.38; the instruction 5.56, 5.64, 5.63; vACT+ 4.84, 5.11, 4.95): the disc did not help the
+model fit the demonstrations either.
+
+**Scored:** as every told model (15 jobs: 100 two-block scenes with each block meant, each block
+alone, the grid, three blocks); the evaluator draws the disc with the trainer's `draw_marker` at the
+registered camera's pixel of the block that is meant. `outputs/two_block/paper_sim_1213h.log` (92
+clean scenes), `paper_sim_1213h_all.log` (as scored); figures `e36_selection.png`,
+`e36_three_blocks.png` (third panel).
+
+| % of trials, 92 scenes, either block meant | meant block picked up | other block picked up | no block | meant block in the bowl | picks that are the meant block |
+|---|---|---|---|---|---|
+| ViT-B/16 + marker (T26) | 14.1 +- 2.7 (14, 17, 11) | 11.6 +- 1.7 (10, 11, 14) | 74.3 +- 1.7 | 6.9 +- 1.4 (5, 7, 8) | 78 of 142 = 54.9 % |
+| ViT-B/16 told nothing (T20) | 10.7 +- 2.5 | 10.7 | 78.6 | 5.4 +- 2.8 | half, by construction |
+| ViT-B/16 + instruction (T25) | 21.4 +- 4.4 | 5.6 +- 4.2 | 73.0 | 9.4 +- 2.7 | 118 of 149 = 79.2 % |
+| vACT+ (T18) | 77.9 +- 6.1 | 0 | 22.1 | 44.4 +- 8.1 | 430 of 430 |
+| the paper's marker model (three blocks, its two trained places): Block 1; Block 2 | 69.0 +- 5.9; 71.7 +- 4.5 | 10.7 +- 2.4; 4.3 +- 4.0 | 20.3; 24.0 | 39.0 +- 9.9; 54.0 +- 7.9 | |
+
+78 of 142: at one half, 78 or more comes in 14 % of cases; the marker model is not told from a model
+that is told nothing. Block A meant: 12.7 % correct, 12.7 % wrong; block B meant: 15.6 and 10.5 %.
+As scored, all 100 scenes: 13.8 +- 3.0, 12.0 +- 1.3, 74.2, 6.7 +- 1.0 %; 83 of 155. How its trials
+end for the meant block: in the bowl 6.9 %, never picked up 85.9 %, dropped on the way 3.3 %, missed
+the bowl 0.4 %, still held 3.6 %; the other block in the bowl 5.4 %. With one block alone (the disc
+on it) it delivers 5.3 +- 1.4 % and picks up 13.6 +- 2.0 %. On the grid: 5.9 +- 1.3 % picked up, the
+jaws within 6 cm in 35.3 +- 2.7 %, 2.5 % delivered (the ViT told nothing: 5.8, 29.6, 1.7 %).
+
+*Does the disc change what the model does?* A told model does every scene twice, once with each
+block meant; nothing else differs between the two trials. The first plan (100 actions) is made from
+the first look alone, so where the jaws are at tick 99 shows what the telling did to it (new table
+in `paper_sim.py`, "each block meant in turn"; the two blocks lie 12.4 cm apart in the median):
+
+| trained on two blocks | jaws at tick 99 apart between the two trials, cm (median of the scenes) | scenes with them under 1 cm apart | scenes where the jaws come nearest the same block both times | where the jaws go: within 6 cm of the meant block; of the other; nearer the meant |
+|---|---|---|---|---|
+| vACT+ (T18) | 13.6 +- 1.1 | 0.7 % | 2.9 +- 0.6 % | 99.8; 11.1; 98.6 % |
+| ResNet-18 + coordinate (T19) | 9.0 +- 1.7 | 1.1 % | 14.5 +- 15.0 % (32, 3, 9) | 95.5; 19.4; 92.8 % |
+| ViT-B/16 + instruction (T25) | 13.2 +- 1.0 | 2.2 % | 37.3 +- 4.9 % | 64.5; 27.5; 73.4 % |
+| ViT-B/16 + marker (T26) | 1.6 +- 0.5 (1.0, 2.1, 1.6) | 36.6 +- 10.9 % (48, 26, 36) | 79.3 +- 2.9 % (83, 78, 77) | 48.9 +- 4.6; 46.2 +- 5.2; 52.4 +- 3.6 % |
+
+The disc is not without effect (the plans differ a little in most scenes), but it does not send the
+arm to the block it is on. Which block the marker model takes when it takes one: the one at the
+larger y, the robot's left, in 117 of 142 picks (40 of 45, 43 of 51, 34 of 46); the ViT told nothing
+43 of 59, the instruction model 96 of 149.
+
+*Three identical blocks* (82 scenes, 246 trials a run):
+
+| the meant block | correct pick | wrong pick | no pick | task success | vACT+ here: correct / wrong | the paper's marker model | the paper's vACT+ |
+|---|---|---|---|---|---|---|---|
+| at the largest y | 19.5 +- 6.8 (13, 27, 18) | 11.8 +- 2.5 | 68.7 | 10.6 +- 3.5 | 85.0 / 0 | 69.0 / 10.7 | 73.3 / 10.0 |
+| between the other two | 12.6 +- 0.7 (13, 12, 12) | 21.1 +- 3.7 | 66.3 | 6.5 +- 0.7 | 77.6 / 0.4 | 26.7 / 33.7 (its new place) | 45.3 / 24.0 |
+| at the smallest y | 2.8 +- 1.4 (1, 4, 4) | 26.0 +- 9.5 (18, 37, 23) | 71.2 | 2.0 +- 1.9 | 56.5 / 0 | 71.7 / 4.3 | 70.0 / 5.0 |
+| all three in turn | 11.7 +- 2.5 (9, 14, 11) | 19.6 +- 3.8 (15, 23, 21) | 68.7 | 6.4 +- 1.6 | 73.0 / 0.1 | | |
+
+Its 145 wrong picks, meant -> taken: middle -> left 49, right -> left 49, left -> middle 22, right ->
+middle 15, left -> right 7, middle -> right 3: the left block in 98 of them. As scored: 12.0, 20.1,
+67.9, 5.7 %. By how far apart in y the two blocks lie (two-block set, correct / wrong): 0 to 30 mm
+17 / 8 (n 24), 30 to 80 mm 15 / 15 (n 78), 80 to 300 mm 14 / 11 (n 450).
+
+**The marker's path, checked once more** (it was the first thing to doubt with a result this far from
+the paper's):
+
+| check | result |
+|---|---|
+| the table's pixels against the registered camera's projection of the table's places, today's camera file (233 episodes) | at most 0.05 px apart (rounding) |
+| what the trainer's own classes hand out (`CachedFrames` -> `WithCoord` with `frame_uv`), first frame of every episode: pixels changed | 308 to 318 per picture (a disc of radius 10 px has 314), every one of them (255, 60, 60) |
+| the block's middle in the unmarked picture against the disc's middle: real set (49 episodes) | mean 2.1 px, largest 4.7 px |
+| the same: the two sim sets (40 and 144 episodes) | mean 1.4 px, largest 2.9 px |
+| the block in the picture | about 47 x 49 px, 1,400 px; the disc covers 22 % of it (least 19 %) |
+| the marked picture as the ViT gets it (bilinear to 224 x 224) | 52 to 55 clearly red pixels, the disc's middle at full colour (the disc is about 7 x 9 px there, a patch 16 x 16) |
+| the evaluator's pictures (`sim_policy_eval.py --sheet`, T26 seed 2, the first two scenes, each block meant) | the disc on the meant block in all four trials, staying at its start when the block is carried off, none in the wrist picture: as in training |
+| trainer and evaluator | the same `act_io.draw_marker` and `MARKER`, the same camera file |
+
+`tools/training/check_marker.py outputs/two_block/marker_check` (new; pictures and its log there,
+with the evaluator's sheet `eval_sheet_T26s2.png`). I looked at the crops of all three sets and at
+the sheet: the disc sits on the block's middle.
+
+**What the numbers say.** The disc reaches the model as designed and the trained model does not go
+by it: which block it takes, where its jaws go and how often it picks one up are those of the ViT
+told nothing. The paper's marker model picked the meant block in 69 and 72 % at its trained places.
+
+**My reading.** To use the disc the model has to turn "the red patch is here in the picture" into a
+place for the arm. That is the same step as finding the block itself in the picture, and it is what
+this ViT does not manage: told nothing, its jaws come within 6 cm of a single block in 30 % of grid
+trials. The instruction gets further (73 % nearest the meant block) because its one bit comes as a
+token of its own and "left" narrows the place a little. In the paper the blocks lay at two fixed
+places, where a disc, an instruction and a coordinate all only have to say which of two; its own
+remark on the marker ("one more visual pattern the policy must learn invariantly ... does not
+generalise to untrained marker locations") fits what happens here when every episode has the disc
+at another place. The paper's sentence that markers, instructions and coordinates "perform comparably
+on trained targets" does not hold in this pipeline: 78 %, 21 % and 14 % of trials.
+
+**Not tried:** a larger disc, the disc in the wrist picture too, or the marker on the ResNet-18
+(whose feature map keeps the place and which goes by the coordinate in 93 % of its picks). All are
+changes to the paper's baseline: for Daniel.
+
 ### E36 not done, open
 
 - **The paper's main experiment: every model trained on two blocks.** Training runs on this machine
   since 12 Dec 14:13, two runs at a time (stopped by the memory guard on 13 Dec from 17:32 to 20:35,
-  above); 17 of 30 finished and scored: plain ACT, the ResNet-18 with the coordinate, the ViT
-  without the coordinate, vACT+, the instruction (three runs each), the marker (two runs). Left to
-  train at the restart: the marker's third run, one camera each (T21, T22), the two sim-only
-  variants (T23, T24): about 13 hours. Scoring follows by itself while its loop runs
+  above); 20 of 30 finished by 13 Dec 22:39: plain ACT, the ResNet-18 with the coordinate, the ViT
+  without the coordinate, vACT+, the instruction, the marker (three runs each), vACT+ with the wrist
+  camera only (two runs, the first scored). Left to train: the third wrist-camera run, the overhead
+  camera only (T22), the two sim-only variants (T23, T24). Scoring follows by itself while its loop runs
   (`outputs/two_block/score_loop.sh`: a round of `score_all.sh` whenever a finished run has a job
   without a result).
-- The probes on vACT+ (13 Dec morning) and on the instruction model (three blocks, other words;
-  13 Dec afternoon) are done. Left of the probes: three blocks for the marker model, and the place
-  told off or coarse on the grid for the one-camera models, when those are trained.
+- The probes on vACT+ (13 Dec morning), on the instruction model (three blocks, other words;
+  13 Dec afternoon) and on the marker model (three blocks; 13 Dec evening) are done. Left of the
+  probes: the place told off or coarse on the grid for the one-camera models, when those are
+  trained.
+- The marker on another model or drawn otherwise (a larger disc, in the wrist picture too, on the
+  ResNet-18): not tried, for Daniel (13 Dec evening).
 - vACT+ seed 1 with its intact weights: done in the sim (above); on the arm at places 8 to 10 (E35,
   night to 13 Dec).
 - Per run as it finishes, from the job lists (`outputs/two_block/jobs.sh`, `pq.sh`, `score_all.sh`): the

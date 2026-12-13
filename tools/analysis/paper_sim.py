@@ -16,6 +16,8 @@ Scored as the paper scores (its appendix on outcome definitions), from the block
   task success   the block that is meant ends in the bowl
   pickup (grid)  the block rises above 5 cm      approach (grid)   the jaw pads' midpoint comes within 6 cm of the block
   where the jaws go (two blocks)   the same 6 cm, to the meant block and to the nearest other one, each block followed where it goes
+  each block meant in turn         a told run does every scene twice; the two trials differ only in what is told, so how far
+                                   apart the jaws are after the first plan (100 actions from the first look) is what the telling does
 A run that is told nothing gives one trial per scene, which stands for both meanings: its correct and wrong picks are
 equal by construction. Means are over training runs, +- the sample standard deviation over runs.
 """
@@ -80,8 +82,9 @@ def settled(row0, places):
 
 def many(d, tag, stem):
     """The trials of a run with two or three blocks, one per scene and block that is meant:
-    dict(scene, meant, pick, picked, took, success, end, sep, row, reach, reach_other); reach: the nearest the jaw pads'
-    midpoint comes to the meant block (m, the block followed where it goes), reach_other: to the nearest other block."""
+    dict(scene, meant, pick, picked, took, success, end, sep, row, reach, reach_other, first); reach: the nearest the jaw pads'
+    midpoint comes to the meant block (m, the block followed where it goes), reach_other: to the nearest other block;
+    first: where the pads' midpoint is at tick 99, the end of the first plan (made from the first look alone)."""
     rows = read(d / ('%s_%s.csv' % (tag, stem)))
     if rows is None or not (d / ('%s_%s.npz' % (tag, stem))).exists():
         return None
@@ -99,7 +102,7 @@ def many(d, tag, stem):
             x1, y1, z1, mz = (float(r['%s_%s' % (m, c)]) for c in ('x1', 'y1', 'z1', 'max_z')); far = math.hypot(x1 - BOWL[0], y1 - BOWL[1])
             end = 'in the bowl' if m in took else 'never picked up' if mz <= 0.05 else 'still held or up' if z1 >= 0.03 else 'dropped on the way' if far > 0.12 else 'missed the bowl'
             out.append(dict(scene=int(r['scene']), meant=m, pick=pick, picked=picked, took=took, success=m in took, wrong_in_bowl=bool(took) and m not in took, end=end,
-                            sep=float(r['sep_mm']), row=r, told=r['told'] != '-', reach=near[m], reach_other=min(v for o, v in near.items() if o != m)))
+                            sep=float(r['sep_mm']), row=r, told=r['told'] != '-', reach=near[m], reach_other=min(v for o, v in near.items() if o != m), first=tj[i, 99, 16:19].astype(float)))
     LEFT[(tag, stem)] = (len(left), len(rows), sorted(set(left)))
     return out
 
@@ -194,6 +197,27 @@ def table_reach(res):
         N = [[x for x in r if x['pick'] == 'none'] for _, r in R]
         print('  %-30s %s | %s | %s | %s;  %s | %s | %s' % (arm[1], ms([f(r, m) for _, r in R]), ms([f(r, o) for _, r in R]), ms([f(r, lambda x: not m(x) and not o(x)) for _, r in R]),
               ms([f(r, lambda x: x['reach'] < x['reach_other']) for _, r in R]), ms([f(r, m) for r in N], '%4.1f'), ms([f(r, o) for r in N], '%4.1f'), ms([f(r, lambda x: not m(x) and not o(x)) for r in N], '%4.1f')))
+
+
+def table_told(res):
+    """The same scene with block A meant and with block B meant: how much the telling changes what the model does."""
+    print('\nTwo blocks, the same scene with each block meant in turn (told runs): the jaws at the end of the first plan (tick 99) apart between the two, cm, median of the scenes | scenes with them under 1 cm apart, % | scenes where the jaws come nearest the same block both times, %')
+    for arm in ARMS:
+        if arm[0] not in res or arm[3] != 'two blocks' or not arm[2]:
+            continue
+        med, close, same = [], [], []
+        for _, r in res[arm[0]]:
+            S = {}
+            for x in r:
+                S.setdefault(x['scene'], {})[x['meant']] = x
+            P = [(v['a'], v['b']) for v in S.values() if len(v) == 2]
+            if not P:
+                continue
+            dist = np.array([100 * np.linalg.norm(a['first'] - b['first']) for a, b in P])
+            med.append(float(np.median(dist))); close.append(100 * float((dist < 1).mean()))
+            same.append(100 * float(np.mean([(a['reach'] < a['reach_other']) != (b['reach'] < b['reach_other']) for a, b in P])))
+        if med:
+            print('  %-30s %s | %s | %s' % (arm[1], ms(med), ms(close), ms(same)))
 
 
 def table_grid(d, stem='grid'):
@@ -322,7 +346,7 @@ def main():
     global KEEP_ALL
     KEEP_ALL = a.keep_all
     if a.only in ('', 'two'):
-        res = table_two(d); detail_two(res); table_alone(d, res); table_reach(res)
+        res = table_two(d); detail_two(res); table_alone(d, res); table_reach(res); table_told(res)
     if a.only in ('', 'grid'):
         grid = table_grid(d)
     if a.only in ('', 'probes'):
