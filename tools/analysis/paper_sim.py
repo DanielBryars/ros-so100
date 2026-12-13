@@ -15,6 +15,7 @@ Scored as the paper scores (its appendix on outcome definitions), from the block
   no pick        no block rises above 5 cm                                       both         two rise at the same tick (counted wrong)
   task success   the block that is meant ends in the bowl
   pickup (grid)  the block rises above 5 cm      approach (grid)   the jaw pads' midpoint comes within 6 cm of the block
+  where the jaws go (two blocks)   the same 6 cm, to the meant block and to the nearest other one, each block followed where it goes
 A run that is told nothing gives one trial per scene, which stands for both meanings: its correct and wrong picks are
 equal by construction. Means are over training runs, +- the sample standard deviation over runs.
 """
@@ -79,7 +80,8 @@ def settled(row0, places):
 
 def many(d, tag, stem):
     """The trials of a run with two or three blocks, one per scene and block that is meant:
-    dict(scene, meant, pick, picked, took, success, end, sep, row)."""
+    dict(scene, meant, pick, picked, took, success, end, sep, row, reach, reach_other); reach: the nearest the jaw pads'
+    midpoint comes to the meant block (m, the block followed where it goes), reach_other: to the nearest other block."""
     rows = read(d / ('%s_%s.csv' % (tag, stem)))
     if rows is None or not (d / ('%s_%s.npz' % (tag, stem))).exists():
         return None
@@ -91,12 +93,13 @@ def many(d, tag, stem):
             left.append(int(r['scene'])); continue
         up = [int(np.argmax(Z[i, :, k] > 0.05)) if Z[i, :, k].max() > 0.05 else -1 for k in range(nb)]; t = [u for u in up if u >= 0]
         picked = ''.join(L[k] for k in range(nb) if t and up[k] == min(t)); took = r['in_bowl']
+        near = {L[k]: float(np.nanmin(np.linalg.norm(tj[i, :, 16:19] - tj[i, :, (12 if k == 0 else 15 + 4 * k):(15 if k == 0 else 18 + 4 * k)], axis=1))) for k in range(nb)}
         for m in (L if r['told'] == '-' else r['told']):
             pick = 'none' if not picked else 'correct' if picked == m else 'wrong'
             x1, y1, z1, mz = (float(r['%s_%s' % (m, c)]) for c in ('x1', 'y1', 'z1', 'max_z')); far = math.hypot(x1 - BOWL[0], y1 - BOWL[1])
             end = 'in the bowl' if m in took else 'never picked up' if mz <= 0.05 else 'still held or up' if z1 >= 0.03 else 'dropped on the way' if far > 0.12 else 'missed the bowl'
             out.append(dict(scene=int(r['scene']), meant=m, pick=pick, picked=picked, took=took, success=m in took, wrong_in_bowl=bool(took) and m not in took, end=end,
-                            sep=float(r['sep_mm']), row=r, told=r['told'] != '-'))
+                            sep=float(r['sep_mm']), row=r, told=r['told'] != '-', reach=near[m], reach_other=min(v for o, v in near.items() if o != m)))
     LEFT[(tag, stem)] = (len(left), len(rows), sorted(set(left)))
     return out
 
@@ -181,6 +184,18 @@ def table_alone(d, res):
             print('  %-30s %-21s alone %s   picked up alone %s   with two %s' % (arm[1], arm[3], ms(al), ms(pk), ms(two)))
 
 
+def table_reach(res):
+    print('\nTwo blocks: where the jaws go (the pads within 6 cm of a block, %): the meant block | another block | neither | nearer the meant block than any other;  of the trials with no pick: the meant | another | neither')
+    for arm in ARMS:
+        if arm[0] not in res or arm[3] != 'two blocks':
+            continue
+        R = res[arm[0]]; f = lambda r, g: 100.0 * np.mean([g(x) for x in r]) if r else float('nan')      # noqa: E731
+        m = lambda x: x['reach'] < 0.06; o = lambda x: x['reach_other'] < 0.06      # noqa: E731
+        N = [[x for x in r if x['pick'] == 'none'] for _, r in R]
+        print('  %-30s %s | %s | %s | %s;  %s | %s | %s' % (arm[1], ms([f(r, m) for _, r in R]), ms([f(r, o) for _, r in R]), ms([f(r, lambda x: not m(x) and not o(x)) for _, r in R]),
+              ms([f(r, lambda x: x['reach'] < x['reach_other']) for _, r in R]), ms([f(r, m) for r in N], '%4.1f'), ms([f(r, o) for r in N], '%4.1f'), ms([f(r, lambda x: not m(x) and not o(x)) for r in N], '%4.1f')))
+
+
 def table_grid(d, stem='grid'):
     tc, dens = trained_cells(); out = {}
     print('\nOne block on the 5 x 5 grid (%s): %% of trials. Trained region: the %d cells with at least five training places within 40 mm' % (stem, int(tc.sum())))
@@ -203,7 +218,8 @@ def cell_map(R, key):
     for i, (_, r) in enumerate(R):
         for c in np.unique(r['cell']):
             m[i, c] = 100.0 * r[key][r['cell'] == c].mean()
-    return np.nanmean(m, 0).reshape(5, 5)
+    have = np.isfinite(m).any(0); out = np.full(25, np.nan); out[have] = np.nanmean(m[:, have], 0)      # a cell without trials stays NaN, without numpy's warning
+    return out.reshape(5, 5)
 
 
 ERR_BINS = ((0, 0.01), (0.01, 0.02), (0.02, 0.03), (0.03, 0.04), (0.04, 0.06), (0.06, 0.10), (0.10, 0.20), (0.20, 9))
@@ -264,11 +280,25 @@ def table_probes(d, res):
         if R:
             role = lambda x: prompt_for((float(x['row'][x['meant'] + 'x']), float(x['row'][x['meant'] + 'y'])), [(float(x['row'][o + 'x']), float(x['row'][o + 'y'])) for o in 'abc' if o != x['meant']]).split()[-1]      # noqa: E731
             print('  %-30s %s   || %s' % (arm[k][1], line(R), ' / '.join(ms([rate([x for x in r if role(x) == w], lambda x: x['pick'] == 'correct') for _, r in R], '%4.1f') for w in ('left', 'middle', 'right'))))
-    print('\nThe instruction in other words (T25): correct | wrong | no pick | task success, %')
+    role = lambda x: prompt_for((float(x['row'][x['meant'] + 'x']), float(x['row'][x['meant'] + 'y'])), [(float(x['row'][o + 'x']), float(x['row'][o + 'y'])) for o in 'abc' if (o + 'x') in x['row'] and o != x['meant']]).split()[-1]      # noqa: E731
+    cw = lambda R, w: ' / '.join(ms([rate([x for x in r if role(x) == w], lambda x, k=k: x['pick'] == k) for _, r in R], '%4.1f') for k in ('correct', 'wrong'))      # noqa: E731
+    print('\nThe instruction in other words (T25): correct | wrong | no pick | task success, %;  then by the block meant, correct / wrong: the left one (larger y) || the right one')
     for lab, stem in (('"on the left / right"', 'two100'), ('"on the left / right side"', 'side'), ('"the leftmost / rightmost block"', 'most')):
         R = runs(d, arm['T25'], stem, many)
         if R:
-            print('  %-34s %s' % (lab, line(R)))
+            print('  %-34s %s;  %s || %s' % (lab, line(R), cw(R, 'left'), cw(R, 'right')))
+    for k in ('T18', 'T25', 'T26'):
+        R = runs(d, arm[k], 'three', many)
+        if R:
+            print('\nThree blocks, %s, by the block meant (correct / wrong pick %%; in the bowl %%): %s' % (arm[k][1], '   '.join('%s: %s; %s' % (
+                {'left': 'largest y', 'middle': 'between', 'right': 'smallest y'}[w] + ({'left': ' ("on the left")', 'middle': ' ("in the middle", never trained)', 'right': ' ("on the right")'}[w] if k == 'T25' else ''), cw(R, w),
+                ms([rate([x for x in r if role(x) == w], lambda x: x['success']) for _, r in R], '%4.1f')) for w in ('left', 'middle', 'right'))))
+            took = {}
+            for _, r in R:
+                for x in r:
+                    if x['pick'] == 'wrong':
+                        q = 'two at once' if len(x['picked']) != 1 else role(dict(row=x['row'], meant=x['picked'])); took[(role(x), q)] = took.get((role(x), q), 0) + 1
+            print('  wrong picks, meant -> taken, all runs: %s' % (', '.join('%s -> %s %d' % (a, b, n) for (a, b), n in sorted(took.items())) or 'none'))
     print('\nBy how far apart in y the two blocks lie (left and right are told by y): correct / wrong pick %, all runs')
     for k in ('T18', 'T25', 'T26'):
         if k in res:
@@ -292,7 +322,7 @@ def main():
     global KEEP_ALL
     KEEP_ALL = a.keep_all
     if a.only in ('', 'two'):
-        res = table_two(d); detail_two(res); table_alone(d, res)
+        res = table_two(d); detail_two(res); table_alone(d, res); table_reach(res)
     if a.only in ('', 'grid'):
         grid = table_grid(d)
     if a.only in ('', 'probes'):

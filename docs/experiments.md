@@ -177,7 +177,9 @@ count (below); three training runs per model, four for plain ACT on one block.
 | ResNet-18 + coordinate (T19) | 63.8 +- 14.3 | 4.5 +- 3.2 (352 of 377 picks the meant block) | 31.7 | 39.5 +- 13.4 |
 | ViT-B/16 (T20) | 10.7 +- 2.5 | 10.7 | 78.6 | 5.4 +- 2.8 |
 | vACT+ (T18) | 77.9 +- 6.1 | 0 (430 of 430 picks the meant block) | 22.1 | 44.4 +- 8.1 |
+| ViT-B/16 + instruction in place of the coordinate (T25) | 21.4 +- 4.4 | 5.6 +- 4.2 (118 of 149 picks the meant block) | 73.0 | 9.4 +- 2.7 |
 | the paper's vACT+ (its Table 1), Block 1; Block 2 | 80.0; 72.0 | 2.7; 1.7 | 17.3; 26.3 | 60.0; 54.0 |
+| the paper's instruction model, Block 1; Block 2 | 79.7; 62.7 | 5.7; 0.0 | 14.6; 37.3 | not given |
 | **trained on one block** (E34's checkpoints): plain ACT (T10) | 41.0 | 41.0 | 17.9 | 33.0 |
 | T16: ResNet-18 + coordinate | 41.7 | 41.8 | 16.5 | 28.3 |
 | T15: ViT-B/16 | 21.6 | 21.6 | 56.9 | 12.5 |
@@ -206,6 +208,17 @@ count (below); three training runs per model, four for plain ACT on one block.
   in the bowl in 5.4 %, with one block alone 2.8 %; on the grid its jaws come within 6 cm of the block
   in 30 % of trials (vACT+ 95 %). The paper's picked a block up in 63 % of trials; its blocks lay at
   two fixed places.
+- **An instruction in place of the coordinate falls far behind here** (13 Dec afternoon; the paper's
+  language baseline, "pick the block on the left / right", three runs): the meant block is picked up
+  in 21 % of trials and delivered in 9 %. The paper's instruction model was level with its vACT+ (80
+  and 63 % picked up). The instruction is used: 79 % of its picks are the meant block, and its jaws
+  come within 6 cm of the meant block in 65 % of trials, of the other in 28 % (the ViT told nothing:
+  44 % each). It then does not get the block: nothing is lifted in 73 % of trials (the ViT told
+  nothing: 79 %). My reading: the instruction says which block, not where it lies, and this ViT does
+  not get the place from its pictures; the paper's blocks lay at two fixed places, where "left" says
+  both. Two things come out as in the paper: "on the right side" for "on the right" is taken as left
+  (4 % correct, 19 % wrong), and "in the middle" with three blocks, never trained, is chance (22 of
+  its 61 picks the meant block).
 - One block on a 5 x 5 grid: vACT+ picks up 61 to 62 % and comes within 6 cm in 95 % whichever data it
   had (the paper: 68 and 97 %); plain ACT 58 and 85 % trained on one block, 24 and 56 % trained on
   two. Outside the demonstrated places vACT+ 39 to 41 %, plain ACT 27 % and 5 %.
@@ -230,8 +243,8 @@ count (below); three training runs per model, four for plain ACT on one block.
   resting arm and is pushed, once thrown, before the policy sees anything. The same 8 for every model.
   They are left out of every number above (`paper_sim.py`; `--keep-all` gives the numbers as scored:
   vACT+ then shows 0.5 % wrong picks, all of them the thrown block). The grid has no such trial.
-- **18 of the 30 two-block runs are still training** (13 Dec 08:20): instruction, marker, one camera
-  each, sim data only.
+- **15 of the 30 two-block runs are still training** (13 Dec 13:50): marker, one camera each, sim data
+  only.
 - Two faults of mine on 12 Dec (E36, night to 13 Dec): the scoring queue stood still for nine hours
   behind one hung evaluator (every job has a time limit now), and the text logs of two plain ACT runs
   were overwritten by editing a script that was running (models and curves intact).
@@ -246,16 +259,18 @@ count (below); three training runs per model, four for plain ACT on one block.
 
 **Next.**
 
-1. Finish the 18 two-block runs still open on this machine (the Modal credits are used up):
-   `bash outputs/two_block/local_train.sh`, two at a time since 12 Dec 14:13, 12 finished by 13 Dec
-   07:31. A ViT run goes at 4.3 to 4.8 steps a second per lane (the H100: 11). About 25 hours are
-   left from 13 Dec 08:20, so Monday 14 Dec in the morning; about a third less with TF32 for matrix
-   products, which lerobot's own trainer uses and ours does not: for Daniel to decide (E36, 12 Dec
-   afternoon). It is off.
+1. Finish the 15 two-block runs still open on this machine (the Modal credits are used up):
+   `bash outputs/two_block/local_train.sh`, two at a time since 12 Dec 14:13, 15 finished by 13 Dec
+   12:36. A ViT run goes at 4.3 to 4.8 steps a second per lane (the H100: 11). About 19 hours are
+   left from 13 Dec 13:50 at that speed, so Monday 14 Dec about 09:00, sooner if the one-camera runs
+   go faster (not measured yet); about a third less with TF32 for matrix products, which lerobot's
+   own trainer uses and ours does not: for Daniel to decide (E36, 12 Dec afternoon). It is off. If
+   the training is interrupted it goes on from the last checkpoint (every 10,000 steps) when the
+   same command is started again; it is not started again without Daniel's word.
 2. Each run is scored as it finishes (`outputs/two_block/score_loop.sh`, running since 13 Dec 07:45):
-   the 100 two-block scenes, each block alone, the grid; then three blocks and the instruction in
-   other words for the instruction and marker models, and the place told off or coarse for the
-   one-camera models. The probes on vACT+ are done.
+   the 100 two-block scenes, each block alone, the grid; then three blocks for the marker model and
+   the place told off or coarse for the one-camera models. The probes on vACT+ and on the
+   instruction model are done.
 3. The 15 arm trials left of E35, when the block is back on the mat
    (`~/claude-scratch/places_chain_e35b2.sh` on the desktop, ready).
 4. Then the real arm with two blocks: a second block on the bench, the detector finding both,
@@ -4282,18 +4297,155 @@ runs are behind the main rows):
   tolerance to a wrong place is far smaller here. (3) Two-block data is not needed for vACT+ (above).
 - Task success of vACT+ stays below the paper's (44 % against 60 and 54 %).
 
+### E36, 13 Dec afternoon: an instruction in place of the coordinate (the paper's language baseline), trained on two blocks
+
+**Trained.** The instruction model (T25: ViT-B/16, `--language`) finished at 08:56, 11:09 and 12:36,
+runs 13 to 15 of the 30. Held-out error at 80,000 steps 5.56, 5.64, 5.63 deg (vACT+ 4.84 to 5.11, the
+ViT without the coordinate 5.38 to 5.44). Left at 13:50: the marker model (T26) seed 1 at 62,000 and
+seed 2 at 38,500 of 80,000 steps, 4.7 steps a second each, then T26 seed 3, T21, T22, T23, T24:
+650,000 steps, about 19 hours at this speed. Daniel is using the machine beside it since the early
+afternoon (8 GB of memory free against 34 GB before; the lanes keep their speed).
+
+**Scored.** By the scoring loop, rounds 2 to 4 (08:59 to 09:59, 11:15 to 12:15, 12:40 to 13:41): 21
+jobs, none without a result. Tables: `tools/analysis/paper_sim.py --plots outputs/two_block`, output in
+`outputs/two_block/paper_sim_1213e.log` (`paper_sim_1213e_all.log` with all 100 scenes); figures
+`outputs/two_block/e36_selection.png` (new row) and `e36_three_blocks.png` (second panel).
+
+**What it is told.** `act_io.prompt_for`, the same function in the trainer and in the evaluator: "pick
+the block on the left" for the block at larger y (the robot's left) when another block lies on the
+mat, "pick the block on the right" for the one at smaller y, "pick the block" with one block alone,
+"pick the block in the middle" with a block on either side in y (three blocks; never trained). The
+instruction goes in as its frozen SigLIP text embedding, not normalised, as in the paper's code. The
+training logs of all three runs: 92 episodes "on the left", 92 "on the right", 49 "pick the block"
+(the real one-block episodes).
+
+**Checked before the numbers were taken** (13 Dec):
+
+- Trainer and evaluator take the instruction from the same function and its embedding from the same
+  file (`tools/training/language_embeddings.json`).
+- The embeddings differ enough to be told apart: each is about 20.6 long; "on the left" and "on the
+  right" are 0.981 alike (cosine) and their difference is 4.0 long (largest element 0.44).
+- The instruction moves the arm (table "where the jaws go" below): the jaws come near the meant
+  block more than twice as often as near the other.
+- The tool's new tables give what a separate script gave for the same files (the split by the
+  instruction, the wrong picks with three blocks, where the jaws go).
+
+*Two blocks, 92 scenes, either block meant* (% of trials, mean +- sd of three runs, runs in brackets):
+
+| | correct pick | wrong pick | no pick | task success | picks that are the meant block |
+|---|---|---|---|---|---|
+| ViT-B/16 + instruction (T25) | 21.4 +- 4.4 (23, 24, 16) | 5.6 +- 4.2 (2, 10, 4) | 73.0 +- 7.2 (74, 65, 79) | 9.4 +- 2.7 (12, 8, 8) | 118 of 149 = 79.2 % |
+| the left block meant ("on the left") | 23.9 +- 6.1 (30, 23, 18) | 0.4 +- 0.6 | 75.7 +- 6.0 | 10.5 +- 7.6 (18, 3, 10) | |
+| the right block meant ("on the right") | 18.8 +- 6.4 (16, 26, 14) | 10.9 +- 7.8 (4, 20, 9) | 70.3 +- 13.8 | 8.3 +- 3.1 (7, 12, 7) | |
+| vACT+ (T18), the same scenes | 77.9 +- 6.1 | 0 | 22.1 | 44.4 +- 8.1 | 430 of 430 |
+| vACT+: the left block meant; the right | 84.4 +- 5.0; 71.4 +- 9.1 | 0; 0 | 15.6; 28.6 | 44.9; 43.8 | |
+| ViT-B/16 told nothing (T20) | 10.7 +- 2.5 | 10.7 | 78.6 +- 5.0 | 5.4 +- 2.8 | half, by construction |
+| the paper's instruction model: Block 1 ("left"); Block 2 ("right") | 79.7 +- 5.5; 62.7 +- 6.8 | 5.7 +- 4.6; 0.0 | 14.6; 37.3 | not given | |
+| the paper's vACT+: Block 1; Block 2 | 80.0 +- 5.3; 72.0 +- 5.0 | 2.7; 1.7 | 17.3; 26.3 | 60.0; 54.0 | |
+
+As scored, all 100 scenes: 20.7 +- 3.2, 6.5 +- 4.1, 72.8, 8.8 +- 2.3 %; 124 of 163 picks the meant
+block. How its trials end for the meant block: in the bowl 9.4 %, never picked up 78.4 %, dropped on
+the way 5.4 %, missed the bowl 0.4 %, still held 6.3 %; the other block in the bowl 2.7 %. With one
+block alone at the same places it delivers 5.2 +- 1.4 % (7, 5, 4) and picks up 14.5 +- 1.3 %; it is
+then told "pick the block", which training gave only with real pictures.
+
+*Where the jaws go, two blocks* (new table in `paper_sim.py`: the pads' midpoint within 6 cm of a
+block, as "approach" on the grid, each block followed where it goes; % of trials):
+
+| trained on two blocks | the meant block | the other block | neither | nearer the meant block than the other | with no pick: the meant; the other; neither |
+|---|---|---|---|---|---|
+| plain ACT (T17) | 57.8 +- 2.7 | 57.8 | 11.2 +- 3.5 | half, by construction | 53.3; 53.3; 21.2 |
+| ResNet-18 + coordinate (T19) | 95.5 +- 5.0 (90, 98, 98) | 19.4 +- 9.0 | 2.4 +- 2.7 | 92.8 +- 7.5 (84, 98, 96) | 92.5; 23.2; 6.3 |
+| ViT-B/16 told nothing (T20) | 43.7 +- 1.9 | 43.7 | 29.3 +- 2.9 | half, by construction | 39.5; 39.5; 37.3 |
+| vACT+ (T18) | 99.8 +- 0.3 | 11.1 +- 1.1 | 0.2 +- 0.3 | 98.6 +- 0.3 | 98.9; 14.8; 1.1 |
+| ViT-B/16 + instruction (T25) | 64.5 +- 5.8 (70, 66, 58) | 27.5 +- 6.0 (23, 34, 26) | 21.6 +- 5.6 | 73.4 +- 6.2 (80, 69, 71) | 56.7; 26.0; 29.3 |
+
+*One block on the grid* (as the rows of 13 Dec morning): the instruction model picks up 10.9 +- 1.9 %
+(12, 9, 12), comes within 6 cm in 33.7 +- 4.2 %, delivers 4.3 +- 0.4 %; in the trained region 19.6 +-
+2.9 % picked up and 46.2 % approached, outside it 1.4 % picked up. The ViT told nothing: 5.8, 29.6,
+1.7 %; vACT+: 61.2, 94.8, 30.7 %. Told "pick the block" here too.
+
+*The instruction in other words* (the paper's paraphrase test; the same 92 scenes; correct / wrong
+pick %):
+
+| | either block: correct; wrong; task success | the left block meant | the right block meant |
+|---|---|---|---|
+| as trained: "on the left / right" | 21.4 +- 4.4; 5.6 +- 4.2; 9.4 | 23.9 +- 6.1 / 0.4 | 18.8 +- 6.4 / 10.9 +- 7.8 |
+| "on the left / right side" | 13.2 +- 2.8; 9.6 +- 1.1; 4.5 | 22.1 +- 5.5 / 0.4 | 4.3 +- 1.9 (5, 2, 5) / 18.8 +- 2.7 (16, 22, 18) |
+| "the leftmost / rightmost block" | 20.3 +- 1.3; 7.1 +- 5.2; 8.0 | 22.8 +- 2.9 / 2.2 +- 1.1 | 17.8 +- 0.6 / 12.0 +- 11.5 (3, 25, 8) |
+| the paper | | "leftmost": correct falls to 42 % | "right side": correct from 65 to 12 %, wrong 50 % |
+
+How alike the embeddings are (cosine): "on the right side" is 0.990 like "on the left side", 0.942
+like the trained "on the left" and 0.939 like the trained "on the right"; "on the left side" 0.958 and
+0.937; "leftmost" 0.878 and 0.875; "rightmost" 0.899 and 0.920.
+
+*Three identical blocks* (82 scenes, 246 trials a run; the block between the other two in y is told
+"in the middle", which no training episode had):
+
+| the meant block | told | correct pick | wrong pick | no pick | task success | vACT+ here: correct / wrong | the paper's instruction model | the paper's vACT+ |
+|---|---|---|---|---|---|---|---|---|
+| at the largest y | "on the left" | 28.9 +- 7.5 (35, 30, 21) | 4.5 +- 3.7 | 66.7 | 12.6 +- 4.3 | 85.0 / 0 | 80.3 / 7.7 | 73.3 / 10.0 |
+| between the other two | "in the middle" | 8.9 +- 1.9 (9, 11, 7) | 15.9 +- 6.5 (9, 21, 18) | 75.2 | 4.1 +- 1.9 | 77.6 / 0.4 | 19.7 / 48.7 (its new place) | 45.3 / 24.0 |
+| at the smallest y | "on the right" | 10.6 +- 4.6 (9, 16, 7) | 17.9 +- 13.4 (2, 27, 24) | 71.5 | 4.5 +- 3.7 | 56.5 / 0 | 67.7 / 8.0 | 70.0 / 5.0 |
+| all three in turn | | 16.1 +- 3.8 (17, 19, 12) | 12.7 +- 5.4 (7, 16, 15) | 71.1 | 7.0 +- 2.6 | 73.0 / 0.1 | | |
+
+Its 94 wrong picks, meant -> taken, three runs together: middle -> left 24, middle -> right 15, right
+-> left 22, right -> middle 22, left -> middle 10, left -> right 1. As scored, all 100 scenes: 16.8 +-
+2.8, 15.1 +- 5.1, 68.1, 7.6 %.
+
+*By how far apart in y the two blocks lie* (two blocks, all runs; correct / wrong pick %): 0 to 30 mm
+21 / 21 (5 and 5 picks in 24 trials); 30 to 80 mm 27 / 4 (n 78); 80 to 300 mm 20 / 5 (n 450). vACT+:
+62 / 0, 77 / 0, 79 / 0.
+
+What the numbers say:
+
+- **The instruction is used.** 79 % of the picks are the meant block (by run 43 of 47, 45 of 64, 30
+  of 38), and the jaws come within 6 cm of the meant block in 65 % of trials against 28 % for the
+  other; the ViT told nothing comes that near to each block in 44 %.
+- **It still picks up little: the meant block in 21 % of trials, against 80 and 63 % in the paper,
+  where the instruction model was level with vACT+.** Nothing is lifted in 73 % of trials, nearly as
+  with the ViT told nothing (79 %). In 57 % of the trials without a pick the jaws had come within
+  6 cm of the meant block: it goes to the right block and does not get it. vACT+ comes within 6 cm in
+  99.8 %.
+- The wrong picks are one-sided: told "on the left" it takes the left block or none (0.4 % wrong),
+  told "on the right" it takes the left one in 11 % of trials. The ViT told nothing also prefers the
+  block at larger y (43 of 59 scenes, 13 Dec morning).
+- "On the right side" is taken as left: correct falls from 19 to 4 % (in every run: 16, 26, 14 to
+  5, 2, 5 %), wrong rises from 11 to 19 %; "on the left side" changes nothing. The paper found the
+  same for "right side" (65 to 12 % correct, 50 % wrong). "Leftmost / rightmost" changes nothing
+  here; in the paper it broke the left target.
+- "In the middle", never trained, gives no direction: 22 of the 61 picks then are the meant block,
+  chance being one in three. The paper's fell below chance at its new place (19.7 % correct, 48.7 %
+  wrong).
+- With the two blocks within 30 mm in y the instruction decides nothing (5 picks each way; 24
+  trials, so only a hint).
+
+My reading. The paper says that language prompts, markers and coordinates "perform comparably on
+trained targets". That does not hold in this simulator: the instruction is far behind. The
+instruction says which block and the coordinate says where the block is. In the paper's set the
+blocks lay at two fixed places, so "left" gave the place as well. Here blocks lie anywhere in the
+reset area, the place has to come from the pictures, and the ViT of this pipeline does not get it
+from them: without any telling it comes within 6 cm of a single block in 30 % of grid trials (13 Dec
+morning), with the instruction in 34 %. So the instruction model is held down by the same thing as
+the ViT alone, and the instruction lifts it only from 11 to 21 % correct. What the coordinate gives
+vACT+ here is mostly the place, and the choice of block comes with it.
+
+Not tried: the instruction model with one block in the sim is told "pick the block", which it had
+only with real pictures. Whether "on the left" or "on the right" serves it better there is open
+(`--prompt`, three grid jobs); it does not touch the two-block rows.
+
 ### E36 not done, open
 
 - **The paper's main experiment: every model trained on two blocks.** Training runs on this machine
-  since 12 Dec 14:13, two runs at a time; 12 of 30 finished by 13 Dec 07:31 and scored: plain ACT, the
-  ResNet-18 with the coordinate, the ViT without the coordinate, vACT+ (three runs each). Left to
-  train: the instruction (T25), the marker (T26), one camera each (T21, T22), the two sim-only
-  variants (T23, T24): about 25 hours from 13 Dec 08:20. Scoring follows by itself
+  since 12 Dec 14:13, two runs at a time; 15 of 30 finished by 13 Dec 12:36 and scored: plain ACT, the
+  ResNet-18 with the coordinate, the ViT without the coordinate, vACT+, the instruction (three runs
+  each). Left to train: the marker (T26, in training), one camera each (T21, T22), the two sim-only
+  variants (T23, T24): about 19 hours from 13 Dec 13:50. Scoring follows by itself
   (`outputs/two_block/score_loop.sh`: a round of `score_all.sh` whenever a finished run has a job
   without a result).
-- The probes on vACT+ are done (13 Dec morning, above). Left of the probes: three blocks and the
-  instruction in other words for the instruction and marker models, and the place told off or coarse
-  on the grid for the one-camera models, when those are trained.
+- The probes on vACT+ (13 Dec morning) and on the instruction model (three blocks, other words;
+  13 Dec afternoon) are done. Left of the probes: three blocks for the marker model, and the place
+  told off or coarse on the grid for the one-camera models, when those are trained.
 - vACT+ seed 1 with its intact weights: done in the sim (above); on the arm at places 8 to 10 (E35,
   night to 13 Dec).
 - Per run as it finishes, from the job lists (`outputs/two_block/jobs.sh`, `pq.sh`, `score_all.sh`): the
@@ -4302,5 +4454,8 @@ runs are behind the main rows):
 - The three-block scenes do not test a place the model never saw (the paper's point with them): blocks
   lie anywhere in this training set. A counterpart would need a region kept free of blocks in
   training. For Daniel.
-- With the blocks anywhere, "left" and "right" in the instruction are told by y alone; two blocks at
-  nearly the same y make the instruction a coin toss. To be read by the blocks' distance in y.
+- With the blocks anywhere, "left" and "right" in the instruction are told by y alone. Read by the
+  blocks' distance in y (13 Dec afternoon): within 30 mm the instruction model takes either block (5
+  picks each way in 24 trials), beyond that mostly the meant one.
+- The instruction model with one block in the sim: "pick the block" against "on the left / right"
+  (13 Dec afternoon, not tried).
