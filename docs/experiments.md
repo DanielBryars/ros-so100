@@ -243,12 +243,13 @@ count (below); three training runs per model, four for plain ACT on one block.
   resting arm and is pushed, once thrown, before the policy sees anything. The same 8 for every model.
   They are left out of every number above (`paper_sim.py`; `--keep-all` gives the numbers as scored:
   vACT+ then shows 0.5 % wrong picks, all of them the thrown block). The grid has no such trial.
-- **Training is stopped since 13 Dec 17:32, 17 of the 30 two-block runs finished.** The machine ran
-  short of memory while Daniel worked on it and the session's memory guard ended both training lanes
-  and the scoring loop. Nothing is damaged: the marker model's third run goes on from 60,000 of
-  80,000 steps (2,000 steps lost), the first wrist-camera run from 70,000 (nothing lost), both
-  checkpoints load. Not started again: that waits for Daniel's word. Left: 13 runs, 520,000 steps,
-  about 13 hours.
+- **Training runs again since 13 Dec 20:35 (Daniel's word), 17 of the 30 two-block runs finished.**
+  It stood still from 17:32: the machine ran short of memory while Daniel worked on it and the
+  session's memory guard ended both training lanes and the scoring loop. Nothing was damaged: the
+  marker model's third run went on from 60,000 of 80,000 steps (2,000 steps lost), the first
+  wrist-camera run from 70,000 (nothing lost), learning rate and loss as before the stop. Left at
+  the restart: 13 runs, 520,000 steps, about 13 hours, so to about 10:00 on 14 Dec if nothing stops
+  it. If the guard stops it again it is not started again without Daniel's word.
 - The marker model, two of its three runs so far: the meant block picked up in 15.5 %, another in
   10.6 %, 57 of 96 picks the meant block. To be looked at closely when the third run is in.
 - Two faults of mine on 12 Dec (E36, night to 13 Dec): the scoring queue stood still for nine hours
@@ -265,14 +266,17 @@ count (below); three training runs per model, four for plain ACT on one block.
 
 **Next.**
 
-1. Finish the 13 two-block runs still open on this machine (the Modal credits are used up), **when
-   Daniel says to start again** (stopped 13 Dec 17:32, above): `bash outputs/two_block/local_train.sh
-   1 4` twice for two lanes, then `bash outputs/two_block/score_loop.sh 6 40`. Every run goes on from
-   its last checkpoint (every 10,000 steps). A two-camera ViT run goes at 4.3 to 4.9 steps a second
-   per lane, a one-camera ViT run at 7.7, a ResNet-18 run at 5 to 7 (the H100: 11 for the ViT). About
-   13 hours are left; about a third less with TF32 for matrix products, which lerobot's own trainer
-   uses and ours does not: for Daniel to decide (E36, 12 Dec afternoon). It is off.
-2. Each run is scored as it finishes (`outputs/two_block/score_loop.sh`, running since 13 Dec 07:45):
+1. Finish the 13 two-block runs still open on this machine (the Modal credits are used up).
+   Running since 13 Dec 20:35 in two lanes with the scoring loop beside (E36, 13 Dec 20:35). After an
+   interruption: `bash outputs/two_block/local_train.sh 1 4` twice for two lanes (the second when
+   the first has taken its run), then `bash outputs/two_block/score_loop.sh 6 40`. Every run goes on
+   from its last checkpoint (every 10,000 steps). A two-camera ViT run goes at 4.3 to 5.1 steps a
+   second per lane, a one-camera ViT run at 7.0 to 7.7, a ResNet-18 run at 5 to 7 (the H100: 11 for
+   the ViT). About 13 hours were left at the restart; about a third less with TF32 for matrix
+   products, which lerobot's own trainer uses and ours does not: for Daniel to decide (E36, 12 Dec
+   afternoon). It is off.
+2. Each run is scored as it finishes (`outputs/two_block/score_loop.sh`, running again since 13 Dec
+   20:36):
    the 100 two-block scenes, each block alone, the grid; then three blocks for the marker model and
    the place told off or coarse for the one-camera models. The probes on vACT+ and on the
    instruction model are done.
@@ -4468,14 +4472,51 @@ The marker model so far (two of three runs; `outputs/two_block/paper_sim_1213f.l
 The paper's marker model picked the meant block in 69 and 72 %. Not read further before the third
 run is in and the marker's path is looked at once more.
 
+### E36, 13 Dec 20:35: training and scoring started again
+
+Daniel at 20:34: start the training again. Before the start: 46 GB of 63 GB free, no Python process,
+the card idle.
+
+Done before the start, both for the two interrupted runs:
+
+- Their logs up to the stop are kept as `outputs/two_block/local_T26s3_until_1213_1732.log` and
+  `local_T21s1_until_1213_1732.log` (`local_one.sh` writes a run's log anew when it takes the run).
+- Their `.running` folders, left behind by the stop, were removed by hand (the processes named in
+  them, 27485 and 32165, were gone). Left in place they are a hazard with two lanes: `mkdir` fails
+  for both lanes, both find the old process gone, and two lanes started close together could take
+  the same run. `local_one.sh` is not changed for it now (it is in use by the running lanes); the
+  second lane is started only when the first has taken its run.
+
+Started: lane 1 at 20:35 (`local_train.sh 1 4`, log appended to `local_train.log`), lane 2 at 20:36
+(`local_train_lane2.log`), the scoring loop at 20:36 (`score_loop.sh 6 40`, appended to
+`score_loop.log`, ends by itself on 15 Dec 12:36 at the latest), a watcher for the marker model's
+three runs.
+
+| check (20:39) | T26 seed 3 (marker), lane 1 | T21 seed 1 (wrist camera only), lane 2 |
+|---|---|---|
+| resumed from | `checkpoint_060000`, step 60,000 | `checkpoint_070000`, step 70,000 |
+| learning rate, log against the cosine schedule | 1.48e-06 at 60,500, schedule 1.48e-06 | 4.06e-07 at 71,000, schedule 4.06e-07 |
+| loss before the stop | 0.0523, 0.0525 (60,500, 61,000) | 0.0512, 0.0513 (69,500, 70,000) |
+| loss after the restart | 0.0526, 0.0524 (60,500, 61,000) | 0.0515, 0.0510 (70,500, 71,000) |
+| steps a second | 4.9 to 5.1 | 7.0 to 7.1 |
+
+No error in either log; 30 GB of memory free with both lanes running, the card at 96 % with 13 GB.
+The marker model's third run repeats steps 60,000 to 62,000 with another order of batches than
+before the stop, so it is not bit for bit the run it would have been without the stop (as every
+resumed run here).
+
+Left at the restart: 520,000 steps in 13 runs, about 13 hours with two lanes, so to about 10:00 on
+14 Dec if nothing stops it. If the memory guard stops it again, it is reported and not started again
+without Daniel's word.
+
 ### E36 not done, open
 
 - **The paper's main experiment: every model trained on two blocks.** Training runs on this machine
-  from 12 Dec 14:13 to 13 Dec 17:32, two runs at a time, then stopped by the memory guard (above); 17
-  of 30 finished and scored: plain ACT, the ResNet-18 with the coordinate, the ViT without the
-  coordinate, vACT+, the instruction (three runs each), the marker (two runs). Left to train: the
-  marker's third run, one camera each (T21, T22), the two sim-only variants (T23, T24): about 13
-  hours once it is started again. Scoring follows by itself while its loop runs
+  since 12 Dec 14:13, two runs at a time (stopped by the memory guard on 13 Dec from 17:32 to 20:35,
+  above); 17 of 30 finished and scored: plain ACT, the ResNet-18 with the coordinate, the ViT
+  without the coordinate, vACT+, the instruction (three runs each), the marker (two runs). Left to
+  train at the restart: the marker's third run, one camera each (T21, T22), the two sim-only
+  variants (T23, T24): about 13 hours. Scoring follows by itself while its loop runs
   (`outputs/two_block/score_loop.sh`: a round of `score_all.sh` whenever a finished run has a job
   without a result).
 - The probes on vACT+ (13 Dec morning) and on the instruction model (three blocks, other words;
