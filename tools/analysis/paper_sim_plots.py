@@ -103,21 +103,32 @@ def grid_maps(grid, out, keys=('T10', 'T14', 'T17', 'T18', 'T21', 'T22')):
 
 
 def probes(d, out):
-    plt = setup(); arm = {a[0]: a for a in P.ARMS}; panels = []
-    for title, xl, stems in (('The place told is off', 'error of the place told, sigma (cm)', [(0, 'two100')] + [(n, 'noise%d' % n) for n in (1, 2, 5, 10, 20)]),
-                             ('The two blocks lie close together', 'centre to centre (cm)', [(c, 'prox%d' % c) for c in (4, 6, 8, 10, 12, 15)])):
-        pts = [(x, P.runs(d, arm['T18'], s, P.many)) for x, s in stems]; pts = [(x, R) for x, R in pts if R]
-        if len(pts) > 1:
-            panels.append((title, xl, pts))
+    plt = setup(); arm = {a[0]: a for a in P.ARMS}; panels = []          # a panel: (title, x label, [(tick label, [correct, wrong, none], correct of each run or None)])
+
+    def by_runs(stems):
+        pts = [(x, P.runs(d, arm['T18'], s, P.many)) for x, s in stems]
+        return [('%g' % x, [np.mean([P.rate(r, lambda t, c=c: t['pick'] == c) for _, r in R]) for c in P.PICK], [P.rate(r, lambda t: t['pick'] == 'correct') for _, r in R]) for x, R in pts if R]
+    b = by_runs([(0, 'two100')] + [(n, 'noise%d' % n) for n in (1, 2, 5, 10, 20)])
+    if len(b) > 1:
+        panels.append(('The place told is off', 'error of the place told: sigma in x and in y (cm)', b))
+    N = P.noise_trials(d, arm['T18'])
+    if N is not None:
+        b = [(lo, hi, (N['err'] >= lo) & (N['err'] < hi)) for lo, hi in P.ERR_BINS]
+        panels.append(('The same trials by the error itself', 'place told to the meant block (mm); all sigma and runs pooled',
+                       [('%d-%d' % (1000 * lo, 1000 * hi) if hi < 9 else 'over %d' % (1000 * lo), [100 * (N['pick'][m] == c).mean() for c in P.PICK], None) for lo, hi, m in b if m.sum()]))
+    b = by_runs([(c, 'prox%d' % c) for c in (4, 6, 8, 10, 12, 15)])
+    if len(b) > 1:
+        panels.append(('The two blocks lie close together', 'centre to centre (cm)', b))
     if not panels:
         return
     fig, axes = plt.subplots(1, len(panels), figsize=(5.2 * len(panels) + 0.4, 4.3), sharey=True, squeeze=False)
     for ax, (title, xl, pts) in zip(axes[0], panels):
         xs = range(len(pts))
-        for i, (x, R) in enumerate(pts):
-            stack(ax, i, [np.mean([P.rate(r, lambda t, c=c: t['pick'] == c) for _, r in R]) for c in P.PICK], horizontal=False)
-            ax.plot([i + 0.36] * len(R), [P.rate(r, lambda t: t['pick'] == 'correct') for _, r in R], marker='_', color=INK, markersize=7, markeredgewidth=1.2, linestyle='none')
-        ax.set_xticks(list(xs)); ax.set_xticklabels(['%g' % x for x, _ in pts], color=INK); ax.set_xlabel(xl); ax.set_title(title, loc='left', fontsize=10.5, color=INK)
+        for i, (_, v, each) in enumerate(pts):
+            stack(ax, i, v, horizontal=False)
+            if each:
+                ax.plot([i + 0.36] * len(each), each, marker='_', color=INK, markersize=7, markeredgewidth=1.2, linestyle='none')
+        ax.set_xticks(list(xs)); ax.set_xticklabels([p[0] for p in pts], color=INK, fontsize=8.5 if len(pts) > 6 else 9.5); ax.set_xlabel(xl); ax.set_title(title, loc='left', fontsize=10.5, color=INK)
         ax.set_ylim(0, 100); ax.set_yticks(range(0, 101, 25)); ax.grid(axis='y', color=GRID, linewidth=0.8); ax.set_axisbelow(True); ax.spines[['top', 'right', 'left']].set_visible(False); ax.tick_params(length=0)
     axes[0][0].set_ylabel('% of trials, mean of three training runs')
     from matplotlib.lines import Line2D
@@ -132,7 +143,8 @@ def three(d, out):
     if not S:
         return
     role = lambda x: prompt_for((float(x['row'][x['meant'] + 'x']), float(x['row'][x['meant'] + 'y'])), [(float(x['row'][o + 'x']), float(x['row'][o + 'y'])) for o in 'abc' if o != x['meant']]).split()[-1]      # noqa: E731
-    fig, axes = plt.subplots(1, len(S), figsize=(3.5 * len(S) + 0.6, 4.3), sharey=True, squeeze=False)
+    wide = len(S) >= 3          # with fewer panels the title and the legend need more room than the panels give
+    fig, axes = plt.subplots(1, len(S), figsize=(max(3.5 * len(S) + 0.6, 7.2), 4.3 if wide else 4.7), sharey=True, squeeze=False)
     for ax, (k, R) in zip(axes[0], S):
         for i, w in enumerate(('left', 'middle', 'right')):
             sub = [[x for x in r if role(x) == w] for _, r in R]
@@ -142,9 +154,9 @@ def three(d, out):
         ax.set_ylim(0, 100); ax.set_yticks(range(0, 101, 25)); ax.grid(axis='y', color=GRID, linewidth=0.8); ax.set_axisbelow(True); ax.spines[['top', 'right', 'left']].set_visible(False); ax.tick_params(length=0)
     axes[0][0].set_ylabel('% of trials, mean of three training runs'); axes[0][len(S) // 2].set_xlabel('where the meant block lies among the three (by y)')
     from matplotlib.lines import Line2D
-    legend(fig, plt, [Line2D([], [], color=INK, marker='_', linestyle='none', markersize=7, label='each training run')], ncol=4)
+    legend(fig, plt, [Line2D([], [], color=INK, marker='_', linestyle='none', markersize=7, label='each training run')], ncol=4 if wide else 2)
     fig.suptitle('Three identical blocks, trained on two: which one is picked up (sim)', x=0.02, ha='left', fontsize=12, fontweight='bold')
-    fig.tight_layout(rect=(0, 0.07, 1, 0.94)); fig.savefig(out, dpi=160); plt.close(fig); print('wrote', out)
+    fig.tight_layout(rect=(0, 0.07 if wide else 0.13, 1, 0.94)); fig.savefig(out, dpi=160); plt.close(fig); print('wrote', out)
 
 
 def draw(d, out, res, grid):

@@ -160,8 +160,9 @@ recipe, three training runs per model; figures `outputs/sim_t12/e34_model_grid.p
   (`held_end`) and stops when the block lies out of the arm's reach.
 - The sim's result does not hang on the scene's friction (41 to 45 of 49 over a factor of eight).
 - **Open:** how the ViT gets the block's turn (larger input, cropped pictures, the angle told with the
-  place, more data; Daniel's to choose), or whether the coordinate goes on the ResNet-18 instead, where
-  two blocks would have to make it count (trained on one block it does not: E36).
+  place, more data; Daniel's to choose), or whether the coordinate goes on the ResNet-18 instead:
+  trained on one block it ignores the coordinate, trained on two blocks it goes by it in 93 % of its
+  picks (E36, 13 Dec).
 
 **The paper's experiment in the sim** (E36, 11 to 13 Dec; asked by Daniel: two blocks in the sim, then
 "recreate the paper in SIM only. Then we'll try the real"). Built and checked: a second, identical
@@ -173,6 +174,8 @@ count (below); three training runs per model, four for plain ACT on one block.
 | % of trials, either block meant | meant block picked up | other block picked up | no block | meant block in the bowl |
 |---|---|---|---|---|
 | **trained on two blocks** (the paper's experiment): plain ACT (T17) | 23.9 +- 3.8 | 23.9 (told nothing: equal by construction) | 52.2 | 14.5 +- 4.6 |
+| ResNet-18 + coordinate (T19) | 63.8 +- 14.3 | 4.5 +- 3.2 (352 of 377 picks the meant block) | 31.7 | 39.5 +- 13.4 |
+| ViT-B/16 (T20), two runs of three so far | 9.2 | 9.2 | 81.5 | 3.8 |
 | vACT+ (T18) | 77.9 +- 6.1 | 0 (430 of 430 picks the meant block) | 22.1 | 44.4 +- 8.1 |
 | the paper's vACT+ (its Table 1), Block 1; Block 2 | 80.0; 72.0 | 2.7; 1.7 | 17.3; 26.3 | 60.0; 54.0 |
 | **trained on one block** (E34's checkpoints): plain ACT (T10) | 41.0 | 41.0 | 17.9 | 33.0 |
@@ -192,16 +195,42 @@ count (below); three training runs per model, four for plain ACT on one block.
   22 % where the runs trained on one block deliver 75 %. Its pictures show two blocks and nothing says
   which the demonstration goes for. Its 14.5 % with two blocks is that general loss, not only wrong
   choices.
+- **Trained on two blocks, the ResNet-18 goes by the coordinate too** (13 Dec): 93 % of its picks are
+  the meant block, it delivers about as much as vACT+ (39.5 against 44.4 %) and picks up nearly as much
+  on the grid (53 against 61 %; in the bowl 32 and 31 %). The paper has the ResNet-18 with the
+  coordinate far behind (about 18 % against 68 % picked up on its grid): not so here. What the ViT
+  adds here: no wrong pick at all (the ResNet-18 25 in 377), less spread between runs (79, 71, 83 %
+  against 47, 73, 71 %), more blocks picked up outside the demonstrated places (39 against 26 %), and
+  it goes by the coordinate without two-block data.
+- **The ViT without the coordinate, trained on two blocks, picks up almost nothing** (two runs so far):
+  the meant block in the bowl in 3.8 %, with one block alone 1 of 100. The paper's picked a block up in
+  63 % of trials; its blocks lay at two fixed places.
 - One block on a 5 x 5 grid: vACT+ picks up 61 to 62 % and comes within 6 cm in 95 % whichever data it
   had (the paper: 68 and 97 %); plain ACT 58 and 85 % trained on one block, 24 and 56 % trained on
   two. Outside the demonstrated places vACT+ 39 to 41 %, plain ACT 27 % and 5 %.
+- **The paper's probes on vACT+ trained on two blocks** (13 Dec; figure
+  `outputs/two_block/e36_probes.png`):
+  - **A wrong place told costs far more here than in the paper.** vACT+ goes to the place it is told
+    and takes what lies within about 3 cm of it: told within 1 cm it picks the meant block up in 79 %,
+    1 to 2 cm off in 71 %, 2 to 3 cm in 51 %, beyond 6 cm in under 5 %. With an error of sigma 5 cm
+    the paper's model still picked 74 and 61 %, this one 19 %. My reading: the paper's blocks lay at
+    two fixed places, so its coordinate only had to say which. For the arm the detector's place has to
+    be right to about 1 cm.
+  - A coarse place is enough, as in the paper: snapped to a 2 cm grid nothing is lost on the grid, at
+    4 cm a little, at 8 cm a third of the pickups.
+  - Colour does not move the choice, as in the paper: with the meant or the other block red, every
+    pick is the meant block (391 of 391, 426 of 426).
+  - Two blocks close together: no loss down to 8 cm centre to centre (2 wrong picks in 2,400 trials).
+    At 4 and 6 cm the Duplos lie 4 and 8 mm apart and the jaws mostly lift both (11 and 5 % of
+    trials).
+  - Three blocks: 73 % correct, 539 of 540 picks the meant block. It is not the paper's test of a
+    place never seen, since blocks lie anywhere in this training set.
 - **A fault in the test scenes** (found 13 Dec): in 8 of the 100 scenes a block is put against the
   resting arm and is pushed, once thrown, before the policy sees anything. The same 8 for every model.
   They are left out of every number above (`paper_sim.py`; `--keep-all` gives the numbers as scored:
   vACT+ then shows 0.5 % wrong picks, all of them the thrown block). The grid has no such trial.
-- **21 of the 30 two-block runs are still training**: the ViT without the coordinate, instruction,
-  marker, one camera each, sim data only. The ResNet-18 with the coordinate is trained and being
-  scored. None of the paper's probes has been run yet.
+- **19 of the 30 two-block runs are still training** (13 Dec 07:15): the third ViT without the
+  coordinate, instruction, marker, one camera each, sim data only.
 - Two faults of mine on 12 Dec (E36, night to 13 Dec): the scoring queue stood still for nine hours
   behind one hung evaluator (every job has a time limit now), and the text logs of two plain ACT runs
   were overwritten by editing a script that was running (models and curves intact).
@@ -216,14 +245,16 @@ count (below); three training runs per model, four for plain ACT on one block.
 
 **Next.**
 
-1. Finish the 21 two-block runs still open on this machine (the Modal credits are used up):
-   `bash outputs/two_block/local_train.sh`, two at a time since 12 Dec 14:13, 9 finished by 13 Dec
-   00:39. A ViT run goes at 4.3 to 4.4 steps a second per lane (the H100: 11). About 30 hours are
-   left, so Monday 14 Dec in the morning; about 20 with TF32 for matrix products, which lerobot's own
-   trainer uses and ours does not: for Daniel to decide (E36, 12 Dec afternoon). It is off.
-2. Score each run as it finishes (`outputs/two_block/score_all.sh`, running): the 100 two-block scenes,
-   each block alone, the grid, then the paper's probes on vACT+ (place told off or coarse, red block,
-   blocks 4 to 15 cm apart, three blocks) and the instruction in other words.
+1. Finish the 19 two-block runs still open on this machine (the Modal credits are used up):
+   `bash outputs/two_block/local_train.sh`, two at a time since 12 Dec 14:13, 11 finished by 13 Dec
+   04:53. A ViT run goes at 4.3 to 4.4 steps a second per lane (the H100: 11). About 26 hours are
+   left from 13 Dec 07:15, so Monday 14 Dec in the morning; about a third less with TF32 for matrix
+   products, which lerobot's own trainer uses and ours does not: for Daniel to decide (E36, 12 Dec
+   afternoon). It is off.
+2. Score each run as it finishes (`outputs/two_block/score_all.sh`): the 100 two-block scenes, each
+   block alone, the grid; then three blocks and the instruction in other words for the instruction and
+   marker models, and the place told off or coarse for the one-camera models. The probes on vACT+ are
+   done.
 3. The 15 arm trials left of E35, when the block is back on the mat
    (`~/claude-scratch/places_chain_e35b2.sh` on the desktop, ready).
 4. Then the real arm with two blocks: a second block on the bench, the detector finding both,
@@ -4041,23 +4072,228 @@ As scored, all 100 scenes: plain ACT on two blocks 23.5, 23.5, 53.0, 13.7 %; vAC
   told blocks in the bowl (and the ViT without the coordinate 24, 24 and 23 of 100). The runs are not copies: the
   weight files differ and the outcomes agree in 136 to 143 of the 200 trials (66 to 71 of 100).
 
+### E36, 13 Dec morning: the ResNet-18 with the coordinate trained on two blocks; the paper's probes on vACT+; first scores of the ViT without the coordinate
+
+**Trained.** Eleven of the 30 runs were finished by 04:53: the ViT without the coordinate (T20) seed 1
+at 03:09 and seed 2 at 04:53, held-out error 5.43 and 5.44 deg. At 07:15 its seed 3 stood at 76,000
+of 80,000 steps and the instruction model (T25) seed 1 at 52,000. Left at 07:15: 512,000 steps of ViT
+runs with two cameras, 240,000 with one camera, 110,000 of ResNet-18: about 26 hours with two lanes,
+so Monday 14 Dec in the morning. TF32 is still off and still Daniel's decision.
+
+**Scored.** The queue restarted at 00:01 ran through at 07:06: 105 evaluator runs, none over its time
+limit. It scored T19 (two blocks, each block alone, the grid), the grid for T15 and for T16 seeds 2
+and 3, and the paper's probes on the three vACT+ runs trained on two blocks. Started again at 07:06
+for the two finished T20 runs.
+
+**The analysis tool** (`tools/analysis/paper_sim.py`, logs `outputs/two_block/paper_sim_1213b.log`
+and, as scored, `paper_sim_1213b_all.log`):
+
+- My filter of the night before unpacked a whole trajectory file once per trial, so the full analysis
+  took over ten minutes. It reads each file once now and takes under a minute; the numbers are the
+  same.
+- New: the noise probe read by the error itself (`noise_trials`). The evaluator draws the error from a
+  generator of its own, two numbers a trial in order, so the same draws are made again in the
+  analysis. Checked: within one noise level (sigma 2 cm) the correct picks fall from 78 % in the
+  quarter of trials with the smallest error to 28 % in the quarter with the largest; with the errors
+  shuffled among the trials the four quarters give 56, 49, 52 and 55 %.
+
+**Backbone and coordinate, all trained on two blocks** (the paper's `tab:backbone_ablation`). The 92
+clean scenes, three training runs each (the ViT without the coordinate: two so far). Figure:
+`outputs/two_block/e36_selection.png`.
+
+| % of trials | correct pick | wrong pick | no pick | task success | picks that are the meant block |
+|---|---|---|---|---|---|
+| plain ACT: ResNet-18 (T17) | 23.9 +- 3.8 (20, 26, 26) | 23.9 +- 3.8 | 52.2 +- 7.5 | 14.5 +- 4.6 | half, by construction |
+| ResNet-18 + coordinate (T19) | 63.8 +- 14.3 (47, 73, 71) | 4.5 +- 3.2 (8, 3, 2) | 31.7 +- 11.2 (45, 24, 27) | 39.5 +- 13.4 (24, 50, 44) | 352 of 377 = 93.4 % |
+| ViT-B/16 (T20), seeds 1 and 2 | 9.2 (9, 9) | 9.2 | 81.5 (82, 82) | 3.8 (4, 4) | half, by construction |
+| vACT+: ViT-B/16 + coordinate (T18) | 77.9 +- 6.1 (79, 71, 83) | 0.0 | 22.1 +- 6.1 | 44.4 +- 8.1 (53, 38, 42) | 430 of 430 |
+| the paper's ResNet-18, Block 1; Block 2 | 52.3 +- 14.3; 13.0 +- 3.6 | 7.3 +- 3.2; 46.7 +- 14.2 | | | |
+| the paper's ResNet-18 + coordinate | 69.0 +- 18.4; 28.7 +- 21.1 | 2.3 +- 2.5; 20.0 +- 22.9 | | | |
+| the paper's ViT-B/16 | 43.7 +- 8.5; 23.0 +- 8.2 | 19.7 +- 10.5; 40.3 +- 9.3 | | | |
+| the paper's vACT+ | 80.0 +- 5.3; 72.0 +- 5.0 | 2.7 +- 1.2; 1.7 +- 1.5 | 17.3; 26.3 | 60.0; 54.0 | 587 of 600 |
+
+As scored, all 100 scenes: the ResNet-18 with the coordinate 61.7 +- 13.6, 5.0 +- 3.5, 33.3, 37.5 +-
+13.0 %, 370 of 400 picks; the ViT without it 9.5, 9.5, 81.0, 4.0 %.
+
+- **Trained on two blocks, the ResNet-18 goes by the coordinate too.** 93 % of its picks are the meant
+  block (352 of 377); trained on one block it ignored the coordinate (230 of 461, above). By which
+  block is meant: A 67.4 +- 16.1 % correct and 4.7 % wrong, B 60.1 +- 12.6 % and 4.3 %.
+- **It is less sure of the block than vACT+ and varies more between runs.** 25 wrong picks against
+  none in 430, each time the other block alone, and not where the blocks lie closer together (median
+  120 mm apart against 124 mm for all trials); scenes 89 and 93 in all three runs. The runs: 47, 73
+  and 71 % correct. The paper found the same spread (+- 18 and +- 21).
+- **It delivers about as much as vACT+**: 39.5 +- 13.4 % against 44.4 +- 8.1 %, and with one block
+  alone at the same places more (54.9 +- 10.4 %: 44, 65, 56; vACT+ 44.0 +- 7.0 %). Of its trials 35.9 %
+  never pick the meant block up, 11.2 % drop it on the way (vACT+ 19.0 %), 1.3 % miss the bowl, 12.1 %
+  still hold it at the end; the other block ends in the bowl in 2.0 %.
+- Two-block data cost the ResNet-18 with the coordinate as it cost plain ACT, but less: one block
+  alone 54.9 % in the bowl against 73.2 +- 5.2 % for the runs trained on one block.
+- **The ViT without the coordinate, trained on two blocks, picks up almost nothing** (two runs of
+  three). A block rises in 18 % of the scenes and the meant one reaches the bowl in 3.8 %. With one
+  block alone: 1 of 100 in the bowl in each of the three sets scored so far (seed 1 at the A and the B
+  places, seed 2 at the A places), 5 to 7 lifted. The arm moves as far as any policy's and does not
+  arrive: the jaws come within 6 cm of the single block in 28 and 38 of 100 trials (seed 1 of the
+  others: vACT+ 100, plain ACT on two blocks 69, the ViT trained on one block 85). Its error on the
+  held-out real episodes is the lowest after vACT+'s. The paper's ViT without the coordinate picked a
+  block up in 63 % of trials; its blocks lay at two fixed places, here they lie anywhere.
+
+**The grid**, with the rows that were missing (23 cells, 20 trials a cell; `e36_grid.png`):
+
+| % of trials | picked up | jaws within 6 cm | in the bowl | trained region: picked up | outside it: picked up |
+|---|---|---|---|---|---|
+| ResNet-18 + coordinate, two blocks | 52.8 +- 6.8 (45, 56, 58) | 86.4 +- 5.0 | 31.9 +- 4.3 (27, 33, 35) | 77.8 +- 9.0 | 25.6 +- 5.7 |
+| vACT+, two blocks (above) | 61.2 +- 2.7 | 94.8 +- 0.8 | 30.7 +- 5.3 | 81.4 +- 3.1 | 39.2 +- 2.3 |
+| ResNet-18 + coordinate, one block | 61.2 +- 4.2 (60, 57, 66) | 88.0 +- 2.1 | 44.1 +- 7.2 (39, 41, 52) | 89.2 +- 3.6 | 30.6 +- 5.1 |
+| ViT-B/16, one block | 17.5 +- 1.5 | 50.3 +- 1.0 | 8.6 +- 1.0 | 31.1 +- 1.0 | 2.7 +- 2.1 |
+
+- **The paper's gap between the backbones on the grid is not here.** The paper gives about 18 % picked
+  up for the ResNet-18 with the coordinate against 68 % for the ViT. Here 52.8 against 61.2 %, and the
+  same in the bowl (31.9 and 30.7 %). What the ViT adds on the grid is the approach (94.8 against
+  86.4 %) and the cells outside the demonstrated places (39.2 against 25.6 % picked up).
+
+**The paper's probes on vACT+ trained on two blocks** (T18, three runs; none changes the model, only
+the scene or what is told). Figures: `outputs/two_block/e36_probes.png`, `e36_three_blocks.png`.
+
+*The place told is off* (`--coord-noise`: a Gaussian draw of that sigma in x and in y, one per trial,
+the same draws for every run; the 92 clean scenes, 184 trials a run):
+
+| sigma | correct pick | wrong pick | no pick | task success | the paper, correct, Block 1; 2 | the paper, wrong |
+|---|---|---|---|---|---|---|
+| 0 | 77.9 +- 6.1 | 0.0 | 22.1 | 44.4 +- 8.1 | 80.0; 70.7 | 2.7; 1.7 |
+| 1 cm | 72.1 +- 4.7 (77, 68, 71) | 0.0 | 27.9 | 40.2 +- 7.3 | 79.0; 71.7 | 4.3; 0.7 |
+| 2 cm | 52.9 +- 1.9 (55, 51, 53) | 0.0 | 47.1 | 28.8 +- 3.3 | 77.3; 68.3 | 4.3; 0.3 |
+| 5 cm | 19.4 +- 0.6 (20, 19, 19) | 3.8 +- 1.1 | 76.8 | 8.7 +- 2.9 | 74.3; 61.3 | 2.3; 1.3 |
+| 10 cm | 8.7 +- 2.0 (10, 7, 9) | 3.1 +- 0.6 | 88.2 | 4.2 +- 1.4 | 58.3; 56.3 | 10.3; 11.7 |
+| 20 cm | 2.5 +- 0.3 (3, 2, 3) | 2.0 +- 0.3 | 95.5 | 1.1 +- 0.5 | 47.3; 45.7 | 16.0; 21.3 |
+
+The same 2,760 trials (sigma 1 to 20 cm, three runs) by how far the place told lay from the meant
+block:
+
+| place told to the meant block | correct pick | wrong pick | no pick | task success | trials |
+|---|---|---|---|---|---|
+| 0 to 10 mm | 78.6 | 0.0 | 21.4 | 45.0 | 309 |
+| 10 to 20 mm | 71.3 | 0.0 | 28.7 | 36.9 | 450 |
+| 20 to 30 mm | 51.3 | 0.0 | 48.7 | 28.7 | 279 |
+| 30 to 40 mm | 40.3 | 0.0 | 59.7 | 21.4 | 201 |
+| 40 to 60 mm | 17.5 | 0.9 | 81.6 | 8.5 | 234 |
+| 60 to 100 mm | 4.9 | 4.4 | 90.8 | 1.8 | 390 |
+| 100 to 200 mm | 2.1 | 6.0 | 91.9 | 0.6 | 480 |
+| over 200 mm | 0.2 | 0.2 | 99.5 | 0.0 | 417 |
+| place told nearer the other block than the meant one | 0.5 | 11.0 | 88.6 | 0.0 | 420 |
+| place told within 20 mm of the other block | 0.0 | 80.0 | 20.0 | 0.0 | 15 |
+| place told 20 to 40 mm from the other block | 1.8 | 36.8 | 61.4 | 0.0 | 57 |
+
+- **vACT+ goes to the place it is told and takes what lies within about 3 cm of it.** Within 1 cm
+  nothing is lost (78.6 % against 77.9 % with the true place), 1 to 2 cm costs 7 points, 2 to 4 cm a
+  third to a half, and beyond 6 cm it picks up next to nothing. Its wrong picks under noise are the
+  model doing as told: where the place told falls within 2 cm of the other block it takes that one
+  (12 of 15).
+- **The paper's model lost far less** (74 and 61 % correct at 5 cm, here 19 %). My reading: the
+  paper's two-block model was trained with the blocks at two fixed places, so a coordinate off by
+  5 cm still says which of the two; here blocks lie anywhere and the coordinate has to say where. The
+  paper's own continuously sampled model loses as this one does (the grid, below).
+- For the arm: the place the detector gives has to be right to about 1 cm.
+
+*Colour* (`--recolour`: one block red, never seen in training):
+
+| | correct pick | wrong pick | no pick | task success | picks that are the meant block |
+|---|---|---|---|---|---|
+| both white | 77.9 +- 6.1 | 0.0 | 22.1 | 44.4 +- 8.1 | 430 of 430 |
+| the meant block red | 70.8 +- 5.4 (75, 65, 73) | 0.0 | 29.2 | 39.3 +- 4.2 | 391 of 391 |
+| the other block red | 77.2 +- 8.7 (76, 69, 86) | 0.0 | 22.8 | 44.0 +- 8.4 | 426 of 426 |
+
+- As in the paper (79.3 and 70.3 % correct with the white and the red block meant, the right block in
+  all its red-target trials): colour does not move the choice. A red block is picked up 7 points less
+  often.
+
+*The two blocks close together* (`--pair`: 100 pairs about (0.25, 0.11), either block meant, 200
+trials a run; no scene left out). A Duplo is 64 x 32 mm: at 4 cm centre to centre the gap between the
+two blocks is 2 to 8 mm (median 4), at 6 cm 2 to 22 mm (median 8), at 8 cm 9 to 42 mm (median 24).
+
+| centre to centre | correct pick | wrong pick | of the wrong picks: both blocks rise together | no pick | task success |
+|---|---|---|---|---|---|
+| 4 cm | 66.2 +- 7.8 (64, 60, 75) | 11.0 +- 1.8 | 49 of 66 | 22.8 | 31.8 +- 4.5 |
+| 6 cm | 78.3 +- 5.8 (72, 80, 84) | 4.7 +- 2.8 | 25 of 28 | 17.0 | 43.2 +- 3.1 |
+| 8 cm | 86.3 +- 3.2 (84, 84, 90) | 0.3 +- 0.3 | 0 of 2 | 13.3 | 48.5 +- 3.6 |
+| 10 cm | 87.8 +- 4.8 (88, 83, 92) | 0.0 | | 12.2 | 51.5 +- 2.3 |
+| 12 cm | 88.2 +- 3.8 (86, 86, 92) | 0.0 | | 11.8 | 48.3 +- 3.1 |
+| 15 cm | 88.2 +- 5.0 (88, 84, 94) | 0.0 | | 11.8 | 49.5 +- 7.9 |
+
+- From 8 cm on the choice is as sure as anywhere: 2 wrong picks in 2,400 trials. The paper reports no
+  wrong pick at any separation from 4 to 15 cm (one training run).
+- At 4 and 6 cm the jaws do not fit between the blocks and mostly lift both at once, which the scoring
+  counts as wrong. The other block alone is picked in 17 of 600 trials at 4 cm and in 3 of 600 at
+  6 cm.
+
+*Three identical blocks* (`--third area`: a third block anywhere in the area, each of the three meant
+in turn; never seen in training). 18 of the 100 scenes have a block against the resting arm and are
+left out: 246 trials a run.
+
+| | correct pick | wrong pick | no pick | task success |
+|---|---|---|---|---|
+| vACT+, all three meant in turn | 73.0 +- 5.3 (74, 67, 78) | 0.1 +- 0.2 (1 pick of 540) | 26.8 +- 5.3 | 38.5 +- 4.1 (43, 35, 38) |
+| the meant block at the largest y of the three | 85.0 +- 4.9 | | | |
+| between the other two in y | 77.6 +- 8.1 | | | |
+| at the smallest y | 56.5 +- 13.0 (65, 41, 63) | | | |
+| the paper's vACT+: Block 1; Block 2; the new middle place | 73.3; 70.0; 45.3 | 10.0; 5.0; 24.0 | 16.7; 25.0; 30.7 | 48.7; 52.0; 16.0 |
+
+As scored, all 100 scenes: 66.6 +- 5.2, 2.9 +- 0.2, 30.6, 33.9 %.
+
+- A third block changes nothing about the choice: 539 of 540 picks are the meant block. The paper's
+  test puts the third block at a place its model never saw; here no place is new, the blocks of the
+  training set lie anywhere. So this is not the paper's test of a new place, and the instruction and
+  marker models it is meant to be compared with are not trained yet.
+- The block at the smallest y is picked up less often. There are no wrong picks there, so this is how
+  well a block is picked up at those places, not which block.
+
+*The place told, off or coarse, with one block on the grid* (10 trials a cell, both cameras; the
+paper's one-camera models, T21 and T22 here, are not trained yet):
+
+| pickup, % | whole grid | trained region | the paper, trained region: wrist camera only; overhead only |
+|---|---|---|---|
+| as trained | 62.9 +- 3.2 | 84.4 +- 2.1 | 83; 63 |
+| off by sigma 2 cm | 46.1 +- 2.6 | 59.7 +- 2.5 | 68; 62 |
+| off by sigma 4 cm | 30.3 +- 2.6 | 38.9 +- 5.5 | 50; 50 |
+| snapped to a 1 cm grid | 64.1 +- 2.7 | 86.1 +- 1.7 | 80.0 (wrist only) |
+| 2 cm | 63.6 +- 2.7 | 83.6 +- 2.9 | 77.4 |
+| 4 cm | 58.7 +- 2.4 | 76.1 +- 4.2 | 72.0 |
+| 8 cm | 41.2 +- 1.1 | 58.3 +- 4.3 | 60.0 |
+
+- A coarse place costs as in the paper: nothing to 2 cm, little at 4 cm, a third of the pickups at
+  8 cm (the paper: a quarter).
+- A wrong place costs more than in the paper: at sigma 4 cm 39 % against 50 %.
+
+**What holds of the paper in this simulator so far, and what does not** (my reading; nine of the 30
+runs are behind the main rows, two of three for the ViT without the coordinate):
+
+- Holds: the coordinate with two-block data gives the choice of block; without the coordinate there
+  is none; colour does not move it; it holds with three blocks and down to 8 cm between two; a coarse
+  place is enough to 2 to 4 cm.
+- Does not hold: (1) the ViT is not what makes the coordinate work here. The ResNet-18 with the
+  coordinate chooses right in 93 % of its picks, delivers as much and picks up nearly as much on the
+  grid. The ViT gives no wrong pick at all, less spread between runs, the approach, the places outside
+  the demonstrations, and a model that goes by the coordinate without two-block data. (2) The
+  tolerance to a wrong place is far smaller here. (3) Two-block data is not needed for vACT+ (above).
+- Task success of vACT+ stays below the paper's (44 % against 60 and 54 %).
+
 ### E36 not done, open
 
 - **The paper's main experiment: every model trained on two blocks.** Training runs on this machine
-  since 12 Dec 14:13, two runs at a time; 9 of 30 finished and the main comparison scored (above).
-  Left: the ViT without the coordinate (T20), the instruction (T25), the marker (T26), one camera
-  each (T21, T22), the two sim-only variants (T23, T24): about 30 hours, 20 with TF32.
-- The ResNet-18 with the coordinate on two blocks (T19): trained, being scored.
+  since 12 Dec 14:13, two runs at a time; 11 of 30 finished by 13 Dec 04:53. Scored: plain ACT, the
+  ResNet-18 with the coordinate, vACT+ (all three runs each), the ViT without the coordinate (two runs,
+  the grid still to come). Left to train: the third ViT run (T20), the instruction (T25), the marker
+  (T26), one camera each (T21, T22), the two sim-only variants (T23, T24): about 26 hours from 13 Dec
+  07:15.
+- The probes on vACT+ are done (13 Dec morning, above). Left of the probes: three blocks and the
+  instruction in other words for the instruction and marker models, and the place told off or coarse
+  on the grid for the one-camera models, when those are trained.
 - vACT+ seed 1 with its intact weights: done in the sim (above); on the arm at places 8 to 10 (E35,
   night to 13 Dec).
-- Then, per run, already written as job lists (`outputs/two_block/jobs.sh`, `pq.sh`, `score_all.sh`; about
-  58,000 trials, about 9 hours with 8 evaluators at once at 11 Dec's rate): the two-block set
-  with 100 scenes, each block alone, the grid, and the probes of the paper: the place told off by 1 to
-  20 cm or snapped to 1 to 8 cm, the meant or the other block red, the two blocks 4 to 15 cm apart
-  (`--pair`), three blocks with each meant in turn (`--third area`; the middle one is new to every
-  model), the instruction in other words (`--paraphrase`). The probes run on test checkpoints; none
-  has been run on a trained model.
-- The grid for T15 and two runs of T16; the 100-scene set for the 13 one-block checkpoints: being
-  scored (12 Dec, 14:35 on).
+- Per run as it finishes, from the job lists (`outputs/two_block/jobs.sh`, `pq.sh`, `score_all.sh`): the
+  two-block set with 100 scenes, each block alone, the grid.
+- The grid for T15 and two runs of T16 and the 100-scene set for the 13 one-block checkpoints: done.
+- The three-block scenes do not test a place the model never saw (the paper's point with them): blocks
+  lie anywhere in this training set. A counterpart would need a region kept free of blocks in
+  training. For Daniel.
 - With the blocks anywhere, "left" and "right" in the instruction are told by y alone; two blocks at
   nearly the same y make the instruction a coin toss. To be read by the blocks' distance in y.

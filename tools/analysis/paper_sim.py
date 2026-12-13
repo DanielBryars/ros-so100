@@ -69,7 +69,7 @@ def settled(row0, places):
     """False if a block does not lie where it was put when the trial begins. The scene sampler can put a block against the
     resting arm; the block is then pushed (in one scene thrown 0.7 m up) while the scene settles, before the policy sees
     anything, and its place as told is no longer where it lies. Found on 13 Dec: 8 of the 100 two-block scenes (the same 8
-    for every model: blocks at x 0.18 to 0.21, y -0.05 to 0.02). Every other block lies within 0.1 mm of its place."""
+    for every model: blocks put at x 0.17 to 0.19, y -0.03 to 0.02). Every other block lies within 0.1 mm of its place."""
     for k, (x, y) in enumerate(places):
         c = 12 if k == 0 else 19 + 4 * (k - 1)
         if math.hypot(row0[c] - x, row0[c + 1] - y) > 0.001 or abs(row0[c + 2] - 0.0095) > 0.001:
@@ -83,11 +83,11 @@ def many(d, tag, stem):
     rows = read(d / ('%s_%s.csv' % (tag, stem)))
     if rows is None or not (d / ('%s_%s.npz' % (tag, stem))).exists():
         return None
-    z = np.load(d / ('%s_%s.npz' % (tag, stem))); nb = (z['traj'].shape[2] - 15) // 4; L = 'abc'[:nb]
-    Z = np.nan_to_num(z['traj'][:, :, [14] + [21 + 4 * k for k in range(nb - 1)]], nan=0.0); assert len(Z) == len(rows), (tag, stem)
+    tj = np.load(d / ('%s_%s.npz' % (tag, stem)))['traj']; nb = (tj.shape[2] - 15) // 4; L = 'abc'[:nb]      # read once: every z['traj'] unpacks the file again
+    Z = np.nan_to_num(tj[:, :, [14] + [21 + 4 * k for k in range(nb - 1)]], nan=0.0); assert len(Z) == len(rows), (tag, stem)
     out = []; left = []
     for i, r in enumerate(rows):
-        if not KEEP_ALL and not settled(z['traj'][i, 0], [(float(r[m + 'x']), float(r[m + 'y'])) for m in L]):
+        if not KEEP_ALL and not settled(tj[i, 0], [(float(r[m + 'x']), float(r[m + 'y'])) for m in L]):
             left.append(int(r['scene'])); continue
         up = [int(np.argmax(Z[i, :, k] > 0.05)) if Z[i, :, k].max() > 0.05 else -1 for k in range(nb)]; t = [u for u in up if u >= 0]
         picked = ''.join(L[k] for k in range(nb) if t and up[k] == min(t)); took = r['in_bowl']
@@ -206,6 +206,47 @@ def cell_map(R, key):
     return np.nanmean(m, 0).reshape(5, 5)
 
 
+ERR_BINS = ((0, 0.01), (0.01, 0.02), (0.02, 0.03), (0.03, 0.04), (0.04, 0.06), (0.06, 0.10), (0.10, 0.20), (0.20, 9))
+
+
+def noise_trials(d, arm):
+    """The trials of the noise probe with how far off the place told really was, all sigma pooled: arrays err (m, told
+    place to the meant block), oth (m, told place to the other block), pick, suc; None without results. The evaluator
+    draws the error from a generator of its own (sim_policy_eval.py: default_rng(20261211), two numbers per trial in
+    order), so the same draws are made again here."""
+    T = []
+    for tag in arm[4]:
+        for n in (1, 2, 5, 10, 20):
+            rows = read(d / ('%s_noise%d.csv' % (tag, n))); tr = many(d, tag, 'noise%d' % n)
+            if rows is None or tr is None:
+                continue
+            e = np.random.default_rng(20261211).normal(0.0, n / 100, (len(rows), 2)); at = {(int(r['scene']), r['told']): i for i, r in enumerate(rows)}
+            for x in tr:
+                r = x['row']; m = x['meant']; o = 'b' if m == 'a' else 'a'; ei = e[at[(x['scene'], m)]]
+                told = np.array([float(r[m + 'x']), float(r[m + 'y'])]) + ei
+                T.append((float(np.hypot(*ei)), float(np.hypot(told[0] - float(r[o + 'x']), told[1] - float(r[o + 'y']))), x['pick'], x['success']))
+    if not T:
+        return None
+    return dict(err=np.array([t[0] for t in T]), oth=np.array([t[1] for t in T]), pick=np.array([t[2] for t in T]), suc=np.array([t[3] for t in T]))
+
+
+def noise_by_error(d, arm):
+    N = noise_trials(d, arm)
+    if N is None:
+        return
+    err, oth, pick, suc = N['err'], N['oth'], N['pick'], N['suc']
+    line = lambda m: '%5.1f | %5.1f | %5.1f | %5.1f   (n %d)' % (*[100 * (pick[m] == k).mean() for k in PICK], 100 * suc[m].mean(), m.sum())      # noqa: E731
+    print('\nThe same trials by how far the place told lay from the meant block (sigma 1 to 20 cm pooled, %d trials): correct | wrong | no pick | task success, %%' % len(err))
+    for lo, hi in ERR_BINS:
+        m = (err >= lo) & (err < hi)
+        if m.sum():
+            print('  %-30s %s' % ('%d to %d mm' % (1000 * lo, 1000 * hi) if hi < 9 else 'over %d mm' % (1000 * lo), line(m)))
+    print('  by where the place told lay: correct | wrong | no pick | task success, %')
+    for lab, m in (('nearer the meant block', err <= oth), ('nearer the other block', oth < err), ('within 20 mm of the other', oth < 0.02), ('20 to 40 mm from the other', (oth >= 0.02) & (oth < 0.04))):
+        if m.sum():
+            print('  %-30s %s' % (lab, line(m)))
+
+
 def table_probes(d, res):
     arm = {a[0]: a for a in ARMS}
     line = lambda R: ' | '.join(ms([rate(r, lambda x, k=k: x['pick'] == k) for _, r in R], '%4.1f') for k in PICK) + ' | ' + ms([rate(r, lambda x: x['success']) for _, r in R], '%4.1f')      # noqa: E731
@@ -215,6 +256,7 @@ def table_probes(d, res):
         R = runs(d, arm['T18'], stem, many)
         if R:
             print('  %-30s %s' % (lab, line(R)))
+    noise_by_error(d, arm['T18'])
     print('\nThree identical blocks (never seen in training), each meant in turn: correct | wrong | no pick | task success, %; then correct pick by where the meant block lies (largest y / between / smallest y)')
     from act_io import prompt_for
     for k in ('T18', 'T25', 'T26'):
