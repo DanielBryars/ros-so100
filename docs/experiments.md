@@ -175,7 +175,7 @@ count (below); three training runs per model, four for plain ACT on one block.
 |---|---|---|---|---|
 | **trained on two blocks** (the paper's experiment): plain ACT (T17) | 23.9 +- 3.8 | 23.9 (told nothing: equal by construction) | 52.2 | 14.5 +- 4.6 |
 | ResNet-18 + coordinate (T19) | 63.8 +- 14.3 | 4.5 +- 3.2 (352 of 377 picks the meant block) | 31.7 | 39.5 +- 13.4 |
-| ViT-B/16 (T20), two runs of three so far | 9.2 | 9.2 | 81.5 | 3.8 |
+| ViT-B/16 (T20) | 10.7 +- 2.5 | 10.7 | 78.6 | 5.4 +- 2.8 |
 | vACT+ (T18) | 77.9 +- 6.1 | 0 (430 of 430 picks the meant block) | 22.1 | 44.4 +- 8.1 |
 | the paper's vACT+ (its Table 1), Block 1; Block 2 | 80.0; 72.0 | 2.7; 1.7 | 17.3; 26.3 | 60.0; 54.0 |
 | **trained on one block** (E34's checkpoints): plain ACT (T10) | 41.0 | 41.0 | 17.9 | 33.0 |
@@ -202,9 +202,10 @@ count (below); three training runs per model, four for plain ACT on one block.
   adds here: no wrong pick at all (the ResNet-18 25 in 377), less spread between runs (79, 71, 83 %
   against 47, 73, 71 %), more blocks picked up outside the demonstrated places (39 against 26 %), and
   it goes by the coordinate without two-block data.
-- **The ViT without the coordinate, trained on two blocks, picks up almost nothing** (two runs so far):
-  the meant block in the bowl in 3.8 %, with one block alone 1 of 100. The paper's picked a block up in
-  63 % of trials; its blocks lay at two fixed places.
+- **The ViT without the coordinate, trained on two blocks, picks up almost nothing**: the meant block
+  in the bowl in 5.4 %, with one block alone 2.8 %; on the grid its jaws come within 6 cm of the block
+  in 30 % of trials (vACT+ 95 %). The paper's picked a block up in 63 % of trials; its blocks lay at
+  two fixed places.
 - One block on a 5 x 5 grid: vACT+ picks up 61 to 62 % and comes within 6 cm in 95 % whichever data it
   had (the paper: 68 and 97 %); plain ACT 58 and 85 % trained on one block, 24 and 56 % trained on
   two. Outside the demonstrated places vACT+ 39 to 41 %, plain ACT 27 % and 5 %.
@@ -229,8 +230,8 @@ count (below); three training runs per model, four for plain ACT on one block.
   resting arm and is pushed, once thrown, before the policy sees anything. The same 8 for every model.
   They are left out of every number above (`paper_sim.py`; `--keep-all` gives the numbers as scored:
   vACT+ then shows 0.5 % wrong picks, all of them the thrown block). The grid has no such trial.
-- **19 of the 30 two-block runs are still training** (13 Dec 07:15): the third ViT without the
-  coordinate, instruction, marker, one camera each, sim data only.
+- **18 of the 30 two-block runs are still training** (13 Dec 08:20): instruction, marker, one camera
+  each, sim data only.
 - Two faults of mine on 12 Dec (E36, night to 13 Dec): the scoring queue stood still for nine hours
   behind one hung evaluator (every job has a time limit now), and the text logs of two plain ACT runs
   were overwritten by editing a script that was running (models and curves intact).
@@ -245,16 +246,16 @@ count (below); three training runs per model, four for plain ACT on one block.
 
 **Next.**
 
-1. Finish the 19 two-block runs still open on this machine (the Modal credits are used up):
-   `bash outputs/two_block/local_train.sh`, two at a time since 12 Dec 14:13, 11 finished by 13 Dec
-   04:53. A ViT run goes at 4.3 to 4.4 steps a second per lane (the H100: 11). About 26 hours are
-   left from 13 Dec 07:15, so Monday 14 Dec in the morning; about a third less with TF32 for matrix
+1. Finish the 18 two-block runs still open on this machine (the Modal credits are used up):
+   `bash outputs/two_block/local_train.sh`, two at a time since 12 Dec 14:13, 12 finished by 13 Dec
+   07:31. A ViT run goes at 4.3 to 4.8 steps a second per lane (the H100: 11). About 25 hours are
+   left from 13 Dec 08:20, so Monday 14 Dec in the morning; about a third less with TF32 for matrix
    products, which lerobot's own trainer uses and ours does not: for Daniel to decide (E36, 12 Dec
    afternoon). It is off.
-2. Score each run as it finishes (`outputs/two_block/score_all.sh`): the 100 two-block scenes, each
-   block alone, the grid; then three blocks and the instruction in other words for the instruction and
-   marker models, and the place told off or coarse for the one-camera models. The probes on vACT+ are
-   done.
+2. Each run is scored as it finishes (`outputs/two_block/score_loop.sh`, running since 13 Dec 07:45):
+   the 100 two-block scenes, each block alone, the grid; then three blocks and the instruction in
+   other words for the instruction and marker models, and the place told off or coarse for the
+   one-camera models. The probes on vACT+ are done.
 3. The 15 arm trials left of E35, when the block is back on the mat
    (`~/claude-scratch/places_chain_e35b2.sh` on the desktop, ready).
 4. Then the real arm with two blocks: a second block on the bench, the detector finding both,
@@ -4080,6 +4081,10 @@ of 80,000 steps and the instruction model (T25) seed 1 at 52,000. Left at 07:15:
 runs with two cameras, 240,000 with one camera, 110,000 of ResNet-18: about 26 hours with two lanes,
 so Monday 14 Dec in the morning. TF32 is still off and still Daniel's decision.
 
+Added 08:20: T20 seed 3 finished at 07:31 (held-out error 5.38 deg), the twelfth run, and was scored
+by 08:14; the T20 rows and the bullet on it below are completed with it. With no evaluator beside
+them the two ViT lanes go at 4.6 and 4.8 steps a second.
+
 **Scored.** The queue restarted at 00:01 ran through at 07:06: 105 evaluator runs, none over its time
 limit. It scored T19 (two blocks, each block alone, the grid), the grid for T15 and for T16 seeds 2
 and 3, and the paper's probes on the three vACT+ runs trained on two blocks. Started again at 07:06
@@ -4098,14 +4103,14 @@ and, as scored, `paper_sim_1213b_all.log`):
   shuffled among the trials the four quarters give 56, 49, 52 and 55 %.
 
 **Backbone and coordinate, all trained on two blocks** (the paper's `tab:backbone_ablation`). The 92
-clean scenes, three training runs each (the ViT without the coordinate: two so far). Figure:
-`outputs/two_block/e36_selection.png`.
+clean scenes, three training runs each. Figure: `outputs/two_block/e36_selection.png`. Logs with all
+twelve runs: `paper_sim_1213c.log`, as scored `paper_sim_1213c_all.log`.
 
 | % of trials | correct pick | wrong pick | no pick | task success | picks that are the meant block |
 |---|---|---|---|---|---|
 | plain ACT: ResNet-18 (T17) | 23.9 +- 3.8 (20, 26, 26) | 23.9 +- 3.8 | 52.2 +- 7.5 | 14.5 +- 4.6 | half, by construction |
 | ResNet-18 + coordinate (T19) | 63.8 +- 14.3 (47, 73, 71) | 4.5 +- 3.2 (8, 3, 2) | 31.7 +- 11.2 (45, 24, 27) | 39.5 +- 13.4 (24, 50, 44) | 352 of 377 = 93.4 % |
-| ViT-B/16 (T20), seeds 1 and 2 | 9.2 (9, 9) | 9.2 | 81.5 (82, 82) | 3.8 (4, 4) | half, by construction |
+| ViT-B/16 (T20) | 10.7 +- 2.5 (9, 9, 14) | 10.7 +- 2.5 | 78.6 +- 5.0 (82, 82, 73) | 5.4 +- 2.8 (4, 4, 9) | half, by construction |
 | vACT+: ViT-B/16 + coordinate (T18) | 77.9 +- 6.1 (79, 71, 83) | 0.0 | 22.1 +- 6.1 | 44.4 +- 8.1 (53, 38, 42) | 430 of 430 |
 | the paper's ResNet-18, Block 1; Block 2 | 52.3 +- 14.3; 13.0 +- 3.6 | 7.3 +- 3.2; 46.7 +- 14.2 | | | |
 | the paper's ResNet-18 + coordinate | 69.0 +- 18.4; 28.7 +- 21.1 | 2.3 +- 2.5; 20.0 +- 22.9 | | | |
@@ -4113,7 +4118,7 @@ clean scenes, three training runs each (the ViT without the coordinate: two so f
 | the paper's vACT+ | 80.0 +- 5.3; 72.0 +- 5.0 | 2.7 +- 1.2; 1.7 +- 1.5 | 17.3; 26.3 | 60.0; 54.0 | 587 of 600 |
 
 As scored, all 100 scenes: the ResNet-18 with the coordinate 61.7 +- 13.6, 5.0 +- 3.5, 33.3, 37.5 +-
-13.0 %, 370 of 400 picks; the ViT without it 9.5, 9.5, 81.0, 4.0 %.
+13.0 %, 370 of 400 picks; the ViT without it 10.7 +- 2.1, 10.7, 78.7, 5.3 +- 2.4 %.
 
 - **Trained on two blocks, the ResNet-18 goes by the coordinate too.** 93 % of its picks are the meant
   block (352 of 377); trained on one block it ignored the coordinate (230 of 461, above). By which
@@ -4128,14 +4133,14 @@ As scored, all 100 scenes: the ResNet-18 with the coordinate 61.7 +- 13.6, 5.0 +
   still hold it at the end; the other block ends in the bowl in 2.0 %.
 - Two-block data cost the ResNet-18 with the coordinate as it cost plain ACT, but less: one block
   alone 54.9 % in the bowl against 73.2 +- 5.2 % for the runs trained on one block.
-- **The ViT without the coordinate, trained on two blocks, picks up almost nothing** (two runs of
-  three). A block rises in 18 % of the scenes and the meant one reaches the bowl in 3.8 %. With one
-  block alone: 1 of 100 in the bowl in each of the three sets scored so far (seed 1 at the A and the B
-  places, seed 2 at the A places), 5 to 7 lifted. The arm moves as far as any policy's and does not
-  arrive: the jaws come within 6 cm of the single block in 28 and 38 of 100 trials (seed 1 of the
-  others: vACT+ 100, plain ACT on two blocks 69, the ViT trained on one block 85). Its error on the
-  held-out real episodes is the lowest after vACT+'s. The paper's ViT without the coordinate picked a
-  block up in 63 % of trials; its blocks lay at two fixed places, here they lie anywhere.
+- **The ViT without the coordinate, trained on two blocks, picks up almost nothing.** A block rises
+  in 21 % of the scenes and the meant one reaches the bowl in 5.4 +- 2.8 % (4, 4, 9). With one block
+  alone at the same places: 2.8 +- 3.5 % in the bowl (1, 1, 7), 7.3 % picked up. The arm moves as far
+  as any policy's and does not arrive: at the A places the jaws come within 6 cm of the single block
+  in 28 and 38 of 100 trials for seeds 1 and 2 (seed 1 of the others: vACT+ 100, plain ACT on two
+  blocks 69, the ViT trained on one block 85), and on the grid in 29.6 % of trials (below). Its error
+  on the held-out real episodes is the lowest after vACT+'s. The paper's ViT without the coordinate
+  picked a block up in 63 % of trials; its blocks lay at two fixed places, here they lie anywhere.
 
 **The grid**, with the rows that were missing (23 cells, 20 trials a cell; `e36_grid.png`):
 
@@ -4145,6 +4150,7 @@ As scored, all 100 scenes: the ResNet-18 with the coordinate 61.7 +- 13.6, 5.0 +
 | vACT+, two blocks (above) | 61.2 +- 2.7 | 94.8 +- 0.8 | 30.7 +- 5.3 | 81.4 +- 3.1 | 39.2 +- 2.3 |
 | ResNet-18 + coordinate, one block | 61.2 +- 4.2 (60, 57, 66) | 88.0 +- 2.1 | 44.1 +- 7.2 (39, 41, 52) | 89.2 +- 3.6 | 30.6 +- 5.1 |
 | ViT-B/16, one block | 17.5 +- 1.5 | 50.3 +- 1.0 | 8.6 +- 1.0 | 31.1 +- 1.0 | 2.7 +- 2.1 |
+| ViT-B/16, two blocks | 5.8 +- 0.8 (5, 6, 7) | 29.6 +- 3.1 (28, 33, 27) | 1.7 +- 0.9 | 9.2 +- 1.1 | 2.1 +- 1.7 |
 
 - **The paper's gap between the backbones on the grid is not here.** The paper gives about 18 % picked
   up for the ResNet-18 with the coordinate against 68 % for the ViT. Here 52.8 against 61.2 %, and the
@@ -4263,8 +4269,8 @@ paper's one-camera models, T21 and T22 here, are not trained yet):
   8 cm (the paper: a quarter).
 - A wrong place costs more than in the paper: at sigma 4 cm 39 % against 50 %.
 
-**What holds of the paper in this simulator so far, and what does not** (my reading; nine of the 30
-runs are behind the main rows, two of three for the ViT without the coordinate):
+**What holds of the paper in this simulator so far, and what does not** (my reading; twelve of the 30
+runs are behind the main rows):
 
 - Holds: the coordinate with two-block data gives the choice of block; without the coordinate there
   is none; colour does not move it; it holds with three blocks and down to 8 cm between two; a coarse
@@ -4279,11 +4285,12 @@ runs are behind the main rows, two of three for the ViT without the coordinate):
 ### E36 not done, open
 
 - **The paper's main experiment: every model trained on two blocks.** Training runs on this machine
-  since 12 Dec 14:13, two runs at a time; 11 of 30 finished by 13 Dec 04:53. Scored: plain ACT, the
-  ResNet-18 with the coordinate, vACT+ (all three runs each), the ViT without the coordinate (two runs,
-  the grid still to come). Left to train: the third ViT run (T20), the instruction (T25), the marker
-  (T26), one camera each (T21, T22), the two sim-only variants (T23, T24): about 26 hours from 13 Dec
-  07:15.
+  since 12 Dec 14:13, two runs at a time; 12 of 30 finished by 13 Dec 07:31 and scored: plain ACT, the
+  ResNet-18 with the coordinate, the ViT without the coordinate, vACT+ (three runs each). Left to
+  train: the instruction (T25), the marker (T26), one camera each (T21, T22), the two sim-only
+  variants (T23, T24): about 25 hours from 13 Dec 08:20. Scoring follows by itself
+  (`outputs/two_block/score_loop.sh`: a round of `score_all.sh` whenever a finished run has a job
+  without a result).
 - The probes on vACT+ are done (13 Dec morning, above). Left of the probes: three blocks and the
   instruction in other words for the instruction and marker models, and the place told off or coarse
   on the grid for the one-camera models, when those are trained.
