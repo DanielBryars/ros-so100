@@ -181,6 +181,7 @@ count (below); three training runs per model, four for plain ACT on one block.
 | ViT-B/16 + marker in the overhead picture in place of the coordinate (T26) | 14.1 +- 2.7 | 11.6 +- 1.7 (78 of 142 picks the meant block) | 74.3 | 6.9 +- 1.4 |
 | vACT+ with the wrist camera only (T21) | 78.4 +- 11.5 | 0.2 +- 0.3 (433 of 434 picks the meant block) | 21.4 | 49.1 +- 6.5 |
 | vACT+ with the overhead camera only (T22) | 90.8 +- 1.1 | 0.2 +- 0.3 (501 of 502 picks the meant block) | 9.1 | 54.3 +- 7.6 |
+| plain ACT on the two-block sim demonstrations alone, no real episodes (T23) | 21.2 +- 1.6 | 21.2 (told nothing) | 57.6 | 12.1 +- 0.8 |
 | the paper's vACT+ (its Table 1), Block 1; Block 2 | 80.0; 72.0 | 2.7; 1.7 | 17.3; 26.3 | 60.0; 54.0 |
 | the paper's instruction model, Block 1; Block 2 | 79.7; 62.7 | 5.7; 0.0 | 14.6; 37.3 | not given |
 | the paper's marker model (with three blocks, at its two trained places), Block 1; Block 2 | 69.0; 71.7 | 10.7; 4.3 | 20.3; 24.0 | 39.0; 54.0 |
@@ -201,6 +202,10 @@ count (below); three training runs per model, four for plain ACT on one block.
   22 % where the runs trained on one block deliver 75 %. Its pictures show two blocks and nothing says
   which the demonstration goes for. Its 14.5 % with two blocks is that general loss, not only wrong
   choices.
+- **The real one-block episodes are not what spoils it** (14 Dec): plain ACT trained on the two-block
+  sim demonstrations alone (T23, the 49 real episodes left out) does the same or a little worse: 21 %
+  picked up, 12 % delivered, with one block alone 15 % (with the real episodes in: 24, 14.5 and
+  22 %). The sim-only vACT+ (T24) is training.
 - **Trained on two blocks, the ResNet-18 goes by the coordinate too** (13 Dec): 93 % of its picks are
   the meant block, it delivers about as much as vACT+ (39.5 against 44.4 %) and picks up nearly as much
   on the grid (53 against 61 %; in the bowl 32 and 31 %). The paper has the ResNet-18 with the
@@ -259,15 +264,15 @@ count (below); three training runs per model, four for plain ACT on one block.
   resting arm and is pushed, once thrown, before the policy sees anything. The same 8 for every model.
   They are left out of every number above (`paper_sim.py`; `--keep-all` gives the numbers as scored:
   vACT+ then shows 0.5 % wrong picks, all of them the thrown block). The grid has no such trial.
-- **Training runs again since 13 Dec 20:35 (Daniel's word); 26 of the 30 two-block runs finished
-  by 14 Dec 03:22.** It stood still from 17:32 to 20:35 on 13 Dec: the machine ran short of memory while Daniel worked on it
+- **Training runs again since 13 Dec 20:35 (Daniel's word); 27 of the 30 two-block runs finished
+  by 14 Dec 04:58.** It stood still from 17:32 to 20:35 on 13 Dec: the machine ran short of memory while Daniel worked on it
   and the session's memory guard ended both training lanes and the scoring loop. Nothing was
   damaged: the marker model's third run went on from 60,000 of 80,000 steps (2,000 steps lost), the
   first wrist-camera run from 70,000 (nothing lost), learning rate and loss as before the stop. Left
-  at 04:35 on 14 Dec: the third sim-only plain ACT run (7,000 steps to go) and the three sim-only
-  vACT+ runs (the first at 37,500 of 80,000, the other two from 20,000): 169,500 steps. As the runs
-  fall to the two lanes that is to about 10:30 to 11:00 on 14 Dec, the last scores about an hour
-  later, if nothing stops it. If the guard stops it again it is not started again without Daniel's
+  at 05:26 on 14 Dec: the three sim-only vACT+ runs (T24; the first at 48,500 of 80,000 steps, the
+  second at 26,000, the third from 20,000): 145,500 steps at 4.2 to 4.3 steps a second per lane.
+  The last run trains alone at the end, so to about 10:45 to 11:15 on 14 Dec, its scores by about
+  12:00, if nothing stops it. If the guard stops it again it is not started again without Daniel's
   word.
 - **The paper's camera ablation comes out the other way round here: vACT+ with the overhead camera
   only picks up most** (14 Dec; three runs per camera set). Meant block picked up: overhead only
@@ -303,8 +308,8 @@ count (below); three training runs per model, four for plain ACT on one block.
 
 **Next.**
 
-1. Finish the two-block runs still open on this machine: 4 of 30 at 04:35 on 14 Dec, the sim-only
-   variants (the Modal credits are used up).
+1. Finish the two-block runs still open on this machine: 3 of 30 at 05:26 on 14 Dec, the sim-only
+   vACT+ (the Modal credits are used up).
    Running since 13 Dec 20:35 in two lanes with the scoring loop beside (E36, 13 Dec 20:35). After an
    interruption: `bash outputs/two_block/local_train.sh 1 4` twice for two lanes (the second when
    the first has taken its run), then `bash outputs/two_block/score_loop.sh 6 40`. Every run goes on
@@ -4877,15 +4882,47 @@ alone. The jaws' turn stays what loses the blocks in every camera set.
 **Not tried:** what the two-camera model does with one picture blanked at test time (which picture
 it leans on); the overhead-only and wrist-only models on the arm.
 
+### E36, 14 Dec 05:23: plain ACT on the two-block sim demonstrations alone (T23)
+
+**Trained:** T23, plain ACT (ResNet-18, both cameras, told nothing) on the two two-block sim sets
+alone: 184 episodes, 43,153 training frames (18 episodes held out), 22 and 78 % of the draws from
+the two sets. T17 is the same with the 49 real one-block episodes added (233 episodes, 55,058
+frames, 21.6 % of the draws real). Finished 14 Dec 02:42, 03:22 and 04:58 (from their checkpoints at
+50,000, 50,000 and 30,000 steps). Held-out error 5.38, 6.96, 6.72 deg on the 18 held-out sim
+episodes; not to be set against T17's 6.24 deg, whose held-out set has four real episodes too.
+
+**Scored:** 12 jobs (per run the 100 two-block scenes once, each block alone, the grid), all with a
+result at 05:23. `outputs/two_block/paper_sim_1214d.log`, `paper_sim_1214d_all.log`; figure
+`e36_selection.png` (last group).
+
+| % of trials (told nothing: one trial a scene stands for both meanings) | a given block picked up | no block | a given block in the bowl | one block alone: in the bowl; picked up | grid: picked up; jaws within 6 cm; in the bowl | grid, demonstrated places: picked up; jaws within 6 cm |
+|---|---|---|---|---|---|---|
+| plain ACT, sim demonstrations alone (T23) | 21.2 +- 1.6 (21, 20, 23) | 57.6 +- 3.3 | 12.1 +- 0.8 (11, 12, 13) | 14.9 +- 1.1; 26.3 +- 1.8 | 18.2 +- 2.5; 46.5 +- 5.0; 8.7 +- 1.9 | 31.5 +- 5.4; 64.3 +- 8.9 |
+| plain ACT, with the real one-block episodes (T17) | 23.9 +- 3.8 (20, 26, 26) | 52.2 +- 7.5 | 14.5 +- 4.6 (9, 16, 18) | 22.3 +- 8.8; 36.2 +- 11.2 | 23.8 +- 2.8; 55.7 +- 6.7; 12.2 +- 3.6 | 40.8 +- 6.2; 78.3 +- 11.2 |
+| plain ACT trained on one block (T10) | 41.0 +- 2.3 | 17.9 +- 4.6 | 33.0 +- 1.6 | 74.5 +- 2.8; 84.8 +- 1.3 | 57.7 +- 3.8; 84.9 +- 3.5; 43.5 +- 3.4 | 86.4 +- 3.7; 98.2 +- 1.1 |
+
+Of the scenes where T23 picks a block, it is the one at the larger y (the robot's left) in 84 of
+117 and the one nearer the bowl in 35 (T17: 90 and 44 of 132). As scored, all 100 scenes: 21.3 +-
+1.6, 57.3, 11.5 +- 0.9 %.
+
+**What the numbers say.** Plain ACT is as poor on the two-block sim demonstrations alone as with
+the real one-block episodes added, and a little lower on every measure: within the spread of T17's
+runs with two blocks and with one block alone; on the grid every sim-only run is below every run of
+T17 (picked up 15, 20, 19 % against 21, 26, 25 %). So the mix of real one-block and sim two-block
+episodes is not what makes plain ACT poor on this data; the real episodes rather help a little. What remains is what was said for T17: its pictures show two blocks
+and nothing says which one the demonstration goes for.
+
+**Not yet:** the sim-only vACT+ (T24), which with T23 is the nearest thing here to the paper's own
+setting (everything in the simulator). To be read together when T24 is scored.
+
 ### E36 not done, open
 
 - **The paper's main experiment: every model trained on two blocks.** Training runs on this machine
   since 12 Dec 14:13, two runs at a time (stopped by the memory guard on 13 Dec from 17:32 to 20:35,
-  above); 26 of 30 finished by 14 Dec 03:22: plain ACT, the ResNet-18 with the coordinate, the ViT
+  above); 27 of 30 finished by 14 Dec 04:58: plain ACT, the ResNet-18 with the coordinate, the ViT
   without the coordinate, vACT+, the instruction, the marker, vACT+ with the wrist camera only and
-  with the overhead camera only (three runs each, all scored), and two of the three sim-only plain
-  ACT runs (T23). Left to train at 04:35 on 14 Dec: the third T23 run (running) and the sim-only
-  vACT+ (T24, its first run running). Scoring follows by itself
+  with the overhead camera only, plain ACT on the sim demonstrations alone (three runs each, all
+  scored). Left to train at 05:26 on 14 Dec: the sim-only vACT+ (T24, two of its runs running). Scoring follows by itself
   while its loop runs
   (`outputs/two_block/score_loop.sh`: a round of `score_all.sh` whenever a finished run has a job
   without a result).
