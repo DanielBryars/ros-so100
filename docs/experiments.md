@@ -180,6 +180,7 @@ count (below); three training runs per model, four for plain ACT on one block.
 | ViT-B/16 + instruction in place of the coordinate (T25) | 21.4 +- 4.4 | 5.6 +- 4.2 (118 of 149 picks the meant block) | 73.0 | 9.4 +- 2.7 |
 | ViT-B/16 + marker in the overhead picture in place of the coordinate (T26) | 14.1 +- 2.7 | 11.6 +- 1.7 (78 of 142 picks the meant block) | 74.3 | 6.9 +- 1.4 |
 | vACT+ with the wrist camera only (T21) | 78.4 +- 11.5 | 0.2 +- 0.3 (433 of 434 picks the meant block) | 21.4 | 49.1 +- 6.5 |
+| vACT+ with the overhead camera only (T22) | 90.8 +- 1.1 | 0.2 +- 0.3 (501 of 502 picks the meant block) | 9.1 | 54.3 +- 7.6 |
 | the paper's vACT+ (its Table 1), Block 1; Block 2 | 80.0; 72.0 | 2.7; 1.7 | 17.3; 26.3 | 60.0; 54.0 |
 | the paper's instruction model, Block 1; Block 2 | 79.7; 62.7 | 5.7; 0.0 | 14.6; 37.3 | not given |
 | the paper's marker model (with three blocks, at its two trained places), Block 1; Block 2 | 69.0; 71.7 | 10.7; 4.3 | 20.3; 24.0 | 39.0; 54.0 |
@@ -258,25 +259,36 @@ count (below); three training runs per model, four for plain ACT on one block.
   resting arm and is pushed, once thrown, before the policy sees anything. The same 8 for every model.
   They are left out of every number above (`paper_sim.py`; `--keep-all` gives the numbers as scored:
   vACT+ then shows 0.5 % wrong picks, all of them the thrown block). The grid has no such trial.
-- **Training runs again since 13 Dec 20:35 (Daniel's word); 21 of the 30 two-block runs finished
-  by 23:36.** It stood still from 17:32: the machine ran short of memory while Daniel worked on it
+- **Training runs again since 13 Dec 20:35 (Daniel's word); 26 of the 30 two-block runs finished
+  by 14 Dec 03:22.** It stood still from 17:32 to 20:35 on 13 Dec: the machine ran short of memory while Daniel worked on it
   and the session's memory guard ended both training lanes and the scoring loop. Nothing was
   damaged: the marker model's third run went on from 60,000 of 80,000 steps (2,000 steps lost), the
   first wrist-camera run from 70,000 (nothing lost), learning rate and loss as before the stop. Left
-  at 00:16 on 14 Dec: 9 runs (the three overhead-camera runs, two of them running, and the two
-  sim-only variants), 359,500 steps. As the runs will fall to the two lanes that is to about 10:00
-  to 10:30 on 14 Dec, the last scores about an hour later, if nothing stops it. If the guard stops
-  it again it is not started again without Daniel's word.
-- **vACT+ with the wrist camera only does as well as with both cameras** (14 Dec; the first half of
-  the paper's camera ablation, three runs): the meant block picked up in 78 % of trials (86, 84,
-  65 %; both cameras 78 %), the other once in 434 picks, delivered in 49 % (both cameras 44 %); on
-  the grid 62 % picked up, 84 % at the demonstrated places (both cameras 61 and 81 %). The overhead
-  picture adds nothing that these numbers show. In the paper the wrist camera alone was ahead on the
-  grid (83 against 68 %). A wrong place told costs the same with or without the overhead picture
-  (demonstrated places, told off by sigma 2 and 4 cm: 65 and 34 % wrist only, 60 and 39 % both
-  cameras; figure `outputs/two_block/e36_cameras.png`), a coarse one too. One of the three runs is
-  weaker at every place (65 % against 86 and 84 %) with the same held-out error. The
-  overhead-camera-only runs (T22) are training.
+  at 04:35 on 14 Dec: the third sim-only plain ACT run (7,000 steps to go) and the three sim-only
+  vACT+ runs (the first at 37,500 of 80,000, the other two from 20,000): 169,500 steps. As the runs
+  fall to the two lanes that is to about 10:30 to 11:00 on 14 Dec, the last scores about an hour
+  later, if nothing stops it. If the guard stops it again it is not started again without Daniel's
+  word.
+- **The paper's camera ablation comes out the other way round here: vACT+ with the overhead camera
+  only picks up most** (14 Dec; three runs per camera set). Meant block picked up: overhead only
+  91 % (91, 90, 92), wrist only 78 % (86, 84, 65), both cameras 78 % (79, 71, 83); every
+  overhead-only run is above every run of the other two, also on the grid (90 % at the demonstrated
+  places against 84 and 81 %) and with one block alone (92 against 81 and 80 %). The other block is
+  taken once in about 500 picks by either one-camera model. Delivered: 54, 49 and 44 %, which the
+  runs do not tell apart. The paper has the wrist camera alone ahead (83 %), then both (68 %), then
+  the overhead camera alone (63 %).
+  - Where the overhead-only model gains (one block alone, the jaws' first closing): it closes at the
+    block in 98 % of trials (both cameras 94 %, wrist only 91 %), its first closing has the block in
+    84 % (76, 77 %), and after a closing on nothing it comes back to the block in 77 % (62, 57 %).
+    It closes 0.6 to 0.8 s later. **The jaws' turn is no better:** a median 42 deg off square in all
+    three camera sets (a turn taken at random: 45).
+  - Leaving out the overhead picture costs nothing (wrist only against both cameras), leaving out
+    the wrist picture gains pickups. The held-out error says the opposite: 5.8 to 6.4 deg overhead
+    only, 4.8 to 5.1 deg for the other two.
+  - A wrong place told costs every camera set alike (demonstrated places, as trained and told off
+    by sigma 2 and 4 cm: overhead only 91, 73, 43 %; wrist only 87, 65, 34 %; both 84, 60, 39 %;
+    figure `outputs/two_block/e36_cameras.png`). The paper's overhead-only model lost nothing to
+    2 cm (63, 62, 50 %): seeing the block from above does not make up for a wrong place here.
 - Two faults of mine on 12 Dec (E36, night to 13 Dec): the scoring queue stood still for nine hours
   behind one hung evaluator (every job has a time limit now), and the text logs of two plain ACT runs
   were overwritten by editing a script that was running (models and curves intact).
@@ -291,8 +303,8 @@ count (below); three training runs per model, four for plain ACT on one block.
 
 **Next.**
 
-1. Finish the two-block runs still open on this machine: 9 of 30 at 00:16 on 14 Dec (the Modal
-   credits are used up).
+1. Finish the two-block runs still open on this machine: 4 of 30 at 04:35 on 14 Dec, the sim-only
+   variants (the Modal credits are used up).
    Running since 13 Dec 20:35 in two lanes with the scoring loop beside (E36, 13 Dec 20:35). After an
    interruption: `bash outputs/two_block/local_train.sh 1 4` twice for two lanes (the second when
    the first has taken its run), then `bash outputs/two_block/score_loop.sh 6 40`. Every run goes on
@@ -4732,23 +4744,158 @@ overhead camera but the detector's coordinate; the overhead picture's look (whit
 would not reach the policy. It loses nothing in the sim. The wrist camera's own match between sim
 and bench is then all the more what counts.
 
+### E36, 14 Dec 04:29: vACT+ with the overhead camera only (the paper's camera ablation, second half): it picks up most
+
+**Trained:** T22, vACT+ with `--cameras overhead_cam`, three runs, the data and recipe of T18.
+Finished 14 Dec 00:24, 01:20 and 02:07 (each from its checkpoint at 40,000 steps). Held-out error
+5.77, 6.41, 6.20 deg (both cameras 4.84, 5.11, 4.95; wrist camera only 4.89, 4.75, 4.88).
+
+**Checked, what these models take in:** `final/config.json` of all three runs lists the arm's state
+(6), `observation.images.overhead_cam` (3 x 480 x 640) and the coordinate (2), and no wrist picture;
+`training_metadata.json` has cameras `['overhead_cam']`; the evaluator's result line says "cameras:
+overhead_cam".
+
+**Scored:** 33 jobs, as for the wrist camera (above), all with a result at 14 Dec 04:29.
+`outputs/two_block/paper_sim_1214c.log` (92 clean scenes), `paper_sim_1214c_all.log` (as scored);
+figures `e36_selection.png` (last row), `e36_grid.png` (last column), `e36_cameras.png` (third
+line).
+
+| % of trials, 92 scenes, either block meant | meant block picked up | other block picked up | no block | meant block in the bowl | picks that are the meant block |
+|---|---|---|---|---|---|
+| vACT+, overhead camera only (T22) | 90.8 +- 1.1 (91, 90, 92) | 0.2 +- 0.3 (0, 1, 0 trial) | 9.1 +- 0.8 | 54.3 +- 7.6 (49, 51, 63) | 501 of 502 |
+| vACT+, wrist camera only (T21) | 78.4 +- 11.5 (86, 84, 65) | 0.2 +- 0.3 | 21.4 +- 11.2 | 49.1 +- 6.5 (57, 46, 45) | 433 of 434 |
+| vACT+, both cameras (T18) | 77.9 +- 6.1 (79, 71, 83) | 0 | 22.1 +- 6.1 | 44.4 +- 8.1 (53, 38, 42) | 430 of 430 |
+
+Block A meant: 92.8 % correct, 0 wrong; block B meant: 88.8 % and 0.4 %. As scored, all 100 scenes:
+87.8 +- 0.6, 0.7 +- 0.3, 11.5, 52.5 +- 7.1 %; 527 of 531.
+
+| | overhead camera only (T22) | wrist camera only (T21) | both cameras (T18) |
+|---|---|---|---|
+| how the trials end for the meant block: in the bowl; never picked up; dropped on the way; missed the bowl; still held | 54.3; 9.2; 20.8; 2.5; 13.0 % | 49.1; 21.4; 19.0; 2.5; 8.0 % | 44.4; 22.1; 19.0; 1.8; 12.7 % |
+| in the bowl, of the blocks picked up | 60 % | 63 % | 57 % |
+| one block alone at the same places: in the bowl; picked up | 55.4 +- 2.6; 91.8 +- 1.2 (93, 91, 91) % | 51.2 +- 5.4; 81.1 +- 8.1 (87, 84, 72) % | 44.0 +- 7.0; 80.3 +- 3.7 (80, 77, 84) % |
+| the jaws within 6 cm of the meant block; of the other; nearer the meant than the other | 99.8; 10.1; 99.5 % | 99.5; 10.5; 99.1 % | 99.8; 11.1; 98.6 % |
+| each block meant in turn: jaws at tick 99 apart; scenes under 1 cm apart; nearest the same block both times | 12.8 +- 0.7 cm; 0 %; 1.1 % | 13.2 +- 0.3 cm; 2.9 %; 1.8 % | 13.6 +- 1.1 cm; 0.7 %; 2.9 % |
+| the grid, 20 a cell: picked up; jaws within 6 cm; in the bowl | 67.4 +- 1.6 (69, 67, 66); 93.7 +- 1.2; 34.5 +- 4.6 % | 61.9 +- 3.8 (65, 63, 58); 93.8 +- 1.5; 34.9 +- 1.5 % | 61.2 +- 2.7 (62, 58, 63); 94.8 +- 0.8; 30.7 +- 5.3 % |
+| the grid's 12 cells at the demonstrated places: picked up | 90.4 +- 1.5 (90, 89, 92) % | 83.8 +- 7.2 (88, 88, 75) % | 81.4 +- 3.1 (82, 78, 84) % |
+| the grid's other cells: picked up | 42.3 +- 4.3 % | 38.0 +- 2.5 % | 39.2 +- 2.3 % |
+| the paper's grid (its camera table): picked up; approach | 62.7 +- 5.0; 99 % | 82.7 +- 4.9; 100 % | 67.9 +- 9.8; 96 % |
+| the paper, one block alone to two blocks, picked up (one seed) | 80.0 to 62.7 % | 91.8 to 82.7 % | |
+
+The three runs by where the meant block lies (two blocks, picked up, %): y -0.1 to 0 m 85, 77, 77;
+0 to 0.1 m 93, 90, 91; 0.1 to 0.2 m 91, 93, 97; x 0.10 to 0.20 m 77, 77, 82; 0.20 to 0.25 m 92, 85,
+90; 0.25 to 0.30 m 96, 99, 98. No run stands apart.
+
+*The two trials with the other block.* Run 2, scene 29, B meant (the blocks 9.0 cm apart, the
+least the scenes have): reaching for B the arm knocks A 6.8 cm towards B's place and pushes B
+3.9 cm away; A then lies 2.3 cm from the place told, and a later try there picks A up. Run 2,
+scene 21, B meant: B is picked up first and dropped on the mat, then A is picked up and put in the
+bowl (the one trial of 552 in which the other block ends in the bowl; the two-camera and the
+wrist-camera model have none).
+
+*The place told, off or coarse, with one block on the grid* (10 trials a cell; picked up, %, at the
+demonstrated places; whole grid in brackets; figure `e36_cameras.png`):
+
+| | overhead only (T22) | wrist only (T21) | both cameras (T18) | the paper, overhead only | the paper, wrist only |
+|---|---|---|---|---|---|
+| as trained | 91.1 +- 5.0 (68.1) | 86.9 +- 9.4 (63.9) | 84.4 +- 2.1 (62.9) | 63 | 82.6 +- 5.0 |
+| off by sigma 2 cm | 72.5 +- 3.8 (55.5) | 64.7 +- 7.3 (50.0) | 59.7 +- 2.5 (46.1) | 62 | 68 |
+| off by sigma 4 cm | 43.1 +- 3.4 (32.2) | 34.2 +- 4.4 (26.5) | 38.9 +- 5.5 (30.3) | 50 | 50 |
+| snapped to a 1 cm grid | 89.2 +- 3.6 (67.0) | 86.9 +- 7.5 (63.5) | 86.1 +- 1.7 (64.1) | | 80.0 +- 5.7 |
+| 2 cm | 88.1 +- 1.7 (66.7) | 84.4 +- 9.0 (62.0) | 83.6 +- 2.9 (63.6) | | 77.4 +- 5.0 |
+| 4 cm | 84.2 +- 5.0 (63.5) | 81.4 +- 3.9 (60.0) | 76.1 +- 4.2 (58.7) | | 72.0 +- 5.5 |
+| 8 cm | 59.7 +- 1.7 (43.3) | 56.7 +- 4.4 (37.4) | 58.3 +- 4.3 (41.2) | | 60.0 +- 3.3 |
+
+*Where the overhead-only model gains: the jaws' first closing at the block, one block alone*
+(`tools/analysis/closing_points.py sim` on each run's `_a100.npz` and `_b100.npz`, the 192 clean
+places, 576 trials a camera set; csv files in `outputs/two_block/closings/`; mean of the runs, the
+runs in brackets). The pickups counted from these files agree with the table above to 0.1 point
+(91.8, 81.1, 80.4 %).
+
+| | overhead only (T22) | wrist only (T21) | both cameras (T18) |
+|---|---|---|---|
+| trials with a closing at the block | 565 of 576 | 524 | 541 |
+| trials without one, % | 1.9 (2.1, 2.6, 1.0) | 9.0 (4.2, 18.8, 4.2) | 6.1 (4.2, 8.3, 5.7) |
+| the first closing has the block, % of first closings | 84 (82, 84, 86) | 77 (82, 80, 71) | 76 (78, 72, 80) |
+| after a first closing on nothing: a second closing at the block, % | 77 (85, 83, 63) | 57 (59, 52, 61) | 62 (49, 67, 70) |
+| after a first closing on nothing: the block picked up later in the trial, % | 54 (64, 55, 44) | 35 (38, 45, 22) | 29 (20, 26, 40) |
+| the first closing has the block: picked up (above 5 cm), % | 99 | 97 | 98 |
+| the first closing at, median s | 4.21 (4.30, 4.20, 4.13) | 3.42 (3.37, 3.43, 3.47) | 3.60 (3.23, 3.85, 3.73) |
+| jaws' turn off square at the first closing, median deg | 42.3 (44.9, 41.2, 40.9) | 41.8 (43.3, 40.4, 41.7) | 41.7 (41.8, 43.2, 40.1) |
+| turn over 30 deg, % | 65 | 63 | 62 |
+| block to the side of the jaws, median mm | 18.6 | 15.5 | 15.4 |
+| delivered by the turn: under 15 deg; 15 to 30; 30 to 45; 45 to 60; over 60 deg, % | 89; 58; 66; 41; 35 | 88; 82; 56; 39; 21 | 83; 70; 46; 28; 16 |
+
+**What the numbers say.**
+
+- The overhead-only model picks up most: every one of its three runs is above every run of the
+  other two camera sets with two blocks (90 to 92 % against 65 to 86 %), with one block alone (91 to
+  93 % against 72 to 87 %) and on the grid (66 to 69 % against 58 to 65 %; at the demonstrated
+  places 89 to 92 % against 75 to 88 %). Its runs agree to 2 points where the others spread over 12
+  and 21.
+- It delivers 54 % against 49 and 44 %, with runs that overlap (49, 51, 63; 57, 46, 45; 53, 38, 42).
+  Of the blocks it picks up it loses as many on the way as the others (in the bowl 60 % of them;
+  63 and 57 %).
+- It chooses as well: 501 of 502 picks the meant block.
+- The gain is at the grasp, and not in the jaws' turn. The turn is as wide of the block as before
+  in all three (42 deg off square; a turn taken at random 45). The overhead-only model closes at
+  the block in nearly every trial, its first closing has the block more often, and after a closing
+  on nothing it comes back to the block more often (77 against 57 and 62 %) and gets it more often
+  (54 against 35 and 29 %). It closes 0.6 to 0.8 s later.
+- A wrong place told costs it what it costs the others: 91, 73 and 43 % as trained and off by 2 and
+  4 cm. The paper's overhead-only model lost nothing to 2 cm (63, 62, 50 %) and its wrist-only
+  model fell from 83 to 68 and 50 %.
+- A second block costs none of the three camera sets anything (picked up alone to with two: 91.8 to
+  90.8, 81.1 to 78.4, 80.3 to 77.9 %); the paper's overhead-only model lost 17 points to it.
+- The held-out error orders the camera sets the wrong way round: the overhead-only model is about
+  1.2 deg worse on the held-out demonstrations (5.8 to 6.4 against 4.8 to 5.1 deg) and picks up 13
+  points more.
+
+**Against the paper.** Its order of cameras (wrist only 83 %, both 68 %, overhead only 63 %) is
+turned round here (84, 81, 90 % at the demonstrated places; 78, 78, 91 % with two blocks). Its two
+explanations do not apply here: the second block confuses none of these models, and the
+overhead-only model does not ride out a wrong place by seeing the block.
+
+**My reading.** All three go to the place told (the jaws within 6 cm in 94 to 95 % of grid trials,
+whatever the cameras). What differs is what happens at the block. With the wrist picture the arm
+more often closes on nothing and then more often goes on without the block; without it the model
+closes later and comes back after a miss. I have not tested why. One candidate: in the
+demonstrations the wrist picture shows the block between the jaws just before every closing, so a
+model that has it can learn "block in the wrist picture, close and carry", which goes wrong when
+the jaws are not turned to the block; without the wrist picture the model has the gripper's own
+reading and the picture from above to tell whether the block came along. The lower held-out error
+with the wrist picture fits this: the wrist picture helps to say what the demonstrator does next,
+which is not the same as recovering from a miss the demonstrations never show.
+
+**For the arm (for Daniel, nothing changed):** in the sim the wrist picture is not needed by vACT+
+and costs pickups; the arm runs of E35 used both cameras, the set that does no better than the wrist
+camera alone here and worse than the overhead camera alone. Whether an overhead-only vACT+ holds on
+the real arm is not known: it would lean on the overhead picture alone, whose look differs between
+sim and bench (white balance, light), where the wrist-only model would lean on the wrist picture
+alone. The jaws' turn stays what loses the blocks in every camera set.
+
+**Not tried:** what the two-camera model does with one picture blanked at test time (which picture
+it leans on); the overhead-only and wrist-only models on the arm.
+
 ### E36 not done, open
 
 - **The paper's main experiment: every model trained on two blocks.** Training runs on this machine
   since 12 Dec 14:13, two runs at a time (stopped by the memory guard on 13 Dec from 17:32 to 20:35,
-  above); 21 of 30 finished by 13 Dec 23:36: plain ACT, the ResNet-18 with the coordinate, the ViT
-  without the coordinate, vACT+, the instruction, the marker, vACT+ with the wrist camera only
-  (three runs each, all scored). Left to train: the overhead camera only (T22, two of its runs
-  running at 00:16 on 14 Dec), the two sim-only variants (T23, T24). Scoring follows by itself
+  above); 26 of 30 finished by 14 Dec 03:22: plain ACT, the ResNet-18 with the coordinate, the ViT
+  without the coordinate, vACT+, the instruction, the marker, vACT+ with the wrist camera only and
+  with the overhead camera only (three runs each, all scored), and two of the three sim-only plain
+  ACT runs (T23). Left to train at 04:35 on 14 Dec: the third T23 run (running) and the sim-only
+  vACT+ (T24, its first run running). Scoring follows by itself
   while its loop runs
   (`outputs/two_block/score_loop.sh`: a round of `score_all.sh` whenever a finished run has a job
   without a result).
 - The probes on vACT+ (13 Dec morning), on the instruction model (three blocks, other words;
   13 Dec afternoon) and on the marker model (three blocks; 13 Dec evening) are done. The place told
-  off or coarse on the grid is done for the wrist-camera-only model (14 Dec); left of the probes:
-  the same for the overhead-camera-only model, when it is trained.
+  off or coarse on the grid is done for both one-camera models (14 Dec). No probe is left.
 - The marker on another model or drawn otherwise (a larger disc, in the wrist picture too, on the
   ResNet-18): not tried, for Daniel (13 Dec evening).
+- The two-camera vACT+ with one picture blanked at test time, and the one-camera models on the
+  arm: not tried (14 Dec 04:29). For Daniel.
 - vACT+ seed 1 with its intact weights: done in the sim (above); on the arm at places 8 to 10 (E35,
   night to 13 Dec).
 - Per run as it finishes, from the job lists (`outputs/two_block/jobs.sh`, `pq.sh`, `score_all.sh`): the
