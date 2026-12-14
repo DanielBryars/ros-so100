@@ -4,6 +4,8 @@
   e36_grid.png          one block on the 5 x 5 grid: pickup and approach per cell
   e36_probes.png        the two-block vACT+ with the place told off by a known error, and with the blocks close together
   e36_three_blocks.png  three identical blocks, by where the meant one lies, for each way of telling
+  e36_cameras.png       vACT+ by camera, one block on the grid's trained region: pickup with the place told off and coarse,
+                        the paper's numbers dashed
 """
 import numpy as np
 
@@ -20,6 +22,9 @@ SHORT = {'T10': 'plain ACT (ResNet-18)', 'T16': 'ResNet-18 + coordinate', 'T15':
          'T17': 'plain ACT (ResNet-18)', 'T19': 'ResNet-18 + coordinate', 'T20': 'ViT-B/16', 'T18': 'vACT+ (ViT-B/16 + coordinate)',
          'T25': 'instruction ("on the left")', 'T26': 'marker in the overhead picture', 'T21': 'wrist camera only', 'T22': 'overhead camera only',
          'T23': 'plain ACT (ResNet-18)', 'T24': 'vACT+ (ViT-B/16 + coordinate)'}
+CAMS = [('T18', 'both cameras', '#257de0'), ('T21', 'wrist camera only', '#f47230'), ('T22', 'overhead camera only', '#00b894')]
+PAPER_OFF = {'T21': [83, 68, 50], 'T22': [63, 62, 50]}      # the paper: grid pickup, trained region, the place told off by sigma 0, 2, 4 cm (3 seeds)
+PAPER_SNAP = {'T21': [82.6, 80.0, 77.4, 72.0, 60.0]}        # the paper: wrist camera only, as trained and snapped to 1, 2, 4, 8 cm
 
 
 def setup():
@@ -159,10 +164,41 @@ def three(d, out):
     fig.tight_layout(rect=(0, 0.07 if wide else 0.13, 1, 0.94)); fig.savefig(out, dpi=160); plt.close(fig); print('wrote', out)
 
 
+def cameras(d, out):
+    """vACT+ by camera on the grid's trained region: pickup against the error and against the coarseness of the place told."""
+    plt = setup(); arm = {a[0]: a for a in P.ARMS}; tc, _ = P.trained_cells(); from matplotlib.lines import Line2D
+    val = lambda k, s: [100 * r['pickup'][tc[r['cell']]].mean() for _, r in P.runs(d, arm[k], s, P.one)]      # noqa: E731   one value a run
+    have = [c for c in CAMS if val(c[0], 'gridnoise2')]
+    if len(have) < 2:
+        return
+    panels = [('The place told is off', 'error of the place told: sigma in x and in y (cm)', [('0', 'grid10'), ('2', 'gridnoise2'), ('4', 'gridnoise4')], PAPER_OFF),
+              ('The place told is coarse', 'the place told snapped to a grid of (cm)', [('as trained', 'grid10'), ('1', 'gridsnap1'), ('2', 'gridsnap2'), ('4', 'gridsnap4'), ('8', 'gridsnap8')], PAPER_SNAP)]
+    fig, axes = plt.subplots(1, 2, figsize=(10.4, 4.7), sharey=True, gridspec_kw={'width_ratios': [3, 5]})
+    for ax, (title, xl, pts, paper) in zip(axes, panels):
+        for j, (k, _, col) in enumerate(have):
+            V = [val(k, s) for _, s in pts]; at = [i + 0.07 * (j - (len(have) - 1) / 2) for i in range(len(pts))]; ok = [i for i, v in enumerate(V) if v]
+            for i in ok:
+                ax.plot([at[i]] * 2, [min(V[i]), max(V[i])], color=col, linewidth=1.3, solid_capstyle='butt', zorder=2)
+            ax.plot([at[i] for i in ok], [np.mean(V[i]) for i in ok], color=col, linewidth=2, marker='o', markersize=6.5, markeredgecolor='white', markeredgewidth=1.2, zorder=3)
+            if k in paper:
+                ax.plot(at[:len(paper[k])], paper[k], color=col, linewidth=1.4, linestyle=(0, (4, 3)), marker='o', markersize=5.5, markerfacecolor='white', markeredgewidth=1.3, zorder=2.5)
+        ax.set_xticks(range(len(pts))); ax.set_xticklabels([p[0] for p in pts], color=INK); ax.set_xlim(-0.4, len(pts) - 0.6); ax.set_xlabel(xl); ax.set_title(title, loc='left', fontsize=10.5, color=INK)
+        ax.set_ylim(0, 100); ax.set_yticks(range(0, 101, 25)); ax.grid(axis='y', color=GRID, linewidth=0.8); ax.set_axisbelow(True); ax.spines[['top', 'right', 'left']].set_visible(False); ax.tick_params(length=0)
+    axes[0].set_ylabel('% of trials with the block picked up')
+    h = [Line2D([], [], color=col, linewidth=2, marker='o', markersize=6.5, markeredgecolor='white', markeredgewidth=1.2, label=lab) for _, lab, col in have] + [
+        Line2D([], [], color=INK2, linewidth=1.3, label='bar: lowest to highest training run'),
+        Line2D([], [], color=INK2, linewidth=1.4, linestyle=(0, (4, 3)), marker='o', markersize=5.5, markerfacecolor='white', markeredgewidth=1.3, label='the paper, same colour')]
+    fig.legend(handles=h, loc='lower center', bbox_to_anchor=(0.5, 0.075), ncol=len(h), frameon=False, fontsize=9, handlelength=2.4, columnspacing=1.6)
+    fig.text(0.02, 0.008, 'Trained region: the 12 grid cells with at least five training places within 40 mm; 10 trials a cell and run, mean of the training runs.\nThe paper: its trained-region grid, 15 trials a cell, 3 seeds.',
+             fontsize=8, color=INK2, va='bottom')
+    fig.suptitle('vACT+ by camera, one block on the grid: what a wrong or a coarse place told costs (sim)', x=0.02, ha='left', fontsize=12, fontweight='bold')
+    fig.tight_layout(rect=(0, 0.14, 1, 0.94)); fig.savefig(out, dpi=160); plt.close(fig); print('wrote', out)
+
+
 def draw(d, out, res, grid):
     out.mkdir(parents=True, exist_ok=True)
     if res:
         selection(res, out / 'e36_selection.png')
     if grid:
         grid_maps(grid, out / 'e36_grid.png')
-    probes(d, out / 'e36_probes.png'); three(d, out / 'e36_three_blocks.png')
+    probes(d, out / 'e36_probes.png'); three(d, out / 'e36_three_blocks.png'); cameras(d, out / 'e36_cameras.png')
