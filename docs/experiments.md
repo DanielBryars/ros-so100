@@ -173,6 +173,7 @@ count (below); three training runs per model, four for plain ACT on one block.
 
 **What of the paper holds in this sim and what does not** (14 Dec: all 30 two-block runs and the 13
 one-block runs are scored; the numbers behind each line are in the table and the points below it).
+Written up on its own, with the figures, in [`vact-paper-in-sim.md`](vact-paper-in-sim.md).
 
 - **The choice holds, more cleanly than in the paper.** Told the place, vACT+ takes that block and not
   the other, whatever data and cameras it had: 2,263 of its 2,265 picks over five variants.
