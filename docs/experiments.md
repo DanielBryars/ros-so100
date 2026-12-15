@@ -357,6 +357,13 @@ is the arm, and each step waits for Daniel.
    - vACT+ needs no two-block demonstrations to choose, and the real one-block episodes in its
      training set cost it nothing;
    - the place told has to be right to about 1 cm (the detector's part);
+     in the sim's overhead picture the detector finds 398 of 400 blocks (200 scenes of two blocks,
+     reset area), a median 1.1 mm off, 95 % under 1.8 mm, the worst 8.3 mm;
+   - it needs a clear mat, and it does not choose: it returns the white blob nearest the block's
+     size. On the bench as it lay on 15 Dec (tools and boards on the mat) it took a white tool
+     handle, 92 x 27 mm, and dropped the Duplo, which had run together with a magazine's white
+     edge. Which of two blocks is meant has to come from outside it. To watch it step by step, sim
+     or real camera: `tools/analysis/bench/coord_view.py`;
    - with both cameras it delivers 44 to 46 % of the blocks: about a fifth of the trials never
      pick the block up, a fifth drop it on the way, an eighth still hold it at the end;
    - which cameras is Daniel's to choose: the overhead camera alone picks up most in the sim, the
