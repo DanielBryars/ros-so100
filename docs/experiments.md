@@ -5111,3 +5111,14 @@ The sim on the layouts before the arm moves (the three one-block vACT+ runs, the
 In all 216 the first block touched is the one told, and the other is never lifted. The second and third
 layouts are places 5 and 4 of E35, where vACT+ delivered 3 of 3 each on the arm. (A first pass without the
 bench look and the driver's limits delivered next to nothing at every layout; not used.)
+
+| trial | model | white at; turn | orange at; turn | told | result |
+|---|---|---|---|---|---|
+| two1_orange, 16 Dec 23:20 | vACT+ one block, seed 1 (T14) | 0.266, 0.052; 1 deg | 0.195, 0.168; 13 deg | orange | **orange in the bowl**, let go by the policy about 5 s after the first command; white not moved (same place to the mm before and after) |
+
+- The model was trained on one white block at a time; it never saw two blocks or an orange one.
+- On its second go (nothing tells it that it is done) it went back to the place it was told, empty by
+  then, past the white block, which was in the wrist picture.
+- The face reading calls the orange block "side" (its red test is for the white block's label); studs were
+  up. Commands every 33 ms, 47 ms at most. `outputs/two_block_real/two1_orange/`.
+- The layout was chosen for the grasp (above), so a delivery here is no measure of the success rate.
