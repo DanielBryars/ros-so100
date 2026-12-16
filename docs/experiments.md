@@ -5093,3 +5093,21 @@ The follower's USB link has dropped and come back several times since 12 Dec (la
 After the delivery the arm went out again to the place it was told and shut on nothing, as in E35.
 Commands every 33 ms, 46 ms at most, with the live window open beside it. Film, joints and pictures:
 `outputs/two_block_real/one1/`.
+
+**Two blocks: the second one is orange.** Daniel has one white block; the other is an orange Duplo of the
+same size. The window and `policy_trial_here.sh` find it by the same steps with another colour range
+(`ORANGE_HSV` in `coord_view.py`; the detector itself still knows white only). `coord_view.py --guide`
+draws outlines of where the blocks should be put.
+
+The sim on the layouts before the arm moves (the three one-block vACT+ runs, the orange block coloured so,
+12 placements each within 6 mm and 8 deg, `--look bench --max-velocity 1.5 --max-lag 0.2`):
+
+| white at (x, y; turn) | orange at | told white: delivered, runs 1, 2, 3 of 12 | told orange |
+|---|---|---|---|
+| 0.146, 0.169; 110 deg (as first put down) | 0.257, 0.206; -35 deg | 0, 0, 0 | 3, 1, 2 |
+| 0.265, 0.050; -3 deg | 0.190, 0.172; 15 deg | 12, 2, 12 | 4, 6, 4 |
+| 0.190, 0.172; 15 deg | 0.265, 0.050; -3 deg | 1, 2, 8 | 11, 6, 7 |
+
+In all 216 the first block touched is the one told, and the other is never lifted. The second and third
+layouts are places 5 and 4 of E35, where vACT+ delivered 3 of 3 each on the arm. (A first pass without the
+bench look and the driver's limits delivered next to nothing at every layout; not used.)

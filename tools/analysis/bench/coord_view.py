@@ -17,7 +17,8 @@ its intermediate steps with its own functions and limits:
   6 the numbers given to the policy
 In the sim the block's true place is known and the error is shown. The detector returns one block, the one
 nearest the expected size; with several in view a click on one (panel 1, 3 or 5) says which is meant. Nothing
-in the pipeline decides that by itself.
+in the pipeline decides that by itself. An orange block is found as well, by the same steps with another
+colour, for tests with two blocks on the arm; find_block knows white only.
 
 Keys: r sim / real camera, space next scene, p hold the scene, 1 or 2 blocks, c forget the click, q or Esc close.
 """
@@ -44,6 +45,7 @@ BOUNDS = ((0.10, 0.42), (-0.33, 0.33))            # tools/training/act_io.py COO
 BOWL_CLEAR = 0.13                                 # m round the bowl in which no block is looked for (policy_eval_places.sh)
 HOME = [0.0, -1.6, 1.58, 1.2, 1.6, -0.17]         # tools/sim_policy_eval.py HOMES['rest']
 Z_TOP = P.DUPLO_HEIGHT + P.DUPLO_STUD
+ORANGE_HSV = ((4, 110, 90), (20, 255, 255))       # a second, orange Duplo (16 Dec 2026); the detector itself looks for white only
 
 
 def text(img, s, at, size=0.5, col=INK, thick=1):
@@ -67,12 +69,13 @@ class Finder:
         bowl = per.find_bowl(bgr); ex = dict(exclude_xy=bowl.xy if bowl else None, exclude_radius=BOWL_CLEAR)
         block = per.find_block(bgr, **ex); ms = 1000 * (time.perf_counter() - t0)
         hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
-        masks = [cv2.inRange(hsv, np.array(lo), np.array(hi)) for lo, hi in (per.block_hsv, per.bowl_hsv)]
+        masks = [cv2.inRange(hsv, np.array(lo), np.array(hi)) for lo, hi in (per.block_hsv, per.bowl_hsv, ORANGE_HSV)]
         blobs = []; least = int(0.3 * self.expect)
         for close in (False, True):              # as find_block: a second pass with the gaps closed if the first finds nothing
             blobs = [self.judge(lab, i, st, c, least, ex) for i, lab, st, c in P._components(hsv, *per.block_hsv, min_area=60, close=close)]
             if any(b['why'] is None for b in blobs):
                 break
+        blobs += [dict(b, colour='orange') for b in (self.judge(lab, i, st, c, least, ex) for i, lab, st, c in P._components(hsv, *ORANGE_HSV, min_area=60)) if b['why'] != 'outside']
         return dict(bgr=bgr, bowl=bowl, block=block, masks=masks, blobs=blobs, ms=ms)
 
     def judge(self, lab, i, st, c, least, ex):
@@ -90,12 +93,12 @@ class Finder:
             why = 'wrong shape'
         else:
             why = None
-        return dict(xy=None if p is None else p[:2].copy(), yaw=yaw, uv=(float(c[0]), float(c[1])), area=area, mm=(1000 * long / self.ppm, 1000 * short / self.ppm), box=box, why=why, least=least)
+        return dict(colour='white', xy=None if p is None else p[:2].copy(), yaw=yaw, uv=(float(c[0]), float(c[1])), area=area, mm=(1000 * long / self.ppm, 1000 * short / self.ppm), box=box, why=why, least=least)
 
 
 class View:
     def __init__(self, finder):
-        self.f = finder; self.click = None
+        self.f = finder; self.click = None; self.guide = []          # guide: (x, y, yaw rad, colour) where blocks should be put
         try:
             t = json.loads((REPO / 'tools/training/block_xy.json').read_text())
             self.demos = np.array(list(t['danbhf/so100_real_teleop_v0_clean']['xy'].values()))
@@ -128,12 +131,25 @@ class View:
         q = lambda pts: np.round(np.asarray(pts) * f).astype(np.int32)          # noqa: E731
         # 1 picture
         one = big.copy()
-        if m:
+        if m and not self.guide:
             cv2.circle(one, tuple(int(v) for v in q(m['uv'])), 24, GREEN, 2, cv2.LINE_AA)
+        for x, y, w, colour in self.guide:
+            u, n = np.array([math.cos(w), math.sin(w), 0]), np.array([-math.sin(w), math.cos(w), 0]); hl, hs = P.DUPLO_LENGTH / 2 + 0.002, P.DUPLO_WIDTH / 2 + 0.002
+            near = [b for b in ok if b['colour'] == colour and math.dist(b['xy'], (x, y)) < 0.10]
+            col = INK if colour == 'white' else ORANGE; there = False
+            if near:
+                b = min(near, key=lambda b: math.dist(b['xy'], (x, y))); d = 1000 * math.dist(b['xy'], (x, y)); turn = abs((math.degrees(b['yaw'] - w) + 90) % 180 - 90)
+                there = d < 8 and turn < 8
+                text(one, 'IN PLACE' if there else '%.0f mm, %.0f deg off' % (d, turn), q(self.f.cam.project([x + 0.055, y - 0.03, Z_TOP])), 0.5, GREEN if there else col)
+            else:
+                text(one, colour + ' here', q(self.f.cam.project([x + 0.055, y - 0.03, Z_TOP])), 0.5, col)
+            cv2.polylines(one, [q([self.f.cam.project(np.array([x, y, Z_TOP]) + a * hl * u + b * hs * n) for a, b in ((1, 1), (1, -1), (-1, -1), (-1, 1))])], True, GREEN if there else col, 2, cv2.LINE_AA)
         # 2 masks
-        wm, bm = (cv2.resize(k, (W, H), interpolation=cv2.INTER_NEAREST) > 0 for k in r['masks'])
-        two = (0.18 * big).astype(np.uint8); two[wm] = (235, 235, 235); two[bm] = BLUE
+        wm, bm, om = (cv2.resize(k, (W, H), interpolation=cv2.INTER_NEAREST) > 0 for k in r['masks'])
+        two = (0.18 * big).astype(np.uint8); two[wm] = (235, 235, 235); two[bm] = BLUE; two[om] = ORANGE
         (_, _, v0), (_, s1, _) = self.f.per.block_hsv
+        if any(b['colour'] == 'orange' and b['why'] is None for b in r['blobs']):
+            text(two, 'orange: a second block, found the same way', (10, H - 52), 0.46, ORANGE)
         text(two, 'white: brightness >= %d of 255 and saturation <= %d' % (v0, s1), (10, H - 32), 0.46); text(two, 'blue: the bowl', (10, H - 12), 0.46, BLUE)
         # 3 blobs
         three = (0.45 * big).astype(np.uint8); (x0, x1), (y0, y1) = self.f.per.workspace
@@ -148,7 +164,7 @@ class View:
                 cv2.polylines(three, [q(b['box'])], True, (70, 70, 150), 1, cv2.LINE_AA); continue
             col = GREEN if b is m else ORANGE if good else RED
             cv2.polylines(three, [q(b['box'])], True, col, 2, cv2.LINE_AA)
-            at = q(b['uv']); s = '%s  %.0f x %.0f mm' % (ids[id(b)], *b['mm']) if good else b['why']
+            at = q(b['uv']); s = '%s%s  %.0f x %.0f mm' % (ids[id(b)], ' orange' if b['colour'] == 'orange' else '', *b['mm']) if good else b['why']
             text(three, s, (min(max(at[0] - 30, 4), W - 150), max(at[1] - (38 if good else 22), 14)), 0.46, col)
         text(three, 'cyan: where blocks are looked for   blue ring: kept clear of the bowl', (10, H - 12), 0.42, DIM)
         # 4 the fit, enlarged
@@ -213,7 +229,7 @@ class View:
                     text(six, 'the detector does not know which one you mean: click one.', (14, y + 22), 0.5, ORANGE)
         else:
             text(six, 'nothing to tell the policy', (14, 40), 0.7, RED, 2)
-        rows = [[self.panel(1, 'The overhead picture (%s)' % source, one), self.panel(2, 'White enough to be the block?', two), self.panel(3, 'Right size, right shape, right area?', three)],
+        rows = [[self.panel(1, 'The overhead picture (%s)' % source, one), self.panel(2, 'The right colour to be a block?', two), self.panel(3, 'Right size, right shape, right area?', three)],
                 [self.panel(4, 'Fit a rectangle, take the centre', four), self.panel(5, 'From pixel to a place on the mat', five), self.panel(6, 'What the policy is told', six)]]
         v = np.full((HEAD * 3 + 2 * H + 4 * GAP + 30, 3 * W + 4 * GAP, 3), BG, np.uint8)
         text(v, 'How the block\'s coordinate is found     source: %s%s' % (source, '     ' + note if note else ''), (GAP + 4, 25), 0.7, INK, 1)
@@ -309,7 +325,9 @@ def main():
     ap.add_argument('--source', choices=['sim', 'real'], default='sim'); ap.add_argument('--blocks', type=int, choices=[1, 2], default=2)
     ap.add_argument('--topic', default='/overhead_cam/image_raw'); ap.add_argument('--log', default='', help='the window\'s picture, written every two seconds')
     ap.add_argument('--out', default=''); ap.add_argument('--scenes', type=int, default=4); ap.add_argument('--frames', nargs='*')
+    ap.add_argument('--guide', default='', help='"x,y,yaw_deg,white|orange;...": outlines in panel 1 of where to put the blocks')
     a = ap.parse_args(); view = View(Finder())
+    view.guide = [(float(x), float(y), math.radians(float(w)), c.strip()) for x, y, w, c in (g.split(',') for g in a.guide.split(';') if g.strip())]
     if a.out:
         return offline(a, view)
     win = "The block's coordinate"; cv2.namedWindow(win, cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO | cv2.WINDOW_GUI_NORMAL)
