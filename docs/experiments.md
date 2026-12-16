@@ -5070,3 +5070,26 @@ memory guard.
   picks each way in 24 trials), beyond that mostly the meant one.
 - The instruction model with one block in the sim: "pick the block" against "on the left / right"
   (13 Dec afternoon, not tried).
+
+## E37. vACT+ on the real arm with the block put down by hand; towards two blocks (16 Dec 2026, from 22:30)
+
+Daniel cleared the bench and put the block on the mat; the detector was watched live first
+(`tools/analysis/bench/coord_view.py`). New script for a single trial with the block, or the two blocks,
+where they lie: `tools/policy_trial_here.sh` (steps and settings of `policy_eval_places.sh`; with two
+blocks the candidate nearest to the place named on the command line is the one told; it does not start while
+something moves on the bench; it parks the follower, torque off).
+
+**Before.** Bowl 0.3 mm from its reference, the light as on 12 Dec (mean of the picture 58, 66, 69
+against 60, 68, 70), cameras and joint readings at 29 to 31 Hz, leader at rest, the three vACT+ files on
+the desktop equal to this machine's (SHA-256). The detector on five pictures of the block left alone:
+within 0.2 mm and 0.7 deg. It reads the block 63 x 37 mm: 5 mm too wide, the side wall that shows away
+from the picture's middle, so the centre may be a few mm off; not measured against a ruler.
+The follower's USB link has dropped and come back several times since 12 Dec (last 16 Dec 14:40).
+
+| trial | model | block: x, y m; turn; face | nearest training places | result |
+|---|---|---|---|---|
+| one1, 22:37 | vACT+ one block, seed 1 (T14) | 0.267, 0.213; -37 deg; studs | real 45 mm; 8 sim ones (turned) within 40 mm | **in the bowl**, let go by the policy about 5 s after it started to move |
+
+After the delivery the arm went out again to the place it was told and shut on nothing, as in E35.
+Commands every 33 ms, 46 ms at most, with the live window open beside it. Film, joints and pictures:
+`outputs/two_block_real/one1/`.
