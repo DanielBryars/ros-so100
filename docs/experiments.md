@@ -10,7 +10,7 @@ Conventions: datasets are LeRobot v3 under `~/.cache/huggingface/lerobot/danbhf/
 `outputs/train/<run>/` next to the repo that trained them; every checkpoint carries
 `training_metadata.json` (dataset, cameras, units, commit, command).
 
-## Where we are and what comes next (14 Dec 2026)
+## Where we are and what comes next (17 Dec 2026)
 
 This section is rewritten as the work moves on; the entries below it are the record.
 
@@ -346,14 +346,21 @@ Written up on its own, with the figures, in [`vact-paper-in-sim.md`](vact-paper-
   stands on the damaged file. The other 31 finished runs on the volume are byte for byte what a second
   download gives.
 
+**Two blocks on the real arm** (E37, 16 and 17 Dec; one white, one orange; the place told is the
+detector's). vACT+ (T14 run 1), trained on one white block at a time, went to the block it was told in
+12 of 12 trials and never moved the other by more than 1 mm; it put the told block in the bowl in 10 of 12.
+The two it lost it closed on 57 and 87 deg off square. Plain ACT with two blocks has not been run on the
+arm: the reset lost the white block before its turn.
+
 **Next.** The sim side of the paper is done as far as this pipeline has a counterpart. What follows
 is the arm, and each step waits for Daniel.
 
 1. The 15 arm trials left of E35, when the block is back on the mat
    (`~/claude-scratch/places_chain_e35b2.sh` on the desktop, ready).
-2. The real arm with two blocks: a second block on the bench, the detector finding both,
-   two-block demonstrations or the sim-trained models tried as they are. To be agreed with Daniel
-   first. What the sim says for it:
+2. The real arm with two blocks: 12 vACT+ trials done (E37). Left of that plan: vACT+ at layout 6 both
+   ways and, the comparison that matters, plain ACT at the same seven layouts (trials 12 to 21; the
+   white block has to be put back by hand first; `~/claude-scratch/two_blocks_run.sh <tag> --first 14`
+   starts with plain ACT). What the sim said for it:
    - vACT+ needs no two-block demonstrations to choose, and the real one-block episodes in its
      training set cost it nothing;
    - the place told has to be right to about 1 cm (the detector's part);
@@ -5122,3 +5129,62 @@ bench look and the driver's limits delivered next to nothing at every layout; no
 - The face reading calls the orange block "side" (its red test is for the white block's label); studs were
   up. Commands every 33 ms, 47 ms at most. `outputs/two_block_real/two1_orange/`.
 - The layout was chosen for the grasp (above), so a delivery here is no measure of the success rate.
+
+**Unattended, 16 Dec 23:42 to 17 Dec 00:15** (Daniel: "can you do this without me, reset the block etc").
+`tools/two_block_trials.py <tag> <plan.json>` lays both blocks out with the scripted expert, runs the policy
+for 450 ticks, and reads from the overhead picture where each block ended. The expert handles the orange
+block through `tools/one_block_cam.py`, which passes the camera pictures on with the block in question
+painted white and the other dark; the policy sees the real pictures. Plan: 21 trials, the layout above
+and six drawn at random, each with either block told, vACT+ (T14 run 1) first, then plain ACT. The blocks
+stand where the expert left them (within 30 mm and 30 deg of the plan), and the place told is the one
+detected. Eleven trials were done:
+
+| trial | layout | white at; turn; face | orange at; turn; face | told | jaws off square at the first closing, deg | told block |
+|---|---|---|---|---|---|---|
+| 1 | 0 | 0.266, 0.052; 1; studs | 0.194, 0.178; 22; hollow | white | 5 | **in the bowl** |
+| 2 | 1 | 0.261, 0.149; 3; hollow | 0.267, 0.011; -75; hollow | white | 13 | **in the bowl** |
+| 3 | 1 | 0.297, 0.161; 12; unclear | 0.267, 0.010; -75; hollow | orange | 42 | **in the bowl** |
+| 4 | 2 | 0.291, 0.084; -52; studs | 0.283, 0.182; -5; hollow | orange | 22 | **in the bowl** |
+| 5 | 2 | 0.291, 0.085; -52; studs | 0.308, 0.193; -11; studs | white | 9 | **in the bowl** |
+| 6 | 3 | 0.273, 0.224; 83; hollow | 0.267, 0.058; 41; studs | white | 30 | **in the bowl** |
+| 7 | 3 | 0.275, 0.216; 82; studs | 0.267, 0.058; 41; studs | orange | 87 | not delivered: ended on its side, 20 mm away |
+| 8 | 4 | 0.288, 0.184; 10; studs | 0.234, -0.003; 58; hollow | orange | 62 | **in the bowl** (second try) |
+| 9 | 4 | 0.288, 0.184; 10; studs | 0.219, -0.012; 54; studs | white | 17 | **in the bowl** |
+| 10 | 5 | 0.300, 0.192; -80; hollow | 0.217, 0.064; 4; hollow | white | 57 | not delivered: pushed 54 mm |
+| 11 | 5 | 0.298, 0.186; -83; hollow | 0.218, 0.064; 4; hollow | orange | 25 | **in the bowl** |
+
+![before and after](figures/e37_two_blocks_real.jpg)
+
+With two1_orange, 12 trials:
+
+- **The told block is the one it acted on in 12 of 12; the other moved 0 or 1 mm in all of them.** The
+  blocks stood 98 to 208 mm apart.
+- **The told block ended in the bowl in 10 of 12** (6 told white: 5; 6 told orange: 5; at the five
+  random layouts 8 of 10). All ten were let go by the policy, not by the script's home move: the block lay
+  still in the bowl 7 to 9 s before the last command in nine, and in trial 8 the policy's own command
+  opened the jaws over the bowl 0.1 s before the end (gripper log and film).
+- **What it loses blocks to is the turn, as in E35.** Closings under 45 deg off square: 9 of 9 delivered
+  at that try. Over 55 deg: 0 of 3 at that try (trials 7, 8, 10); trial 8 got it at the second. Median 24 deg
+  (9 deg in trial two1_orange).
+- The same 12 placements in the sim: the told block touched first in 36 of 36, the other never lifted;
+  delivered 5, 5 and 3 of 12 for runs 1, 2 and 3. So the sim gives the choice and is lower than
+  the arm on the delivery; run 1 was also the best on the arm in E35. Twelve trials of one training
+  run are few: 10 of 12 goes with a true rate anywhere from 52 to 98 % (95 % interval).
+- Plain ACT in the sim at the six told-white placements, for later comparison (3 runs, 18 trials): touched
+  white first in 16, orange in 1, neither in 1; delivered white 5, orange 1.
+
+Not a fair test of: two blocks of the same colour (the model could in principle use the colour, though
+nothing tells it one; the sim's 100 scenes have identical blocks), and places nearer than 98 mm.
+
+**What stopped it.**
+
+- 00:01, trial 8: the orange block, on its side after trial 7, was "not seen". It was in plain view: the
+  lamp's glare on its flat side was no longer orange to the colour range. `one_block_cam.py` now fills the
+  outline of an orange patch (60 of 60 blocks found in the night's pictures), and a block on its
+  side is dropped into the bowl and laid out again. Resumed at 00:02 from trial 8.
+- 00:15, trial 12: laying out the orange block knocked the white one to 0.317, 0.199; two grasps by the
+  expert failed there and the second carried it to 0.400, 0.291, 0.49 m from the arm's base, out of
+  reach. The reset lost it, not the policy. Not run: trials 12 to 21, so **all of plain ACT**.
+- At the end: follower parked, torque off, no evaluation left running.
+
+Files (not in git): `outputs/two_block_real/first`, `rest`, `rest2`, `all_trials.csv`, `sim/`.
