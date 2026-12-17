@@ -28,6 +28,7 @@ PY = sys.executable; HOME = Path.home(); CS = HOME / 'claude-scratch'; T0 = time
 CAM = Camera('ros2_ws/src/so100_telemetry/config/overhead_cam_extrinsics.yaml')
 NEAR, WIDE = ((0.10, 0.42), (-0.33, 0.33)), ((0.0, 0.44), (-0.36, 0.35))
 TOL_M, TOL_DEG, SEP = 0.03, 30.0, 0.08
+CLEAR = 0.10      # m: the other block no nearer than this to the place where one is put down
 
 
 class Stop(Exception):
@@ -165,8 +166,8 @@ def lay(tr, d):
         if len(todo) > 1 and s[todo[1]]['at'] == 'bowl' and s[c]['at'] != 'bowl':
             c = todo[1]
         o = 'orange' if c == 'white' else 'white'
-        if s[o]['at'] == 'table' and math.dist(s[o]['xy'], tr[c][:2]) < SEP and o in todo and s[c]['at'] != 'bowl':
-            c, o = o, c      # the place is taken by the other block: that one first
+        if s[o]['at'] == 'table' and math.dist(s[o]['xy'], tr[c][:2]) < CLEAR and o in todo:
+            c, o = o, c      # the place is taken by the other block: that one first, also when this one comes from the bowl (left out until 17 Dec: both runs lost a block to it)
         tries[c] += 1; log('   %s to %.3f %.3f turned %.0f (go %d)' % (c, *tr[c], tries[c]))
         t = expert(c, tr[c], s[c]['at'], d / ('put%d_%s' % (n, c)))
         if 'cannot be reached, not even low' in t:

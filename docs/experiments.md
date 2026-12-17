@@ -349,18 +349,21 @@ Written up on its own, with the figures, in [`vact-paper-in-sim.md`](vact-paper-
 **Two blocks on the real arm** (E37, 16 and 17 Dec; one white, one orange; the place told is the
 detector's). vACT+ (T14 run 1), trained on one white block at a time, went to the block it was told in
 12 of 12 trials and never moved the other by more than 1 mm; it put the told block in the bowl in 10 of 12.
-The two it lost it closed on 57 and 87 deg off square. Plain ACT with two blocks has not been run on the
-arm: the reset lost the white block before its turn.
+The two it lost it closed on 57 and 87 deg off square. Plain ACT (T10 run 3), told nothing: 4 trials on
+17 Dec, white in the bowl in 3, both blocks pushed about in 1, orange never delivered. With an orange second block
+that is no fair test of its choice: in the sim the colour pulls it to the white one.
+In the sim the ResNet-18 with the coordinate, trained on two blocks (T19), goes by the place told and also
+turns its jaws to the block (15 deg off square; vACT+ 43): trying it on the arm is Daniel's to decide.
 
 **Next.** The sim side of the paper is done as far as this pipeline has a counterpart. What follows
 is the arm, and each step waits for Daniel.
 
 1. The 15 arm trials left of E35, when the block is back on the mat
    (`~/claude-scratch/places_chain_e35b2.sh` on the desktop, ready).
-2. The real arm with two blocks: 12 vACT+ trials done (E37). Left of that plan: vACT+ at layout 6 both
-   ways and, the comparison that matters, plain ACT at the same seven layouts (trials 12 to 21; the
-   white block has to be put back by hand first; `~/claude-scratch/two_blocks_run.sh <tag> --first 14`
-   starts with plain ACT). What the sim said for it:
+2. The real arm with two blocks: 12 vACT+ and 4 plain ACT trials done (E37). Left of that plan: trials
+   12, 13 (vACT+) and 18 to 21 (plain ACT); the orange block has to be put back by hand first. A fair
+   comparison of the choice needs two blocks of one colour, and the runner then has to tell them
+   apart by place. What the sim said for it:
    - vACT+ needs no two-block demonstrations to choose, and the real one-block episodes in its
      training set cost it nothing;
    - the place told has to be right to about 1 cm (the detector's part);
@@ -5188,3 +5191,58 @@ nothing tells it one; the sim's 100 scenes have identical blocks), and places ne
 - At the end: follower parked, torque off, no evaluation left running.
 
 Files (not in git): `outputs/two_block_real/first`, `rest`, `rest2`, `all_trials.csv`, `sim/`.
+
+**Plain ACT with the same two blocks, 17 Dec 07:42 to 07:57** (Daniel put the white block back; T10 run 3,
+told nothing; `two_block_trials.py plain --first 14`). Bench clear, light as the night before, both blocks
+studs up in reach.
+
+| trial | layout | white at; turn; face | orange at; turn; face | result |
+|---|---|---|---|---|
+| 14 | 0 | 0.291, 0.061; 1; studs | 0.207, 0.180; 12; studs | nothing delivered: two closings at the white block on nothing; white pushed 44 mm, orange 84 mm |
+| 15 | 0 | 0.271, 0.057; 3; studs | 0.206, 0.182; 13; studs | white in the bowl at the second try; then out to the orange one, pushed 15 mm |
+| 16 | 1 | 0.257, 0.149; 11; hollow | 0.270, 0.005; -72; studs | white in the bowl at the second try |
+| 17 | 2 | 0.288, 0.084; -56; hollow | 0.311, 0.200; -11; unclear | white in the bowl at the second try |
+
+- All three were let go by the policy (block at rest in the bowl before the last command; film). The
+  jaws at the closings that took the block: 21, 16 and 10 deg off square.
+- It went to the white block first in 4 of 4. Half of the meanings are then right by construction, as in
+  the sim: told "white" it would count 3 of 4, told "orange" 0 of 4.
+- **The orange colour spoils this comparison.** Plain ACT was trained on a white block only. In the sim, the
+  16 real placements of both nights, 3 runs of T10 (48 trials each):
+
+  | colours | first touched: at the white block's places | at the orange block's places | neither | delivered |
+  |---|---|---|---|---|
+  | as on the bench (second block orange) | 42 | 4 | 2 | 15; 1 |
+  | both white | 37 | 5 | 6 | 6; 5 |
+  | colours swapped | 26 | 19 | 3 | 9; 12 |
+
+  Most of its preference at these placements is the place; the colour adds to it. vACT+ is not touched by
+  this: it took the orange block as readily as the white one (5 of 6 each).
+
+**What stopped it, 07:56, trial 18, and the night's second stop: one fault of mine.** The runner checks
+whether the place for a block is taken by the other one, but left that check out for a block coming from
+the bowl. In trial 12 the orange block was put down 66 mm from the white one, in trial 18 the white one
+52 mm from the orange one; the jaws shoved the other block, and the next grasps pushed it out of reach
+(orange now at 0.358, 0.231, 0.43 m from the pan axis). Now the block in the way is moved first in every case,
+and within 100 mm, not 80 (`CLEAR` in `two_block_trials.py`); not yet tried on the arm. Not run: trials
+18 to 21. Follower parked, torque off, nothing left running.
+
+**Does the ResNet-18 turn the jaws when it goes by the coordinate?** Asked by Daniel's "maybe RESNET would be
+better". From the saved sim runs of E36 with one block alone (the A and the B places, 200 trials a run;
+first closing at the block; `outputs/two_block/backbone_turn.py`):
+
+| model | jaws off square, median deg (runs) | over 30 deg | delivered |
+|---|---|---|---|
+| plain ACT, trained on one block (T10) | 14 (14, 17, 14, 12) | 27 % | 73 % |
+| ResNet-18 + coordinate, one block (T16; ignores the coordinate) | 14 (16, 15, 10) | 26 % | 72 % |
+| vACT+, one block (T14) | 40 (39, 42, 37) | 63 % | 46 % |
+| plain ACT, two blocks (T17) | 23 (36, 26, 12) | 42 % | 22 % |
+| **ResNet-18 + coordinate, two blocks (T19)** | **15 (17, 14, 15)** | 30 % | 53 % |
+| vACT+, two blocks (T18) | 43 (43, 43, 41) | 63 % | 43 % |
+
+- T19 is the only model here that both goes by the place told (93 % of its picks, E36) and turns its jaws to the
+  block. With two blocks it still delivers no more than vACT+ (39.5 against 44.4 %), picks the wrong block
+  now and then (25 of 377) and its runs differ widely (47, 73, 71 % picked up right).
+- In the thesis repo's evaluator the block's turn is drawn over the full circle too
+  (`eval_selective_pickup.py`, `randomize`). The paper counts which block is picked up; the jaws' turn was not
+  measured there. Its vACT+ picks up 80 and 72 % and delivers 60 and 54 %.
