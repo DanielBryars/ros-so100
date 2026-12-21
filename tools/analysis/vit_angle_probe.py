@@ -51,16 +51,17 @@ def render(a):
     sim = Sim(); look = Look('bench'); look.apply_model(sim.model); rng = np.random.default_rng(a.seed)
     OUT.mkdir(parents=True, exist_ok=True)
     ims = np.lib.format.open_memmap(OUT / 'probe_images.npy', mode='w+', dtype=np.uint8, shape=(a.n, 480, 640, 3))
+    wr = np.lib.format.open_memmap(OUT / 'probe_wrist.npy', mode='w+', dtype=np.uint8, shape=(a.n, 480, 640, 3))      # for the whole policy (stages)
     lab = np.zeros((a.n, 5), np.float32); t0 = time.time(); n = 0
     while n < a.n:
         x, y, h = rng.uniform(AREA[0], AREA[1]), rng.uniform(AREA[2], AREA[3]), rng.uniform(-math.pi, math.pi)
         sim.reset(np.array(REST), [x, y], h)
         if sim.block_obstructed():
             continue
-        ims[n] = look.render(sim, 'overhead_cam'); u, v = cam.project(np.array([x, y, 0.0096])); lab[n] = (x, y, h, u, v); n += 1
+        ims[n] = look.render(sim, 'overhead_cam'); wr[n] = look.render(sim, 'wrist_cam'); u, v = cam.project(np.array([x, y, 0.0096])); lab[n] = (x, y, h, u, v); n += 1
         if n % 250 == 0:
             print('%d pictures, %.0f ms each' % (n, 1000 * (time.time() - t0) / n), flush=True)
-    ims.flush(); np.save(OUT / 'probe_labels.npy', lab)
+    ims.flush(); wr.flush(); np.save(OUT / 'probe_labels.npy', lab)
     cv2.imwrite(str(OUT / 'probe_examples.png'), np.vstack([np.hstack([ims[i][:, :, ::-1] for i in range(r, r + 3)]) for r in (0, 3)]))
 
 
@@ -181,6 +182,63 @@ def probe(a):
             f.write('"%s",%d,%.2f,%.2f,%.1f,%.2f,%.2f,%g\n' % r)
 
 
+# ---------------------------------------------------------------- stages
+def stages(a):
+    """The same read-out at each stage of the whole policy (both pictures, the rest pose, the coordinate if it takes one):
+    backbone and projection at the block (3 x 3), the transformer encoder's output at the block's overhead tokens, the
+    mean of its overhead tokens, the decoder's output at 5 points of the chunk, and the plan (100 x 6 actions, normalised)."""
+    from act_io import COORD_KEY, coord_obs, load_act, load_metadata
+    ims = np.load(OUT / 'probe_images.npy', mmap_mode='r'); wr = np.load(OUT / 'probe_wrist.npy', mmap_mode='r'); lab = np.load(OUT / 'probe_labels.npy'); n = len(lab)
+    ntr, nva = int(0.6 * n), int(0.2 * n); tr, va, te = slice(0, ntr), slice(ntr, ntr + nva), slice(ntr + nva, n)
+    h = torch.tensor(lab[:, 2], dtype=torch.float64, device=DEV); Ya = torch.stack([torch.cos(2 * h), torch.sin(2 * h)], 1)
+    table = {}
+    for run in a.runs:
+        policy, pre, _ = load_act(ckpt(run), DEV); meta = load_metadata(ckpt(run)); m = policy.model; vit = meta.get('backbone', 'resnet18') != 'resnet18'
+        n1 = 2 + (1 if policy.config.env_state_feature else 0); grid = (14, 14) if vit else (15, 20)
+        cap = {}
+
+        def hook(name):
+            def f(mod, inp, out):
+                cap.setdefault(name, []).append(out['feature_map'] if isinstance(out, dict) else out)
+            return f
+        hs = [m.backbone.register_forward_hook(hook('backbone')), m.encoder_img_feat_input_proj.register_forward_hook(hook('projection')),
+              m.encoder.register_forward_hook(hook('encoder')), m.decoder.register_forward_hook(hook('decoder')), m.action_head.register_forward_hook(hook('plan'))]
+        feats = {}
+        with torch.no_grad():
+            for s in range(0, n, a.batch):
+                e = min(n, s + a.batch); B = e - s; cap.clear()
+                obs = {'observation.state': torch.tensor(REST, dtype=torch.float32).repeat(B, 1), 'task': [''] * B}
+                for key, arr in (('overhead_cam', ims), ('wrist_cam', wr)):
+                    obs['observation.images.' + key] = torch.from_numpy(np.ascontiguousarray(arr[s:e])).permute(0, 3, 1, 2).float().div(255)
+                if policy.config.env_state_feature:
+                    obs[COORD_KEY] = torch.cat([coord_obs(meta, float(x), float(y)) for x, y in lab[s:e, :2]])
+                policy.predict_action_chunk(pre(obs))
+                bb, pj = cap['backbone'][0], cap['projection'][0]          # the first call is the overhead camera
+                if vit:
+                    bb = bb.reshape(B, 14, 14, -1); pj = pj.reshape(B, 14, 14, -1)
+                else:
+                    bb = bb.permute(0, 2, 3, 1); pj = pj.permute(0, 2, 3, 1)
+                enc = cap['encoder'][0].permute(1, 0, 2); ov = enc[:, n1:n1 + grid[0] * grid[1]].reshape(B, grid[0], grid[1], -1)
+                dec = cap['decoder'][0]; dec = dec.permute(1, 0, 2) if dec.shape[1] == B and dec.shape[0] != B else dec
+                plan = cap['plan'][0]
+                for i in range(B):
+                    u, v = lab[s + i, 3:5]; rs, cs = window(u, v, 224) if vit else cell_window(u, v)
+                    for name, t in (('backbone at the block', bb[i, rs, cs]), ('projection at the block', pj[i, rs, cs]), ('encoder out at the block', ov[i, rs, cs]),
+                                    ('encoder out, overhead mean', ov[i].mean((0, 1))), ('decoder out, 5 steps', dec[i, [0, 25, 50, 75, 99]]), ('plan, 100 x 6', plan[i])):
+                        feats.setdefault(name, []).append(t.reshape(-1).double())
+        for hh in hs:
+            hh.remove()
+        for name, f in feats.items():
+            X = torch.stack(f); fa, al = ridge_fit(X[tr], Ya[tr], X[va], Ya[va]); err = ang_err(fa(X[te]), h[te]).cpu().numpy()
+            table.setdefault(name, {})[run] = (np.median(err), (err < 15).mean() * 100, X.shape[1])
+            print('%-5s %-28s %6d dims  heading median %5.1f deg, within 15 deg %4.0f %%' % (run, name, X.shape[1], np.median(err), (err < 15).mean() * 100), flush=True)
+        del policy, feats; torch.cuda.empty_cache()
+    with open(OUT / 'stages.csv', 'w') as f:
+        f.write('stage,' + ','.join('%s_median_deg,%s_within15_pct' % (r, r) for r in a.runs) + '\n')
+        for name, d in table.items():
+            f.write('"%s",' % name + ','.join('%.2f,%.1f' % d[r][:2] for r in a.runs) + '\n')
+
+
 # ---------------------------------------------------------------- sweep
 PLACES = [(0.20, 0.00), (0.25, 0.05), (0.28, 0.12), (0.22, 0.15), (0.27, -0.02), (0.20, 0.09)]
 
@@ -234,9 +292,10 @@ def main():
     sp = ap.add_subparsers(dest='cmd', required=True)
     r = sp.add_parser('render'); r.add_argument('--n', type=int, default=2500); r.add_argument('--seed', type=int, default=0)
     p = sp.add_parser('probe'); p.add_argument('--batch', type=int, default=16)
+    g = sp.add_parser('stages'); g.add_argument('runs', nargs='+'); g.add_argument('--batch', type=int, default=16)
     s = sp.add_parser('sweep'); s.add_argument('runs', nargs='+'); s.add_argument('--step', type=int, default=15); s.add_argument('--tag', default='main')
     a = ap.parse_args()
-    {'render': render, 'probe': probe, 'sweep': sweep}[a.cmd](a)
+    {'render': render, 'probe': probe, 'stages': stages, 'sweep': sweep}[a.cmd](a)
 
 
 if __name__ == '__main__':

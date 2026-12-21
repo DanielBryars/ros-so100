@@ -357,6 +357,12 @@ turns its jaws to the block (15 deg off square; vACT+ 43). **On the arm (21 Dec)
 the bowl in 2 of 12, vACT+ 10 of 12 at the same layouts** (p = 0.003): its jaws came down a median 40 mm
 from the block (vACT+ 17), no squarer (31 deg against 24), and twice nearer the other block.
 
+**Why vACT+ closes off square** (E38, offline). Not the picture size: a linear read-out gets the block's turn
+from the ViT's 224 x 224 patches to 1.7 deg (ImageNet weights) and 5 deg (vACT+'s), the ResNet-18's to 2. In
+the sim vACT+'s jaws do not follow the block (circular correlation 0.12, the ResNet models 0.71). The turn is
+still in vACT+'s transformer-encoder tokens at the block (5 deg) and mostly gone from its decoder and its plan
+(26, 27 deg); the ResNet models carry it into the plan (3 deg). How to bring it through is Daniel's to choose.
+
 **Next.** The sim side of the paper is done as far as this pipeline has a counterpart. What follows
 is the arm, and each step waits for Daniel.
 
@@ -5344,7 +5350,7 @@ joint log through the model's kinematics; block places from the detector):
 # first closings: outputs/two_block_real/first_close.py
 ```
 
-## E38. Does the ViT see the block's turn? What it is given, a linear read-out of its features, and where its jaws point (21 Dec 2026)
+## E38. Does the ViT see the block's turn? It does at 224 x 224; vACT+ loses it between the transformer encoder and the plan (21 Dec 2026)
 
 **Asked.** Daniel, 21 Dec: "lets dig into our hypothesis that the vit resolution is too small, how can we 'see'
 the features we learn?" The hypothesis (E34, E37): vACT+ closes its jaws far off square (sim 40 deg against the
@@ -5394,11 +5400,42 @@ fit, 500 to choose the ridge strength, 500 to score. Chance is 45 deg. The block
   hold at the backbone.
 - Training vACT+ made the turn harder to read (1.7 to 5.2 deg) but did not remove it: 91 % within 15 deg, where
   its jaws close within 15 deg of square in 23 % (the ResNet-18 of plain ACT: 52 %).
-- So the turn is lost after the backbone: in the projection to the model width, the ACT encoder, the decoder,
-  or in what training rewarded. Not measured yet: the same read-out on the encoder's output tokens and on the
-  plan, ResNet against ViT.
+- So the turn is lost after the backbone; where, below.
 - Limits: sim pictures; the read-out is told where the block is (vACT+ is too, by its coordinate); a linear
   read-out of 3 x 3 patches; one trained run of each model.
+
+**Where in the policy the turn is lost** (Daniel: "Yes please", 21 Dec). The same read-out at each stage of the
+whole policy, given both pictures (the wrist picture rendered for the same 2500 scenes), the rest pose and, for the
+models that take one, the block's place: the backbone and the projection to the model width at the block (3 x 3),
+the transformer encoder's output at the block's overhead tokens, the mean of all its overhead tokens, the decoder's
+output at actions 0, 25, 50, 75 and 99, and the plan (100 x 6 actions as the network gives them, normalised).
+T14 against T16 is the clean pair: the same data and the coordinate, only the backbone differs.
+(`docs/figures/e38_angle_by_stage.png`)
+
+| stage: heading error, median (within 15 deg) | ResNet + coordinate (T16) | vACT+ (T14) | plain ACT (T10) | ViT, no coordinate (T15) |
+|---|---|---|---|---|
+| backbone at the block | 1.9 (100 %) | 5.2 (91 %) | 2.0 (100 %) | 4.7 (93 %) |
+| projection at the block | 1.5 (100 %) | 5.5 (91 %) | 1.5 (100 %) | 4.5 (92 %) |
+| encoder out at the block | 1.9 (100 %) | **4.8 (90 %)** | 1.8 (100 %) | 4.6 (93 %) |
+| encoder out, mean of the overhead tokens | 2.3 (100 %) | **28.7 (30 %)** | 3.1 (98 %) | 29.1 (30 %) |
+| decoder out | 2.3 (99 %) | **25.9 (34 %)** | 2.4 (98 %) | 20.6 (41 %) |
+| the plan | 3.3 (96 %) | **27.0 (31 %)** | 3.9 (93 %) | 36.1 (21 %) |
+
+- **The turn reaches the transformer encoder's output in both, and only the ResNet models carry it into the
+  plan.** In the ViT models it stays in the few tokens at the block (4.8 deg there) and is mostly gone from the
+  decoder's output and the plan (26 and 27 deg; chance 45). In the ResNet models it is in the plan (3.3 deg) from
+  the first look, at the rest pose.
+- Averaged over the whole overhead picture, the ResNet models' encoder tokens still give the turn (2.3 deg), the
+  ViT models' do not (29): in the ResNet models it is spread through many tokens, in the ViT models it is local.
+  The decoder reads the encoder by attention from 100 learnt queries; that it does not pick the block's few
+  tokens out in the ViT models is my reading, not measured.
+- The coordinate does not change this: T14 (told the place) loses the turn as T15 (not told) does.
+- Why the ViT keeps it local and the ResNet spreads it is not known. Differences after the backbone: learnt
+  positions for the 196 ViT tokens against lerobot's fixed sine positions for the 300 ResNet cells; the ViT's
+  features themselves (12 layers of attention). Ways to bring the turn to the decoder are changes to the model or
+  the training and so Daniel's to choose; candidates: a token made from the patches at the place told (vACT+
+  knows where the block is), a sharp crop about that place as a further picture, a training loss on the
+  block's turn (the sim knows it).
 
 The planned-jaws sweep (`sweep`: the block turned in 15 deg steps, the policy's first plan) was tried and does
 not serve in the sim: the first plan holds a closing in 3 of 24 scenes for vACT+ and 0 of 24 for plain ACT.
@@ -5407,5 +5444,7 @@ not serve in the sim: the first plan holds a closing in 3 of 24 scenes for vACT+
 # all on this machine, the RTX 5090; outputs/vit_probe/ (git-ignored)
 PYTHONUTF8=1 .venv-train/Scripts/python.exe tools/analysis/vit_angle_probe.py render --n 2500     # 9 ms a picture
 TORCH_HOME=F:/torch_home ... tools/analysis/vit_angle_probe.py probe                              # 1 min; ImageNet weights on F:
+... tools/analysis/vit_angle_probe.py stages T16 T14 T10 T15                                    # 4 min; outputs/vit_probe/stages.csv
+PYTHONUTF8=1 .venv-train/Scripts/python.exe tools/analysis/stages_plot.py                     # the figure
 PYTHONUTF8=1 .venv-train/Scripts/python.exe tools/analysis/jaws_follow_block.py               # where the jaws point, from E36's closings
 ```
