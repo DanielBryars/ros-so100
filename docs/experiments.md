@@ -353,9 +353,9 @@ The two it lost it closed on 57 and 87 deg off square. Plain ACT (T10 run 3), to
 17 Dec, white in the bowl in 3, both blocks pushed about in 1, orange never delivered. With an orange second block
 that is no fair test of its choice: in the sim the colour pulls it to the white one.
 In the sim the ResNet-18 with the coordinate, trained on two blocks (T19), goes by the place told and also
-turns its jaws to the block (15 deg off square; vACT+ 43). On the arm (21 Dec, 4 of its 12 trials): the
-block told every time, the other never moved; white in the bowl 2 of 2, orange 0 of 2 (each missed at the
-first closing). vACT+ had 4 of 4 at the same layouts. Stopped when the orange block fell beside the base.
+turns its jaws to the block (15 deg off square; vACT+ 43). **On the arm (21 Dec) it put the told block in
+the bowl in 2 of 12, vACT+ 10 of 12 at the same layouts** (p = 0.003): its jaws came down a median 40 mm
+from the block (vACT+ 17), no squarer (31 deg against 24), and twice nearer the other block.
 
 **Next.** The sim side of the paper is done as far as this pipeline has a counterpart. What follows
 is the arm, and each step waits for Daniel.
@@ -364,8 +364,7 @@ is the arm, and each step waits for Daniel.
    (`~/claude-scratch/places_chain_e35b2.sh` on the desktop, ready).
 2. The real arm with two blocks: 12 vACT+ and 4 plain ACT trials done (E37). Left of that plan: trials
    12, 13 (vACT+) and 18 to 21 (plain ACT); the orange block has to be put back by hand first.
-   ResNet-18 + coordinate (T19): 4 of 12 done (21 Dec), trials 5 to 12 left
-   (`two_blocks_run_resnet.sh <tag> --first 5`); the orange block is under the parked jaws. A fair
+   ResNet-18 + coordinate (T19): all 12 done (21 Dec), 2 of 12. A fair
    comparison of the choice needs two blocks of one colour, and the runner then has to tell them
    apart by place. What the sim said for it:
    - vACT+ needs no two-block demonstrations to choose, and the real one-block episodes in its
@@ -5251,7 +5250,7 @@ first closing at the block; `outputs/two_block/backbone_turn.py`):
   (`eval_selective_pickup.py`, `randomize`). The paper counts which block is picked up; the jaws' turn was not
   measured there. Its vACT+ picks up 80 and 72 % and delivers 60 and 54 %.
 
-### E37, 17 and 21 Dec: the ResNet-18 with the coordinate (T19) on the real arm, two blocks: white 2 of 2, orange 0 of 2; stopped after 4
+### E37, 17 and 21 Dec: the ResNet-18 with the coordinate (T19) on the real arm, two blocks: 2 of 12 in the bowl (vACT+ 10 of 12); its jaws come down 40 mm from the block
 
 **Asked.** Daniel, 17 Dec: "Okay let's do the test using resnet + coordinate." Checkpoint: T19 run 2
 (`real_sim_twin_turned_two_v0_b8_T19_resnet_coord_s2/final`, step 80,000; the best of its three runs in
@@ -5288,10 +5287,59 @@ then, cables gone. The checkpoint loads on the arm and takes the place told
   reach above it (`hover pose unreachable`), four drops were used up, and the runner went on to set up
   trial 5 (told orange) with it still on its side. Fixed in `two_block_trials.py`: an unreachable block on
   its side, or one still on its side after the drops, now stops the run. Follower parked, torque off, the
-  orange block under its jaws; nothing left running. Trials 5 to 12 not run.
+  orange block under its jaws; nothing left running.
+
+**21 Dec 07:59-08:23, runs `resnet3` (trials 5 to 11) and `resnet4` (11, 12).** Daniel put the orange block
+back. Trial 5's first reset hung at its start for 300 s (the expert's log stops after the scene line; the
+traceback is from the kill) and the second go put the block down. In setting up trial 11 the orange block
+was **not seen** and the run stopped: a glare band across its studs split it into two orange patches, each
+filled on its own, the band left dark (picture `t11/lay4.png`). Fixed in `one_block_cam.py`: patches up to
+about 14 px apart are grouped before the outline is filled. On the 143 saved overhead pictures of E37 (286
+blocks) 274 readings are unchanged, the block is now found in `lay4.png`, and 11 readings of the orange
+block at one place (trials 9 to 11) move by 9 mm: the old one had half the block. So trial 9 (told orange)
+was given a place about 9 mm off. Trials 11 and 12 ran with the fix, bench picture checked first.
+
+| trial | layout | told | white at | orange at | told block | other block |
+|---|---|---|---|---|---|---|
+| 5 | 2 | orange | 0.277, 0.085, -58 | 0.286, 0.198, -16 | moved 4 mm | **moved 24 mm** |
+| 6 | 2 | white | 0.293, 0.068, -57 | 0.288, 0.202, -10 | moved 3 mm | 0 mm |
+| 7 | 3 | white | 0.273, 0.206, 83 | 0.293, 0.094, 48 | moved 12 mm | 0 mm |
+| 8 | 3 | orange | 0.284, 0.203, -67 | 0.293, 0.094, 48 | moved 12 mm | 0 mm |
+| 9 | 4 | orange | 0.295, 0.185, 10 | 0.224, -0.017, 56 (about 9 mm off, above) | moved 8 mm | 0 mm |
+| 10 | 4 | white | 0.295, 0.185, 10 | 0.224, -0.017, 56 | moved 22 mm | 0 mm |
+| 11 | 5 | white | 0.296, 0.191, -81 | 0.209, 0.064, 1 | moved 19 mm | 0 mm |
+| 12 | 5 | orange | 0.295, 0.188, -85 | 0.209, 0.064, 1 | 0 mm | 0 mm |
+
+**All 12: in the bowl 2 (white, trials 2 and 3); vACT+ at the same layouts 10 of 12** (Fisher's exact test
+p = 0.003; 95 % intervals 2 to 48 % and 52 to 98 %). White 2 of 6, orange 0 of 6. In every failed trial the
+jaws shut on air (-0.15) at each closing; they never held a block.
+
+Where the jaws first came to rest closed near the table (`outputs/two_block_real/first_close.py`, the
+joint log through the model's kinematics; block places from the detector):
+
+| | first closing, from the told block's centre (median) | nearer the told block than the other | jaws on a block at that closing | jaws off square (median) | in the bowl |
+|---|---|---|---|---|---|
+| vACT+ (T14 run 1), 16-17 Dec | 17 mm | 12 of 12 | 8 of 12 | 24 deg | 10 of 12 |
+| ResNet-18 + coordinate (T19 run 2), 21 Dec | 40 mm | 9 of 11 (trial 6: no closing below 6 cm) | 2 of 11 | 31 deg | 2 of 12 |
+
+- **The ResNet's aim is off on the real arm**, by 18 to 199 mm (median 40): too far to grip a 32 mm wide
+  block. The jaws' turn is no better than vACT+'s here (31 against 24 deg), though in the sim it was (15
+  against 43, above). Trial 10 is the plainest: the white block almost square (10 deg) at a place vACT+
+  delivered from, and it missed by 38 mm.
+- It went for the other block twice: trial 5 (its first closing 108 mm from the white, 199 from the orange
+  told; the white then moved 24 mm) and trial 12 (57 mm from the white, 97 from the orange told). vACT+:
+  never. In the sim T19 took the wrong block in 25 of 377 picks.
+- Orange 0 of 6, white 2 of 6: with misses on both colours the colour is not the main cause.
+- One checkpoint (T19 run 2), 12 trials, places within 30 mm of vACT+'s. Why the aim is worse on real
+  pictures is not measured; untested ideas: the two-block sim data take a larger share of its training
+  (the real pictures show one white block), so less of what it learned is from real pictures; T10 (plain
+  ACT, ResNet-18, one block) aims well enough on the arm (E30, E35).
 
 ```
-# desktop: ~/claude-scratch/two_blocks_run_resnet.sh resnet2 --hours 1.2
-# results ~/claude-scratch/two_blocks_resnet2_20261221_062108/ (trials.csv, tNN/ films, joints, pictures)
+# desktop: ~/claude-scratch/two_blocks_run_resnet.sh resnet2 --hours 1.2; ... resnet3 --first 5 --hours 1.0;
+#          ... resnet4 --first 11 --hours 0.5
+# results ~/claude-scratch/two_blocks_resnet{2,3,4}_20261221_*/ (trials.csv, tNN/ films, joints, pictures);
+# here outputs/two_block_real/resnet/ (git-ignored: the 12 trial folders and one trials.csv)
 # gripper traces and contact sheets: outputs/two_block_real/sheet.py <trial dir>
+# first closings: outputs/two_block_real/first_close.py
 ```
