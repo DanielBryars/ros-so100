@@ -5343,3 +5343,69 @@ joint log through the model's kinematics; block places from the detector):
 # gripper traces and contact sheets: outputs/two_block_real/sheet.py <trial dir>
 # first closings: outputs/two_block_real/first_close.py
 ```
+
+## E38. Does the ViT see the block's turn? What it is given, a linear read-out of its features, and where its jaws point (21 Dec 2026)
+
+**Asked.** Daniel, 21 Dec: "lets dig into our hypothesis that the vit resolution is too small, how can we 'see'
+the features we learn?" The hypothesis (E34, E37): vACT+ closes its jaws far off square (sim 40 deg against the
+ResNet-18's 14) because the ViT's 224 x 224 picture is too small to show the block's turn. All offline; no arm.
+
+**What it is given** (`docs/figures/e38_vit_input_224.png`, real trial 7 of E37, the one closed 87 deg off). The
+640 x 480 picture squashed to 224 x 224 (x by 0.35, y by 0.47, bilinear) in 16 px patches: the orange block,
+58 x 60 px, becomes about 20 x 28 px over 2 x 2 patches, its outline and turn still plain to the eye. At the
+first look the wrist camera shows the mat only. On the real arm the node looks every 100 actions from the
+first tick: 7 of vACT+'s 12 first closings (E37) came before 3.3 s, so from the plan made at the rest pose,
+where only the overhead picture shows the block. In the sim the first plan holds the closing in 3 of 24
+(the sweep below): there the jaws close after the second look.
+
+**Where the jaws point** (`docs/figures/e38_jaws_follow_block.png`; E36's closed-loop sim runs, one block
+alone, first closing at the block; the block's heading recovered as jaw heading - turn - 90). Circular
+correlation of the doubled angles of the jaws' heading and the square grip: 1 follows the block, 0 ignores it.
+
+| model | first closings | follows the block | off square, median |
+|---|---|---|---|
+| plain ACT, ResNet-18 (T10, four runs) | 779 | 0.71 | 14 deg |
+| ResNet-18 + coordinate, one block (T16) | 581 | 0.74 | 14 deg |
+| ResNet-18 + coordinate, two blocks (T19) | 580 | 0.70 | 15 deg |
+| plain ACT, two blocks (T17) | 433 | 0.21 | 23 deg |
+| **vACT+, one block (T14)** | 543 | **0.12** | 40 deg |
+| **vACT+, two blocks (T18)** | 556 | **0.10** | 43 deg |
+
+- The ResNet models turn the jaws with the block (the points lie along the square-grip line, wrapping at 90).
+  vACT+ holds its jaws between about 90 and 150 deg whatever the block's turn, and delivers when the block
+  happens to lie at 0 to 60 deg. **It does not use the turn.**
+
+**Is the turn in the ViT's features?** A linear read-out (ridge regression) of the block's heading, as
+(cos 2h, sin 2h), from the backbone's outputs about the block: the 3 x 3 patches round its centre at 224 (the
+same mat, 6 x 6 patches, at 448), the 3 x 3 cells of the ResNet-18's last feature map (stride 32). 2500 sim
+pictures (bench look, arm at rest, one white block at a random place and heading in the reset area): 1500 to
+fit, 500 to choose the ridge strength, 500 to score. Chance is 45 deg. The block's place is read as a check.
+
+| backbone (overhead picture) | heading error, median | 90th percentile | within 15 deg | place error, median |
+|---|---|---|---|---|
+| ResNet-18 of plain ACT (T10 run 3) | 2.0 deg | 5.1 | 100 % | 5.5 mm |
+| ViT-B/16 of vACT+ (T14 run 1), 224 | 5.2 deg | 14.5 | 91 % | 3.3 mm |
+| the same, given 448 (positions resampled) | 7.7 deg | 23.2 | 78 % | 2.2 mm |
+| ViT-B/16, ImageNet weights only, 224 | 1.7 deg | 4.8 | 100 % | 3.5 mm |
+| ViT-B/16, ImageNet weights only, 448 | 2.1 deg | 6.0 | 99 % | 1.9 mm |
+
+- **The resolution is not what loses the turn.** At 224 the ImageNet ViT's patches give the block's heading
+  to 1.7 deg, as well as the ResNet-18's features (2.0) and no worse than at 448 (2.1). The hypothesis does not
+  hold at the backbone.
+- Training vACT+ made the turn harder to read (1.7 to 5.2 deg) but did not remove it: 91 % within 15 deg, where
+  its jaws close within 15 deg of square in 23 % (the ResNet-18 of plain ACT: 52 %).
+- So the turn is lost after the backbone: in the projection to the model width, the ACT encoder, the decoder,
+  or in what training rewarded. Not measured yet: the same read-out on the encoder's output tokens and on the
+  plan, ResNet against ViT.
+- Limits: sim pictures; the read-out is told where the block is (vACT+ is too, by its coordinate); a linear
+  read-out of 3 x 3 patches; one trained run of each model.
+
+The planned-jaws sweep (`sweep`: the block turned in 15 deg steps, the policy's first plan) was tried and does
+not serve in the sim: the first plan holds a closing in 3 of 24 scenes for vACT+ and 0 of 24 for plain ACT.
+
+```
+# all on this machine, the RTX 5090; outputs/vit_probe/ (git-ignored)
+PYTHONUTF8=1 .venv-train/Scripts/python.exe tools/analysis/vit_angle_probe.py render --n 2500     # 9 ms a picture
+TORCH_HOME=F:/torch_home ... tools/analysis/vit_angle_probe.py probe                              # 1 min; ImageNet weights on F:
+PYTHONUTF8=1 .venv-train/Scripts/python.exe tools/analysis/jaws_follow_block.py               # where the jaws point, from E36's closings
+```

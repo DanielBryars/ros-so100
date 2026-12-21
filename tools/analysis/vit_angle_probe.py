@@ -1,0 +1,243 @@
+"""Can the backbone see the block's turn? Two offline tests, no arm (docs/experiments.md E38).
+
+render: sim pictures of the bench look (sim_look 'bench') with the arm at its rest pose and one block at a random place
+        in the reset area and a random heading; overhead pictures, labels and the block's pixel in a .npz.
+probe:  a linear read-out (ridge regression, closed form) of the block's heading from a backbone's features at the
+        block: the 3 x 3 patches (ViT at 224) or cells (ResNet-18 layer 4, stride 32) about its centre; at 448 the ViT
+        window covers the same mat (6 x 6 patches). Target (cos 2h, sin 2h): a 2 x 4 block looks the same turned 180 deg.
+        Train on the first part of the pictures, ridge strength chosen on a held-out part, scored on the rest.
+        Median error 45 deg is chance. The block's place (x, y) is read the same way as a check.
+sweep:  the policy's first plan (one look, the whole chunk) with the block at fixed places turned in 15 deg steps;
+        where the planned jaw tip is lowest, how far the jaws are off square to the block (closing_points.measure).
+        A policy that reads the turn keeps that near 0 at every heading; one that does not keeps its jaw heading
+        and its error runs with the block's turn.
+
+  PYTHONUTF8=1 .venv-train/Scripts/python.exe tools/analysis/vit_angle_probe.py render --n 2500
+  ... probe     (all backbones in BACKBONES; ImageNet weights are fetched into TORCH_HOME, set it off C:)
+  ... sweep <run> [<run> ...]
+"""
+import argparse
+import copy
+import math
+import sys
+import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+import torch
+import torch.nn.functional as F
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(REPO / 'tools'), str(REPO / 'tools' / 'training'), str(REPO / 'tools' / 'analysis'), str(REPO / 'ros2_ws/src/so100_expert')]
+OUT = REPO / 'outputs' / 'vit_probe'
+AREA = (0.17, 0.30, -0.05, 0.20)
+REST = [0.0, -1.6, 1.58, 1.2, 1.6, -0.17]
+DEV = 'cuda'
+RUNS = {'T10': 'real_sim_twin_turned_v0_b8_T10_s3', 'T14': 'real_sim_twin_turned_v0_b8_T14_vit_coord_s1', 'T15': 'real_sim_twin_turned_v0_b8_T15_vit_s1',
+        'T16': 'real_sim_twin_turned_v0_b8_T16_resnet_coord_s1', 'T18': 'real_sim_twin_turned_two_v0_b8_T18_vit_coord_s1', 'T19': 'real_sim_twin_turned_two_v0_b8_T19_resnet_coord_s2'}
+
+
+def ckpt(name):
+    return REPO / 'outputs' / 'train' / RUNS.get(name, name) / 'final'
+
+
+# ---------------------------------------------------------------- render
+def render(a):
+    from sim_replay import Sim
+    from sim_look import Look
+    from so100_expert.perception import Camera
+    cam = Camera(str(REPO / 'ros2_ws/src/so100_telemetry/config/overhead_cam_extrinsics.yaml'))
+    sim = Sim(); look = Look('bench'); look.apply_model(sim.model); rng = np.random.default_rng(a.seed)
+    OUT.mkdir(parents=True, exist_ok=True)
+    ims = np.lib.format.open_memmap(OUT / 'probe_images.npy', mode='w+', dtype=np.uint8, shape=(a.n, 480, 640, 3))
+    lab = np.zeros((a.n, 5), np.float32); t0 = time.time(); n = 0
+    while n < a.n:
+        x, y, h = rng.uniform(AREA[0], AREA[1]), rng.uniform(AREA[2], AREA[3]), rng.uniform(-math.pi, math.pi)
+        sim.reset(np.array(REST), [x, y], h)
+        if sim.block_obstructed():
+            continue
+        ims[n] = look.render(sim, 'overhead_cam'); u, v = cam.project(np.array([x, y, 0.0096])); lab[n] = (x, y, h, u, v); n += 1
+        if n % 250 == 0:
+            print('%d pictures, %.0f ms each' % (n, 1000 * (time.time() - t0) / n), flush=True)
+    ims.flush(); np.save(OUT / 'probe_labels.npy', lab)
+    cv2.imwrite(str(OUT / 'probe_examples.png'), np.vstack([np.hstack([ims[i][:, :, ::-1] for i in range(r, r + 3)]) for r in (0, 3)]))
+
+
+# ---------------------------------------------------------------- features
+def vit_at(backbone, size):
+    """A copy of a ViTBackbone taking size x size pictures: the 14 x 14 learnt positions resampled (bicubic)."""
+    b = copy.deepcopy(backbone)
+    if size == 224:
+        return b
+    pos = b.vit.encoder.pos_embedding.data; g = int(math.sqrt(pos.shape[1] - 1)); n = size // 16
+    grid = F.interpolate(pos[:, 1:].reshape(1, g, g, -1).permute(0, 3, 1, 2), size=(n, n), mode='bicubic', align_corners=False)
+    b.vit.encoder.pos_embedding = torch.nn.Parameter(torch.cat([pos[:, :1], grid.permute(0, 2, 3, 1).reshape(1, n * n, -1)], 1))
+    b.vit.image_size = size; b.image_size = size; b.num_patches = n * n
+    return b
+
+
+def window(u, v, size):
+    """(row slice, col slice) of the patch grid: the 3 x 3 patches about the block at 224, the same mat at other sizes"""
+    k = size // 224; r = int(v * 224 / 480) // 16; c = int(u * 224 / 640) // 16
+    r = min(max(r, 1), 12); c = min(max(c, 1), 12)
+    return slice(k * (r - 1), k * (r + 2)), slice(k * (c - 1), k * (c + 2))
+
+
+def cell_window(u, v):
+    r = min(max(int(v) // 32, 1), 13); c = min(max(int(u) // 32, 1), 18)
+    return slice(r - 1, r + 2), slice(c - 1, c + 2)
+
+
+def backbones():
+    """name -> (function: uint8 batch (B, 480, 640, 3) -> list of feature vectors, one per picture, at the block)"""
+    from act_io import load_act
+    out = {}
+
+    def from_policy(run):
+        policy, pre, _ = load_act(ckpt(run), DEV)
+        key = 'observation.images.overhead_cam'
+
+        def norm(x):          # the policy's own picture normalisation (its preprocessor), nothing else of it
+            obs = {key: x, 'observation.state': torch.zeros(x.shape[0], 6, device=x.device), 'task': [''] * x.shape[0]}
+            return pre(obs)[key]
+        return policy, norm
+
+    p, norm = from_policy('T10'); rb = p.model.backbone
+
+    def resnet(x, uv):
+        f = rb(norm(x))['feature_map']           # (B, 512, 15, 20)
+        return [f[i, :, rs, cs].reshape(-1) for i, (rs, cs) in enumerate(cell_window(u, v) for u, v in uv)]
+    out['ResNet-18, plain ACT (T10)'] = resnet
+    p14, norm14 = from_policy('T14')
+    for size in (224, 448):
+        vb = vit_at(p14.model.backbone, size)
+
+        def vit(x, uv, vb=vb, size=size, norm=norm14):
+            t = vb(norm(x)); n = size // 16; t = t.reshape(t.shape[0], n, n, -1)
+            return [t[i, rs, cs].reshape(-1) for i, (rs, cs) in enumerate(window(u, v, size) for u, v in uv)]
+        out['ViT-B/16, vACT+ (T14), %d' % size] = vit
+    try:
+        import torchvision
+        from act_vit import ViTBackbone
+        im = ViTBackbone('vit_b_16', pretrained=True).to(DEV).eval()
+        mean = torch.tensor([0.485, 0.456, 0.406], device=DEV).view(1, 3, 1, 1); std = torch.tensor([0.229, 0.224, 0.225], device=DEV).view(1, 3, 1, 1)
+        for size in (224, 448):
+            vb = vit_at(im, size)
+
+            def vitn(x, uv, vb=vb, size=size):
+                t = vb((x - mean) / std); n = size // 16; t = t.reshape(t.shape[0], n, n, -1)
+                return [t[i, rs, cs].reshape(-1) for i, (rs, cs) in enumerate(window(u, v, size) for u, v in uv)]
+            out['ViT-B/16, ImageNet only, %d' % size] = vitn
+    except Exception as e:      # no download: the trained backbones alone
+        print('ImageNet ViT left out:', repr(e)[:200])
+    return out
+
+
+def ridge_fit(X, Y, Xv, Yv, alphas=10.0 ** np.arange(-3, 6)):
+    """closed-form ridge in the dual (n << d), features standardised on the training part; alpha by held-out error"""
+    mu, sd = X.mean(0), X.std(0) + 1e-6; Xs = (X - mu) / sd; Xvs = (Xv - mu) / sd; ym = Y.mean(0)
+    K = Xs @ Xs.T; best = None
+    for al in alphas:
+        A = torch.linalg.solve(K + al * Xs.shape[1] / 1000 * torch.eye(K.shape[0], device=K.device, dtype=K.dtype), Y - ym)
+        err = ((Xvs @ (Xs.T @ A) + ym - Yv) ** 2).mean().item()
+        if best is None or err < best[0]:
+            best = (err, al, A)
+    W = Xs.T @ best[2]
+    return lambda Z: ((Z - mu) / sd) @ W + ym, best[1]
+
+
+def ang_err(pred, h):
+    """deg, 0..90: predicted (cos 2h, sin 2h) against the heading h"""
+    ph = 0.5 * torch.atan2(pred[:, 1], pred[:, 0])
+    d = torch.remainder(ph - h + math.pi / 2, math.pi) - math.pi / 2
+    return d.abs() * 180 / math.pi
+
+
+def probe(a):
+    ims = np.load(OUT / 'probe_images.npy', mmap_mode='r'); lab = np.load(OUT / 'probe_labels.npy'); n = len(lab)
+    ntr, nva = int(0.6 * n), int(0.2 * n)
+    h = torch.tensor(lab[:, 2], dtype=torch.float64, device=DEV)
+    Ya = torch.stack([torch.cos(2 * h), torch.sin(2 * h)], 1); Yp = torch.tensor(lab[:, :2], dtype=torch.float64, device=DEV)
+    rows = []
+    for name, fn in backbones().items():
+        t0 = time.time(); feats = []
+        with torch.no_grad():
+            for s in range(0, n, a.batch):
+                x = torch.from_numpy(np.ascontiguousarray(ims[s:s + a.batch])).to(DEV).permute(0, 3, 1, 2).float().div(255)
+                feats += [f.double() for f in fn(x, lab[s:s + a.batch, 3:5])]
+        X = torch.stack(feats); tr, va, te = slice(0, ntr), slice(ntr, ntr + nva), slice(ntr + nva, n)
+        fa, al = ridge_fit(X[tr], Ya[tr], X[va], Ya[va]); e = ang_err(fa(X[te]), h[te]).cpu().numpy()
+        fp, _ = ridge_fit(X[tr], Yp[tr], X[va], Yp[va]); pe = 1000 * (fp(X[te]) - Yp[te]).norm(dim=1).cpu().numpy()
+        etr = ang_err(fa(X[tr]), h[tr]).cpu().numpy()
+        rows.append((name, X.shape[1], np.median(e), np.percentile(e, 90), (e < 15).mean() * 100, np.median(etr), np.median(pe), al))
+        print('%-34s %6d dims  heading: median %5.1f deg, 90th %5.1f, within 15 deg %4.0f %% (training part %4.1f)  place: median %4.1f mm  (alpha %g, %.0f s)'
+              % (*rows[-1], time.time() - t0), flush=True)
+        np.save(OUT / ('probe_err_%s.npy' % name.split(',')[0].replace('/', '').replace(' ', '') + name.split(',')[-1].strip().replace(' ', '_').replace('(', '').replace(')', '')), e)
+        del X, feats; torch.cuda.empty_cache()
+    with open(OUT / 'probe_results.csv', 'w') as f:
+        f.write('backbone,dims,median_deg,p90_deg,within15_pct,train_median_deg,place_median_mm,alpha\n')
+        for r in rows:
+            f.write('"%s",%d,%.2f,%.2f,%.1f,%.2f,%.2f,%g\n' % r)
+
+
+# ---------------------------------------------------------------- sweep
+PLACES = [(0.20, 0.00), (0.25, 0.05), (0.28, 0.12), (0.22, 0.15), (0.27, -0.02), (0.20, 0.09)]
+
+
+def sweep(a):
+    from sim_replay import Sim
+    from sim_look import Look
+    from act_io import COORD_KEY, coord_obs, load_act, load_metadata
+    import closing_points as C
+    sim = Sim(); look = Look('bench'); look.apply_model(sim.model); scenes = []
+    for x, y in PLACES:
+        for d in range(0, 180, a.step):
+            sim.reset(np.array(REST), [x, y], math.radians(d))
+            if not sim.block_obstructed():
+                scenes.append((x, y, d, {c: look.render(sim, c) for c in ('overhead_cam', 'wrist_cam')}))
+    print('%d scenes' % len(scenes), flush=True); OUT.mkdir(parents=True, exist_ok=True); rows = []
+    for run in a.runs:
+        policy, pre, post = load_act(ckpt(run), DEV, {'n_action_steps': 100}); meta = load_metadata(ckpt(run))
+        cams = [c for c in ('overhead_cam', 'wrist_cam') if c in (meta.get('cameras') or ('overhead_cam', 'wrist_cam'))]
+        for x, y, d, im in scenes:
+            obs = {'observation.state': torch.tensor(REST, dtype=torch.float32).unsqueeze(0), 'task': ['']}
+            for c in cams:
+                obs['observation.images.' + c] = torch.from_numpy(im[c]).permute(2, 0, 1).float().div(255.0).unsqueeze(0)
+            co = coord_obs(meta, x, y)
+            if co is not None:
+                obs[COORD_KEY] = co
+            policy.reset(); q = []
+            with torch.no_grad():
+                for _ in range(100):
+                    q.append(post(policy.select_action(pre(obs))).squeeze(0).float().cpu().numpy().astype(np.float64))
+            q = np.array(q); g = q[:, 5]; k = int(np.argmax(g)); j = None
+            for i in range(k, len(g)):          # the planned closing: the gripper command 0.4 rad down from its widest
+                if g[i] < g[k] - 0.4:
+                    j = i; break
+            if j is None:
+                rows.append((run, x, y, d, -1, '', '', '', '', '')); continue
+            C.kin.set(q[j]); z = C.kin.point()[2]; m = C.measure(q[j], np.array([x, y]), math.radians(d))
+            rows.append((run, x, y, d, j, round(1000 * z, 1), m['jaw_heading_deg'], m['turn_deg'], m['side_mm'], round(1000 * math.hypot(m['tip_x'] - x, m['tip_y'] - y), 1)))
+        r = [w for w in rows if w[0] == run]; c = [w for w in r if w[4] >= 0]
+        print('%-6s a closing in the first plan in %d of %d; there off square median %.0f deg; tip from the block median %.0f mm; tick median %.0f'
+              % (run, len(c), len(r), np.median([abs(w[7]) for w in c]) if c else float('nan'), np.median([w[9] for w in c]) if c else float('nan'), np.median([w[4] for w in c]) if c else float('nan')), flush=True)
+        del policy; torch.cuda.empty_cache()
+    with open(OUT / ('sweep_%s.csv' % a.tag), 'w') as f:
+        f.write('run,x,y,heading_deg,tick,tip_z_mm,jaw_heading_deg,turn_deg,side_mm,tip_to_block_mm\n')
+        for w in rows:
+            f.write(','.join(str(v) for v in w) + '\n')
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sp = ap.add_subparsers(dest='cmd', required=True)
+    r = sp.add_parser('render'); r.add_argument('--n', type=int, default=2500); r.add_argument('--seed', type=int, default=0)
+    p = sp.add_parser('probe'); p.add_argument('--batch', type=int, default=16)
+    s = sp.add_parser('sweep'); s.add_argument('runs', nargs='+'); s.add_argument('--step', type=int, default=15); s.add_argument('--tag', default='main')
+    a = ap.parse_args()
+    {'render': render, 'probe': probe, 'sweep': sweep}[a.cmd](a)
+
+
+if __name__ == '__main__':
+    main()
