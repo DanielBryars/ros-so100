@@ -146,7 +146,11 @@ def lay(tr, d):
         if side and drops < 4 and 'bowl' not in [r['at'] for r in s.values()]:
             drops += 1; log('   %s lies on its side: into the bowl to turn it (drop %d)' % (side[0], drops))
             t = expert(side[0], None, 'table', d / ('drop%d_%s' % (drops, side[0])), drop=True); tries[side[0]] = 0
+            if 'unreachable' in t or 'cannot be reached' in t:
+                raise Stop('the %s block lies on its side out of reach' % side[0])      # 21 Dec: a block dropped beside the base; the drops ran out and the next trial was set up with it still on its side
             continue
+        if side:
+            raise Stop('the %s block still lies on its side after %d drops' % (side[0], drops))
         todo = []
         for c in ('white', 'orange'):
             r = s[c]

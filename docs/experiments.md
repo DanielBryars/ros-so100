@@ -10,7 +10,7 @@ Conventions: datasets are LeRobot v3 under `~/.cache/huggingface/lerobot/danbhf/
 `outputs/train/<run>/` next to the repo that trained them; every checkpoint carries
 `training_metadata.json` (dataset, cameras, units, commit, command).
 
-## Where we are and what comes next (17 Dec 2026)
+## Where we are and what comes next (21 Dec 2026)
 
 This section is rewritten as the work moves on; the entries below it are the record.
 
@@ -353,7 +353,9 @@ The two it lost it closed on 57 and 87 deg off square. Plain ACT (T10 run 3), to
 17 Dec, white in the bowl in 3, both blocks pushed about in 1, orange never delivered. With an orange second block
 that is no fair test of its choice: in the sim the colour pulls it to the white one.
 In the sim the ResNet-18 with the coordinate, trained on two blocks (T19), goes by the place told and also
-turns its jaws to the block (15 deg off square; vACT+ 43): trying it on the arm is Daniel's to decide.
+turns its jaws to the block (15 deg off square; vACT+ 43). On the arm (21 Dec, 4 of its 12 trials): the
+block told every time, the other never moved; white in the bowl 2 of 2, orange 0 of 2 (each missed at the
+first closing). vACT+ had 4 of 4 at the same layouts. Stopped when the orange block fell beside the base.
 
 **Next.** The sim side of the paper is done as far as this pipeline has a counterpart. What follows
 is the arm, and each step waits for Daniel.
@@ -361,7 +363,9 @@ is the arm, and each step waits for Daniel.
 1. The 15 arm trials left of E35, when the block is back on the mat
    (`~/claude-scratch/places_chain_e35b2.sh` on the desktop, ready).
 2. The real arm with two blocks: 12 vACT+ and 4 plain ACT trials done (E37). Left of that plan: trials
-   12, 13 (vACT+) and 18 to 21 (plain ACT); the orange block has to be put back by hand first. A fair
+   12, 13 (vACT+) and 18 to 21 (plain ACT); the orange block has to be put back by hand first.
+   ResNet-18 + coordinate (T19): 4 of 12 done (21 Dec), trials 5 to 12 left
+   (`two_blocks_run_resnet.sh <tag> --first 5`); the orange block is under the parked jaws. A fair
    comparison of the choice needs two blocks of one colour, and the runner then has to tell them
    apart by place. What the sim said for it:
    - vACT+ needs no two-block demonstrations to choose, and the real one-block episodes in its
@@ -5246,3 +5250,48 @@ first closing at the block; `outputs/two_block/backbone_turn.py`):
 - In the thesis repo's evaluator the block's turn is drawn over the full circle too
   (`eval_selective_pickup.py`, `randomize`). The paper counts which block is picked up; the jaws' turn was not
   measured there. Its vACT+ picks up 80 and 72 % and delivers 60 and 54 %.
+
+### E37, 17 and 21 Dec: the ResNet-18 with the coordinate (T19) on the real arm, two blocks: white 2 of 2, orange 0 of 2; stopped after 4
+
+**Asked.** Daniel, 17 Dec: "Okay let's do the test using resnet + coordinate." Checkpoint: T19 run 2
+(`real_sim_twin_turned_two_v0_b8_T19_resnet_coord_s2/final`, step 80,000; the best of its three runs in
+the sim), SHA-256 8ab9dbdb... on both machines. Plan: the 12 trials vACT+ had, same layouts and order
+(`~/claude-scratch/plan_e37_resnet.json`, wrapper `two_blocks_run_resnet.sh`).
+
+**17 Dec 13:30, first start: no trial.** Laying out, the expert's wrist look put its aim about 19 mm off
+(the orange block's end wall too dark), the block slipped in the lift and came down under the bowl's
+near-left rim, out of reach. Left until Daniel was back. 17 Dec 14:14: the orange block still under the
+rim; two cables newly on the mat (one by the bowl, one near the round fitting bottom right). Daniel took
+them off and put the block back.
+
+**21 Dec 06:21-06:32, run `resnet2`.** The desktop had been restarted (Daniel); the arm driver and the
+cameras started again with `start_dual_arm.sh 1.5` and `start_cameras.sh` (overhead 41.6 Hz in the first
+6 s, 29.8 Hz over 15 s; wrist 30.1). Bench picture against the one before trial 8 of 17 Dec: the mat as
+then, cables gone. The checkpoint loads on the arm and takes the place told
+(`coordinate token: block at 0.173, 0.171 m -> [-0.544, 0.518]`).
+
+| trial | layout | told | white at (x, y m, deg) | orange at | told block | other block | gripper |
+|---|---|---|---|---|---|---|---|
+| 1 | 0 | orange | 0.292, 0.056, 1 | 0.173, 0.171, 7 | moved 75 mm | 0 mm | first closing on air beside it; to the bowl empty; second closing caught it badly, pushed it away |
+| 2 | 0 | white | 0.292, 0.056, 1 | 0.210, 0.181, 11 | **bowl** | 0 mm | closed on it (0.12) first time, let go over the bowl at 6.3 s |
+| 3 | 1 | white | 0.264, 0.157, 5 | 0.266, 0.015, -72 | **bowl** | 0 mm | the same: first closing, let go at 6.3 s |
+| 4 | 1 | orange | 0.276, 0.161, 7 | 0.266, 0.015, -72 | moved 112 mm | 0 mm | first closing on air; to the bowl empty; then half a grip (0.64), the block left on its side at 0.159, -0.018, beside the base |
+
+- It went to the block told in 4 of 4 and never moved the other. White in the bowl 2 of 2, each at the
+  first closing; orange 0 of 2, each missed at the first closing (jaws shut to -0.15, nothing between).
+- vACT+ at the same two layouts: 4 of 4 in the bowl (orange at layout 0 on 16 Dec, the rest trials 1 to 3
+  of 17 Dec). The places differ from vACT+'s by up to 21 mm (orange, trial 1) and 30 mm (white, trial 3,
+  0.264 against 0.297): the reset counts a block within 30 mm and 30 deg of its place as there (`TOL_M`).
+- Four trials. The colour split is what plain ACT showed (E37, 17 Dec: white 3 of 4, orange 0), and
+  T19's real training pictures have the white block only; whether it is the colour or chance is open.
+- **Stopped by me at 06:31.** The orange block lay on its side beside the base: the expert could not
+  reach above it (`hover pose unreachable`), four drops were used up, and the runner went on to set up
+  trial 5 (told orange) with it still on its side. Fixed in `two_block_trials.py`: an unreachable block on
+  its side, or one still on its side after the drops, now stops the run. Follower parked, torque off, the
+  orange block under its jaws; nothing left running. Trials 5 to 12 not run.
+
+```
+# desktop: ~/claude-scratch/two_blocks_run_resnet.sh resnet2 --hours 1.2
+# results ~/claude-scratch/two_blocks_resnet2_20261221_062108/ (trials.csv, tNN/ films, joints, pictures)
+# gripper traces and contact sheets: outputs/two_block_real/sheet.py <trial dir>
+```
