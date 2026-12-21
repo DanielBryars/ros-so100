@@ -361,7 +361,10 @@ from the block (vACT+ 17), no squarer (31 deg against 24), and twice nearer the 
 from the ViT's 224 x 224 patches to 1.7 deg (ImageNet weights) and 5 deg (vACT+'s), the ResNet-18's to 2. In
 the sim vACT+'s jaws do not follow the block (circular correlation 0.12, the ResNet models 0.71). The turn is
 still in vACT+'s transformer-encoder tokens at the block (5 deg) and mostly gone from its decoder and its plan
-(26, 27 deg); the ResNet models carry it into the plan (3 deg). How to bring it through is Daniel's to choose.
+(26, 27 deg); the ResNet models carry it into the plan (3 deg). The ViT's own output has the turn in most of its
+tokens; vACT+'s transformer encoder leaves it in the block's own token only, plain ACT's spreads it to every token,
+and in both the decoder spreads its attention evenly (61 % on the wrist picture) and does not seek the block. How
+to bring it through is Daniel's to choose.
 
 **Next.** The sim side of the paper is done as far as this pipeline has a counterpart. What follows
 is the arm, and each step waits for Daniel.
@@ -5447,4 +5450,37 @@ TORCH_HOME=F:/torch_home ... tools/analysis/vit_angle_probe.py probe            
 ... tools/analysis/vit_angle_probe.py stages T16 T14 T10 T15                                    # 4 min; outputs/vit_probe/stages.csv
 PYTHONUTF8=1 .venv-train/Scripts/python.exe tools/analysis/stages_plot.py                     # the figure
 PYTHONUTF8=1 .venv-train/Scripts/python.exe tools/analysis/jaws_follow_block.py               # where the jaws point, from E36's closings
+```
+
+**Which tokens carry the turn, and where the decoder looks** (21 Dec, for the explainer Daniel asked for:
+https://claude.ai/artifact/UozFUzTjSQz5JW9i1s7ioq, source `docs/e38_explainer.html`). The read-out from one
+token at a time, at each offset from the block's token (ViT within 6 tokens, ResNet within 8), at the backbone's
+output and at the transformer encoder's output; and the decoder's attention (its one layer, each of its 8 heads)
+over the encoder's tokens. T14 (vACT+) against T10 (plain ACT), the same 2500 pictures and split.
+(`docs/figures/e38_token_maps.png`, `docs/figures/e38_decoder_attention.png`)
+
+| | vACT+ (T14) | plain ACT (T10) |
+|---|---|---|
+| backbone output: tokens giving the turn to within 15 deg | **136 of 165** | 84 of 254 (those near the block) |
+| backbone output: the block's own token | 4.0 deg | 2.5 deg |
+| encoder output: tokens within 15 deg | **1 of 165** (the block's own, 6.9 deg) | **254 of 254** (block's own 2.9) |
+| decoder attention: wrist picture / overhead / latent, joints, coordinate | 61 % / 39 % / 0.4 % | 61 % / 39 % / 0.2 % |
+| decoder attention on the block's 3 x 3 tokens (even spread over the overhead share) | 1.9 % (1.8 %) | 1.2 % (1.2 %) |
+| the most any one head gives the block over its even spread | x 1.19 | x 1.14 |
+
+- **Correction to the bullet above:** the ViT does not keep the turn local. Its own output carries it in most
+  tokens, far from the block too (12 layers of attention). ACT's transformer encoder is what confines it: after
+  the encoder only the block's own token gives it. In plain ACT the same encoder does the opposite: from 84 tokens
+  near the block to every token. Why the encoder learnt these opposite things is not known.
+- **The decoder does not look for the block in either model.** Each head spreads its attention about evenly over
+  the overhead picture; 61 % goes to the wrist picture, which at the first look shows no block; the coordinate
+  token gets about 0.1 %. Plain ACT gets the turn into the plan because every token it averages carries it; in
+  vACT+ the one token that does is one of about 390.
+- So a fix has to put the turn where an evenly-spread decoder gets it: the block's pooled features added to every
+  decoder query (one more token would be averaged away like the coordinate token), fewer ACT encoder layers or a
+  skip round them on the ViT, or a loss on the turn. Daniel's to choose.
+
+```
+... tools/analysis/vit_angle_probe.py maps T14 T10 --example 2305      # 1.5 min; outputs/vit_probe/maps_<run>.npz
+PYTHONUTF8=1 .venv-train/Scripts/python.exe tools/analysis/maps_plot.py  # the two figures
 ```

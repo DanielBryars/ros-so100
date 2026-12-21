@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Where vACT+ loses the block's turn</title>
+<meta name="claude:search" content="An illustrated explainer of where a robot-arm policy loses the angle of a block it must pick up. A diagram of the ACT architecture with callouts at each stage, maps of which picture tokens can tell the angle, the decoder's attention over the camera picture, and a chart of the angle read out at each stage, comparing a vision-transformer model with plain ACT on a ResNet.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1217);--ink:light-dark(#10131a,#e8eaf0);--ink2:light-dark(#5b6170,#a3a9b8);--rule:light-dark(#dfe2e8,#2a2f3a);--car:light-dark(#c1121f,#ff5a66);--pru:light-dark(#0b4f8a,#6fb0ee);--wash:light-dark(#f4f6f9,#161a22);--plate:#ffffff}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Literata,Georgia,serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:28px 20px 60px}
+h1{font-size:clamp(32px,4.6vw,50px);line-height:1.05;font-weight:600;margin:0 0 14px;max-width:20ch}
+h2{font-size:clamp(24px,2.8vw,32px);line-height:1.1;font-weight:600;margin:0 0 10px}
+p{margin:0 0 12px;max-width:68ch}
+.dek{font-size:19px;color:var(--ink2);max-width:62ch}
+.car{color:var(--car)}.pru{color:var(--pru)}
+b{font-weight:600}
+section{border-top:1px solid var(--rule);padding:34px 0 10px;margin-top:30px}
+.plate{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:28px;align-items:start}
+@media(max-width:860px){.plate{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure img{width:100%;height:auto;display:block;background:var(--plate);border-radius:4px}
+figcaption{font-size:14px;color:var(--ink2);margin-top:8px;line-height:1.45}
+svg{max-width:100%;height:auto;display:block}
+.note{list-style:none;padding:0;margin:0}
+.note li{display:grid;grid-template-columns:30px minmax(0,1fr);gap:8px;margin:0 0 14px;font-size:16px}
+.num{width:26px;height:26px;border-radius:50%;border:1.5px solid currentColor;display:grid;place-items:center;font-size:13px;font-weight:600}
+.lost .num{background:var(--car);border-color:var(--car);color:#fff}
+.vals{font-size:15px;display:block}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:15px;margin:6px 0 16px}
+.key span::before{content:"";display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px;background:currentColor}
+.key .d::before{background:repeating-linear-gradient(90deg,currentColor 0 5px,transparent 5px 8px)}
+.fix{display:grid;gap:12px;margin:14px 0}
+.fix div{display:grid;grid-template-columns:minmax(0,14em) minmax(0,1fr);gap:14px;padding:12px 0;border-top:1px solid var(--rule)}
+@media(max-width:600px){.fix div{grid-template-columns:minmax(0,1fr);gap:2px}}
+.fix b{font-size:17px}
+.small{font-size:14px;color:var(--ink2)}
+.chart text{font:13px Literata,Georgia,serif;fill:var(--ink2)}
+.chart .lab{font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>vACT+ sees the block's turn, then loses it before the plan</h1>
+<p class="dek">The ViT's output carries the block's angle in most of its tokens. ACT's transformer encoder then leaves it in only the block's own token, and the decoder, which spreads its attention evenly, never picks it up. So vACT+'s planned jaws ignore the angle. In plain ACT the same encoder copies the angle into every token, and it reaches the plan.</p>
+
+<div class="plate" style="margin-top:22px">
+<figure>
+<svg viewBox="0 0 600 860" role="img" aria-label="The ACT architecture from camera pictures to the 100-action plan, with six read-out points. The block's turn is present at points 1 to 3 in both models and lost at points 4 to 6 in vACT+ only.">
+<defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+</defs>
+<g fill="none" stroke="currentColor" stroke-width="1.3" style="color:var(--ink)">
+<!-- cameras -->
+<rect x="70" y="16" width="200" height="72" rx="4"/>
+<rect x="320" y="16" width="200" height="72" rx="4"/>
+<!-- backbone -->
+<rect x="70" y="128" width="450" height="76" rx="6"/>
+<!-- projection -->
+<rect x="70" y="236" width="450" height="34" rx="6"/>
+<!-- encoder -->
+<rect x="70" y="350" width="450" height="58" rx="6"/>
+<!-- decoder -->
+<rect x="70" y="560" width="450" height="76" rx="6"/>
+<!-- head -->
+<rect x="70" y="668" width="450" height="34" rx="6"/>
+<line x1="170" y1="88" x2="170" y2="126" marker-end="url(#ar)"/>
+<line x1="420" y1="88" x2="420" y2="126" marker-end="url(#ar)"/>
+<line x1="295" y1="204" x2="295" y2="234" marker-end="url(#ar)"/>
+<line x1="295" y1="270" x2="295" y2="296" marker-end="url(#ar)"/>
+<line x1="295" y1="322" x2="295" y2="348" marker-end="url(#ar)"/>
+<line x1="295" y1="408" x2="295" y2="436" marker-end="url(#ar)"/>
+<line x1="295" y1="636" x2="295" y2="666" marker-end="url(#ar)"/>
+<line x1="295" y1="702" x2="295" y2="736" marker-end="url(#ar)"/>
+</g>
+<!-- camera pictures, schematic -->
+<g style="color:var(--ink)">
+<rect x="80" y="24" width="180" height="56" fill="var(--wash)"/>
+<rect x="183" y="45" width="22" height="11" fill="#f08a24" transform="rotate(-35 194 50)"/>
+<circle cx="130" cy="56" r="15" fill="none" stroke="#3a8fc4" stroke-width="2"/>
+<rect x="330" y="24" width="180" height="56" fill="#1d2418"/>
+<path d="M390 80 L405 55 L415 80 M440 80 L430 55 L420 80" stroke="#4caf50" stroke-width="3" fill="none"/>
+</g>
+<g font-size="13" fill="currentColor" style="color:var(--ink)" font-family="Literata,Georgia,serif">
+<text x="170" y="12" text-anchor="middle">overhead camera, 640 × 480</text>
+<text x="420" y="12" text-anchor="middle">wrist camera, 640 × 480</text>
+<text x="295" y="150" text-anchor="middle" font-weight="600" font-size="14">Backbone (one per picture, shared)</text>
+<text x="295" y="172" text-anchor="middle" class="car" style="fill:var(--car)">vACT+: ViT-B/16 on a 224 × 224 squash → 14 × 14 = 196 tokens</text>
+<text x="295" y="192" text-anchor="middle" style="fill:var(--pru)">plain ACT: ResNet-18 → 15 × 20 = 300 cells</text>
+<text x="295" y="258" text-anchor="middle">projection: each token to 512 numbers</text>
+<text x="295" y="374" text-anchor="middle" font-weight="600" font-size="14">Transformer encoder, 4 layers</text>
+<text x="295" y="394" text-anchor="middle">every token can look at every other token</text>
+<text x="295" y="582" text-anchor="middle" font-weight="600" font-size="14">Decoder, 1 layer: 100 action queries</text>
+<text x="295" y="602" text-anchor="middle">each query mixes the encoder tokens it attends to</text>
+<text x="295" y="622" text-anchor="middle">(cross-attention), one query per planned action</text>
+<text x="295" y="690" text-anchor="middle">action head: 512 → 6 joint targets</text>
+<text x="295" y="800" text-anchor="middle">the plan: 100 actions × 6 joints = 3.3 s, followed blind</text>
+</g>
+<!-- token rows -->
+<g id="row1"></g>
+<g id="row2"></g>
+<!-- cross-attention fan -->
+<g stroke="var(--ink2)" stroke-width="1" fill="none" opacity=".7">
+<path d="M150 470 C150 510 230 520 260 556"/><path d="M230 470 C230 510 270 520 285 556"/><path d="M330 470 C330 510 310 520 305 556"/><path d="M440 470 C440 510 350 520 330 556"/>
+</g>
+<text x="300" y="528" font-size="12" fill="var(--ink2)" font-family="Literata,Georgia,serif" text-anchor="middle" dx="130">attends</text>
+<!-- plan strip -->
+<g id="plan"></g>
+<!-- where it is lost -->
+<rect x="20" y="338" width="560" height="322" rx="8" fill="none" stroke="var(--car)" stroke-width="1.6" stroke-dasharray="6 5"/>
+<text x="574" y="652" text-anchor="end" font-size="13" fill="var(--car)" font-family="Literata,Georgia,serif" font-weight="600">vACT+ loses the turn here</text>
+<!-- read-out markers -->
+<g font-size="12" font-weight="600" font-family="Literata,Georgia,serif" text-anchor="middle" id="marks"></g>
+</svg>
+<figcaption>ACT from camera to plan. The numbered points are where we read the block's angle out (right). Both models carry it to point 3, in the block's own tokens. vACT+ loses it in the encoder's other tokens (4) and so in the decoder and the plan.</figcaption>
+</figure>
+
+<div>
+<p class="small" style="margin-bottom:14px">Median error of a straight-line read-out of the block's angle at each point, on 500 sim pictures it never trained on. 45° is guessing. <span class="car">vACT+ (T14)</span>, <span class="pru">plain ACT (T10)</span>.</p>
+<ol class="note" id="notes"></ol>
+</div>
+</div>
+
+<section>
+<h2>How the angle is "read"</h2>
+<p>We rendered 2,500 sim pictures of the bench with the arm folded at rest and one block at a random place and angle. At each point in the model we took the numbers there and fitted the simplest possible decoder, a weighted sum (ridge regression), to give the block's angle. If a weighted sum can recover it on pictures it never saw, the angle is plainly there for the next layer to use. If it can't, the angle is either gone or tangled beyond easy reach.</p>
+<p>A 2 × 4 block looks the same turned 180°, so the target is the doubled angle and errors run from 0° to 90°. Guessing gives a median of 45°. In the next figure the read-out uses one token at a time, at each place around the block, to show where in the picture the angle is held.</p>
+</section>
+
+<section>
+<h2>Which tokens know the angle</h2>
+<div class="plate">
+<figure><img src="e38_token_maps.png" alt="Four views of one held-out sim picture with a token grid over it. For vACT+ only the tokens at the block are blue (can read the angle), before and after the encoder. For plain ACT a wide area around the block is blue."><figcaption>One held-out picture. Blue fill: how well that one token alone gives the angle (median over 500 pictures, dark = within a few degrees, clear = guessing). Black sticks: that token's guess for this picture. Red stick: the true angle.</figcaption></figure>
+<div id="mapsText"></div>
+</div>
+</section>
+
+<section>
+<h2>Where the decoder looks</h2>
+<div class="plate">
+<figure><img src="e38_decoder_attention.png" alt="The same picture with the decoder's attention shown in red, for vACT+ and plain ACT. The dashed circle marks the block."><figcaption>Red: the share of the decoder's attention on each overhead token, averaged over its 100 queries and 8 heads, same picture. Dashed circle: the block.</figcaption></figure>
+<div id="attText"></div>
+</div>
+</section>
+
+<section>
+<h2>The angle at every stage, four models</h2>
+<p>The same read-out at each numbered point, for all four sim-trained policies. The ResNet models keep the angle to the plan. Both ViT models lose it after the encoder, with or without the coordinate.</p>
+<div class="key"><span class="pru">plain ACT, ResNet-18 (T10)</span><span class="pru d">ResNet-18 + coordinate (T16)</span><span class="car">vACT+, ViT + coordinate (T14)</span><span class="car d">ViT, no coordinate (T15)</span></div>
+<svg class="chart" id="stage" viewBox="0 0 900 380" role="img" aria-label="Line chart: median angle error at six stages. ResNet models stay under 4 degrees throughout; ViT models are about 5 degrees up to the encoder at the block, then 21 to 36 degrees from the whole-picture encoder output onward."></svg>
+<p class="small">Hover a point for its value. Readings 1 to 3 use the 3 × 3 tokens at the block. Reading 4 uses the mean over all overhead tokens. Reading 5 uses the decoder's output at 5 of its 100 steps. Reading 6 uses the whole plan.</p>
+</section>
+
+<section>
+<h2>What it suggests</h2>
+<p><b>A bigger ViT picture would not help.</b> The angle is already in the ViT's tokens at 224 × 224. The plain ImageNet ViT reads it to 1.7°, and the 448 version is no better.</p>
+<p><b>Where it goes:</b> the ViT hands ACT's encoder an angle that is readable almost everywhere. vACT+'s encoder leaves it in only the block's own token, and the decoder averages over about 390 tokens without looking for the block. Plain ACT gets the angle into the plan because its encoder copies the angle into every token, not because its decoder looks at the block. vACT+ is told where the block is, but the decoder gives the coordinate token almost no attention (0.1 %), and nothing in the model uses the coordinate to point the decoder at the block.</p>
+<p>Possible changes. These are design choices for Daniel:</p>
+<div class="fix">
+<div><b>The block's features to every query</b><span>Pool the tokens at the told coordinate and add them to each decoder query, or give them as one extra token. Adding them to every query means the decoder can't miss them; an extra token is one more among about 390, which today's decoder would average away. This is closest to the paper's idea.</span></div>
+<div><b>Less ACT encoder on the ViT</b><span>The angle is readable almost everywhere in the ViT's own output, before ACT's encoder. Fewer encoder layers, or a skip connection around them, would keep it there.</span></div>
+<div><b>A sharp crop</b><span>Add a full-resolution crop around the coordinate as a third picture. The angle then fills a whole picture instead of 9 tokens.</span></div>
+<div><b>An angle target</b><span>Add a small extra training loss: predict the block's angle (known in the sim) from the decoder's output. This forces the angle through.</span></div>
+</div>
+<p class="small">Caveats: sim pictures with the arm folded at rest (the first look), a linear read-out, one trained copy of each model. Recorded as E38 in docs/experiments.md. Code: tools/analysis/vit_angle_probe.py (stages, maps), maps_plot.py. Correction: earlier I suggested the ViT keeps the angle local. It doesn't; its output spreads it widely, and ACT's encoder is what confines it.</p>
+</section>
+</main>
+
+<script>
+{
+const S=[
+ {k:'backbone',t:'Backbone, at the block',y:166,T14:5.2,T10:2.0,T16:1.9,T15:4.7,d:'Both have it at the block. The ViT also spreads it over most of the picture; the ResNet keeps it near the block.'},
+ {k:'proj',t:'Projection, at the block',y:253,T14:5.5,T10:1.5,T16:1.5,T15:4.5,d:'Still there after squeezing to 512 numbers.'},
+ {k:'enc',t:'Encoder output, at the block',y:478,x:236,T14:4.8,T10:1.8,T16:1.9,T15:4.6,d:'Still there in the block\'s own tokens after ACT\'s 4 encoder layers.'},
+ {k:'mean',t:'Encoder output, whole picture',y:448,x:540,T14:28.7,T10:3.1,T16:2.3,T15:29.1,d:'In vACT+ the encoder has left the angle only at the block, so the picture average has lost it. In plain ACT the encoder has spread it to every token.',lost:1},
+ {k:'dec',t:'Decoder output',y:598,T14:25.9,T10:2.4,T16:2.3,T15:20.6,d:'The 100 queries spread their attention evenly, so they pick up what most tokens carry.',lost:1},
+ {k:'plan',t:'The plan (100 × 6 actions)',y:760,T14:27.0,T10:3.9,T16:3.3,T15:36.1,d:'The actions the arm will follow.',lost:1}];
+const $=i=>document.getElementById(i),NS='http://www.w3.org/2000/svg';
+// token rows in the diagram
+const row=(g,y,hl)=>{let s='',x=60;const sq=(c,f,w=13)=>{s+=`<rect x="${x}" y="${y}" width="${w}" height="20" rx="2" fill="${f}" stroke="var(--ink2)" stroke-width=".8"/>`;x+=w+3};
+ s+=`<text x="60" y="${y-6}" font-size="12" fill="var(--ink2)" font-family="Literata,Georgia,serif" style="paint-order:stroke;stroke:var(--bg);stroke-width:5px">latent · joints · coordinate (vACT+) · overhead tokens · wrist tokens</text>`;
+ sq(0,'var(--wash)');sq(0,'var(--wash)');sq(0,'var(--wash)');x+=8;
+ for(let i=0;i<16;i++)sq(0,hl&&i>=6&&i<=8?'var(--car)':(i>=6&&i<=8?'#f08a2488':'var(--wash)'));
+ s+=`<text x="${x+2}" y="${y+15}" font-size="13" fill="var(--ink2)">…</text>`;x+=18;
+ for(let i=0;i<6;i++)sq(0,'#4caf5033');
+ s+=`<text x="${x+2}" y="${y+15}" font-size="13" fill="var(--ink2)">…</text>`;
+ g.innerHTML=s};
+row($('row1'),298,0);row($('row2'),438,1);
+$('plan').innerHTML=Array.from({length:100},(_,i)=>`<rect x="${70+i*4.5}" y="740" width="3" height="${14+10*Math.sin(i/9)}" fill="var(--ink2)"/>`).join('');
+// markers
+$('marks').innerHTML=S.map((s,i)=>{const x=s.x||540,c=s.lost?'var(--car)':'var(--ink)';return `<circle cx="${x}" cy="${s.y}" r="12" fill="${s.lost?'var(--car)':'var(--bg)'}" stroke="${c}" stroke-width="1.5"/><text x="${x}" y="${s.y+4}" fill="${s.lost?'#fff':'var(--ink)'}">${i+1}</text>`}).join('');
+// notes
+$('notes').innerHTML=S.map((s,i)=>`<li class="${s.lost?'lost':''}"><span class="num">${i+1}</span><span><b>${s.t}</b><span class="vals"><span class="car">vACT+ ${s.T14.toFixed(1)}°</span> · <span class="pru">plain ACT ${s.T10.toFixed(1)}°</span></span>${s.d}</span></li>`).join('');
+// stage chart
+const L=[['T10','plain ACT','var(--pru)',''],['T16','ResNet + coord','var(--pru)','6 4'],['T14','vACT+','var(--car)',''],['T15','ViT, no coord','var(--car)','6 4']];
+const W=900,H=380,l=56,r=120,t=16,b=58,X=i=>l+i*(W-l-r)/5,Y=v=>t+(H-t-b)*(1-v/50);
+let s='';
+for(const v of[0,10,20,30,40,50])s+=`<line x1="${l}" x2="${W-r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--rule)"/><text x="${l-8}" y="${Y(v)+4}" text-anchor="end">${v}°</text>`;
+s+=`<line x1="${l}" x2="${W-r}" y1="${Y(45)}" y2="${Y(45)}" stroke="var(--ink2)" stroke-dasharray="2 4"/><text x="${W-r}" y="${Y(45)-6}" text-anchor="end">guessing, 45°</text>`;
+s+=`<rect x="${(X(2)+X(3))/2}" y="${t}" width="${W-r-(X(2)+X(3))/2}" height="${H-t-b}" fill="var(--car)" opacity=".06"/>`;
+S.forEach((p,i)=>{s+=`<text x="${X(i)}" y="${H-b+22}" text-anchor="middle">${i+1}</text><text x="${X(i)}" y="${H-b+40}" text-anchor="middle" font-size="12">${['backbone','projection','encoder, block','encoder, picture','decoder','plan'][i]}</text>`});
+for(const[k,n,c,d]of L){const pts=S.map((p,i)=>[X(i),Y(p[k])]);
+ s+=`<polyline points="${pts.map(p=>p.join(',')).join(' ')}" fill="none" stroke="${c}" stroke-width="2" stroke-dasharray="${d}"/>`;
+ s+=pts.map((p,i)=>`<circle cx="${p[0]}" cy="${p[1]}" r="5" fill="${c}" stroke="var(--bg)" stroke-width="2"><title>${n}, ${S[i].t}: ${S[i][k].toFixed(1)}°</title></circle><circle cx="${p[0]}" cy="${p[1]}" r="12" fill="transparent"><title>${n}, ${S[i].t}: ${S[i][k].toFixed(1)}°</title></circle>`).join('')}
+const ends=L.map(([k,n,c])=>({n,c,y:Y(S[5][k])})).sort((a,b)=>a.y-b.y);for(let i=1;i<ends.length;i++)ends[i].y=Math.max(ends[i].y,ends[i-1].y+16);
+s+=ends.map(e=>`<text class="lab" x="${W-r+10}" y="${e.y+4}" style="fill:${e.c}">${e.n}</text>`).join('');
+$('stage').innerHTML=s;
+// measured numbers for the map and attention sections
+const M={"maps": "<ol class=\"note\">\n<li><span class=\"num\">a</span><span><b>vACT+, ViT output</b> (top left). 136 of the 165 tokens give the angle to within 15°, even far from the block. The ViT's own 12 attention layers have already spread it across the picture.</span></li>\n<li class=\"lost\"><span class=\"num\">b</span><span><b>vACT+, after ACT's encoder</b> (top right). Only one token is still within 15°: the block's own (6.9°). The rest are near guessing. After ACT's encoder, the angle can no longer be read anywhere except at the block.</span></li>\n<li><span class=\"num\">c</span><span><b>Plain ACT, ResNet output</b> (bottom left). 84 of 254 tokens, all near the block. Each ResNet cell sees only its part of the picture.</span></li>\n<li><span class=\"num\">d</span><span><b>Plain ACT, after ACT's encoder</b> (bottom right). All 254 tokens are within 15°: the encoder has copied the angle into every token.</span></li>\n</ol>\n<p>ACT's encoder is the same design in both models, but it learnt opposite things. In plain ACT it spreads the angle everywhere; in vACT+ it leaves the angle in only the block's own token. We don't yet know why.</p>", "att": "<p>The decoder puts <b>61 %</b> of its attention on the wrist picture, which at the first look shows no block. It puts <b>39 %</b> on the overhead picture and under 0.5 % on the latent, joint and coordinate tokens. The split is the same in both models.</p>\n<p>Within the overhead picture <b>it does not look at the block</b>. The block's 3 × 3 tokens get 1.9 % of vACT+'s attention, about what an even spread would give them (1.8 %). Plain ACT gives them 1.2 %, also even. We checked each of the 8 attention heads on its own, and none favours the block by more than a fifth over an even spread.</p>\n<p>For plain ACT this doesn't matter, because every token the decoder reads carries the angle. For vACT+ the one token that still has it is mixed in with about 390 others, so almost none of the angle reaches the plan.</p>"};
+$('mapsText').innerHTML=M.maps;$('attText').innerHTML=M.att;
+}
+</script>
+</body>
+</html>
