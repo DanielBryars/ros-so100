@@ -20,10 +20,15 @@ def only(bgr, meant, wrist=False):
     orange = cv2.inRange(hsv, np.array(ORANGE[0]), np.array(ORANGE[1]))
     orange = cv2.morphologyEx(orange, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))      # glints on the studs
     if not wrist:      # the lamp's glare on a side face is no longer orange (17 Dec): what lies inside the outline of an orange patch is the block
-        n, lab, st, _ = cv2.connectedComponentsWithStats(orange)
+        # patches up to about 14 px apart are one block: a glare band across the studs splits it in two (21 Dec)
+        n, lab = cv2.connectedComponents(cv2.dilate(orange, np.ones((15, 15), np.uint8)))
         for i in range(1, n):
-            if 150 <= st[i, cv2.CC_STAT_AREA] <= 4000 and max(st[i, cv2.CC_STAT_WIDTH], st[i, cv2.CC_STAT_HEIGHT]) < 90:
-                pts = np.argwhere(lab == i)[:, ::-1].astype(np.int32); cv2.fillConvexPoly(orange, cv2.convexHull(pts), 255)
+            pts = np.argwhere((lab == i) & (orange > 0))[:, ::-1].astype(np.int32)
+            if len(pts) == 0:
+                continue
+            w, h = pts.max(0) - pts.min(0) + 1
+            if 150 <= len(pts) <= 4000 and max(w, h) < 90:
+                cv2.fillConvexPoly(orange, cv2.convexHull(pts), 255)
     orange = orange > 0
     if meant == 'white':
         out[cv2.dilate(orange.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0] = (20, 20, 20)
